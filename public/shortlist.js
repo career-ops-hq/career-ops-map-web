@@ -1,0 +1,289 @@
+'use strict'
+// Bookmark buttons are siblings of job buttons, so a tap has exactly one
+// meaning. The same store feeds these controls, the map rings and the review.
+const shortlist=(()=>{
+  const store=selectionStore(()=>window.localStorage)
+  const chosen=store.jobs
+  const box=$('#items'),shortcut=$('#selectionButton'),more=$('#moreMap')
+  let rows=[],bar,detailControl,review,closeMap
+
+  function mark(){
+    const ns='http://www.w3.org/2000/svg'
+    const svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use')
+    svg.setAttribute('aria-hidden','true')
+    use.setAttribute('href','#shortlist-mark')
+    svg.append(use)
+    return svg
+  }
+  function toggle(card){
+    const added=!chosen.has(selectionSource(card.url)?.key)
+    if(!store.toggle(card)){
+      refresh()
+      return toast(chosen.size===selectionLimit?'Shortlist full':'This link could not be saved')
+    }
+    if(added)metric('compare_job_added')
+    refresh()
+    const label=added?'Added to your shortlist':'Removed from your shortlist'
+    toast(store.persistent?label:label+' · Changes are only in this tab')
+  }
+
+  function pickButton(row,card,key){
+    const wrap=node('div','','pickRow')
+    const pick=action('',()=>toggle(card),'pickJob')
+    pick.append(mark())
+    row.before(wrap)
+    wrap.append(row,pick)
+    return {row,pick,key,update(){
+      const active=chosen.has(key),limit=!active&&chosen.size>=selectionLimit
+      pick.setAttribute('aria-pressed',String(active))
+      const purpose=limit?'Shortlist full':active?'Remove from shortlist':'Shortlist for career-ops'
+      pick.title=purpose+' · '+card.title+' · '+card.company
+      pick.setAttribute('aria-label',pick.title)
+      pick.disabled=limit
+      wrap.classList.toggle('picked',active)
+    }}
+  }
+  function controls(){
+    const el=node('div','','pickBar')
+    const label=node('span','','pickLabel')
+    label.setAttribute('role','status')
+    const button=action('Review →',()=>show(),'reviewSelection')
+    button.setAttribute('aria-haspopup','dialog')
+    el.append(label,button)
+    box.prepend(el)
+    return {el,update(){
+      const n=chosen.size
+      label.textContent=n===selectionLimit?'Shortlist full · '+n:n+' shortlisted for career-ops'
+      button.setAttribute('aria-label','Review '+n+' shortlisted '+(n===1?'job':'jobs'))
+    }}
+  }
+  function refresh(updateMap=true){
+    if(!bar?.el.isConnected)bar=null
+    if(chosen.size){
+      bar??=controls()
+      bar.update()
+      more.dataset.shortlist=chosen.size
+      shortcut.querySelector('span').textContent=chosen.size
+      shortcut.setAttribute('aria-label','My shortlist · '+chosen.size)
+    }else{
+      bar?.el.remove()
+      bar=null
+      delete more.dataset.shortlist
+    }
+    shortcut.hidden=!chosen.size
+    for(const entry of rows)entry.update()
+    const hint=$('#rankJobs')
+    if(hint)hint.hidden=!!chosen.size
+    if(!detailControl?.pick.isConnected)detailControl=null
+    detailControl?.update()
+    // Paging replaces the buttons but does not change any saved location.
+    if(!updateMap)return
+    const markets=new Set(),cities=new Set()
+    for(const job of chosen.values()){
+      for(const country of job.geo.split(' '))if(country)markets.add(country)
+      for(const place of job.locations)cities.add(place.id)
+    }
+    atlas.saved(markets)
+    regional.saved(cities)
+  }
+  function attach(elements,cards){
+    rows=[]
+    for(const [i,row] of elements.entries()){
+      const source=selectionSource(cards[i].url)
+      if(source&&cards[i].title)rows.push(pickButton(row,cards[i],source.key))
+    }
+    refresh(false)
+  }
+  function start(){
+    remaining()?.pick.focus()
+  }
+  function remaining(){
+    return rows.find(({row,key})=>row.isConnected&&!row.hidden&&!chosen.has(key))
+  }
+  function anotherLabel(){
+    const anotherPage=state.offset>0||last.cards.length<last.matches
+    return remaining()||anotherPage?'Choose another job →':'Search for another job →'
+  }
+  // The job dialog may own a history entry. Restore that entry before
+  // focusing the next choice. Closing with Back/Escape keeps the old sheet.
+  function another(){
+    dialog.addEventListener('close',async()=>{
+      if(dialog.open||!selected())return
+      if(atlas.flat())setSheet('list')
+      if(view!=='jobs')await switchView('jobs')
+      if(dialog.open||!selected())return
+      const option=remaining()
+      if(option)return option.pick.focus()
+      if(!$('#next').disabled)return $('#next').focus()
+      if(!$('#prev').disabled)return $('#prev').focus()
+      if(field.hasAttribute('aria-haspopup'))field.click()
+      else field.focus()
+    },{once:true})
+    dismissPanel()
+  }
+
+  // Keep the original above the fold, including jobs that cannot safely be
+  // saved (for example a one-time link with a credential in its query).
+  function actions(card,context,back){
+    const actions=node('div','','postingActions')
+    const link=external('View original posting ↗',card.url,'textLink originalPosting')
+    link.onclick=()=>metric('original_posting_intent')
+    actions.append(link)
+    const source=selectionSource(card.url)
+    if(!source||!selected())return actions
+    const pick=action('',()=>toggle(card),'addToComparison')
+    const next=action('',another,'nextComparison')
+    const reviewButton=action('',()=>show(returnToStep(back,'.showPicks')),'showPicks')
+    actions.append(pick,next,reviewButton)
+    detailControl={pick,update(){
+      const active=chosen.has(source.key),full=chosen.size===selectionLimit
+      pick.textContent=active?'Shortlisted':'Shortlist'
+      pick.prepend(mark())
+      pick.title=active?'Remove from shortlist':'Shortlist for career-ops'
+      pick.setAttribute('aria-label',pick.title)
+      pick.setAttribute('aria-pressed',String(active))
+      pick.hidden=full&&!active
+      next.hidden=!active||full
+      next.textContent=anotherLabel()
+      reviewButton.hidden=!active&&!full
+      reviewButton.textContent='Review shortlist ('+chosen.size+') →'
+    }}
+    detailControl.update()
+    return actions
+  }
+
+  function teardown(){
+    closeMap?.()
+    closeMap=null
+    review=null
+    const heading=dialog.querySelector('.dialogBar #panelTitle')
+    if(heading)contents.prepend(heading)
+    dialog.classList.remove('shortlistPanel')
+  }
+  // All steps reuse the existing modal. Closing returns to exactly the same
+  // map pose, page and filters. No history entry encodes the selected links.
+  function show(back,record=true,focusIndex){
+    if(!chosen.size)return back?back():dismissPanel()
+    // Capture before panel() tears down the old canvas. An edit should not
+    // teleport the visitor to the first job or the top of a long list.
+    const previous=review?.snapshot()
+    const jobs=[...chosen.values()]
+    const {places,unmapped}=selectionPlaces(jobs,full?.countries||[])
+    if(record)metric('comparison_viewed')
+    panel('My shortlist',back)
+    dialog.classList.add('shortlistPanel')
+    const heading=$('#panelTitle')
+    $('#dismiss').before(heading)
+    heading.focus({preventScroll:true})
+    const intro=node('div','','chosenSummary')
+    const count=jobs.length+(jobs.length===1?' job':' jobs')
+    const summary=node('span',count+(places.length?' · '+places.length+(places.length===1?' location':' locations'):''))
+    const clear=action('Clear all',()=>{
+      if(!window.confirm('Clear your shortlist ('+count+')?'))return
+      store.clear()
+      refresh()
+      show(back,false)
+    },'clearSelection')
+    intro.append(summary,clear)
+    const list=node('ol','','chosenJobs')
+    const map=places.length?selectionMap(places,selectPlace,previous?.view):null
+    review={back,snapshot:()=>({view:map?.view(),list:list.scrollTop,panel:dialog.scrollTop})}
+    if(map)closeMap=map.destroy
+    const entries=[]
+    function selectPlace(place,scroll){
+      let first
+      for(const entry of entries){
+        const {job,row,locate,points}=entry
+        const here=place.jobs.has(job)
+        row.classList.toggle('inPlace',here)
+        if(here)first??=row
+        if(locate){
+          const current=here?place:points[0],others=points.length-1
+          entry.next=here?points[(points.indexOf(place)+1)%points.length]:current
+          const suffix=others?' +'+others:''
+          flagLabel(locate,current.country,current.name+(current.market?' · Country only':'')+suffix)
+          locate.title=(others&&here?'Next location · ':'Locate ')+entry.next.name+' · '+job.title
+          locate.setAttribute('aria-pressed',String(here))
+        }
+      }
+      if(scroll&&first)list.scrollTop=first.offsetTop-list.offsetTop
+    }
+    for(const [i,job] of jobs.entries()){
+      const row=node('li','')
+      const mark=node('span',job.company.slice(0,2).toUpperCase(),'chosenMark')
+      if(job.logo){
+        const icon=node('img','')
+        icon.src=job.logo
+        icon.alt=''
+        icon.onerror=()=>icon.remove()
+        mark.append(icon)
+      }
+      mark.setAttribute('aria-hidden','true')
+      const info=node('div','','chosenInfo')
+      const link=external(job.title+' ↗',job.url,'chosenLink')
+      link.onclick=()=>metric('original_posting_intent')
+      info.append(link,node('span',[job.company,job.remote?'Remote':'',job.posted].filter(Boolean).join(' · ')))
+      const points=places.filter(p=>p.jobs.has(job))
+      const entry={job,row,points}
+      if(points.length){
+        // A multi-city posting keeps one row and one URL. Its location
+        // control moves through just the places attached to that posting.
+        entry.locate=action('',()=>map.choose(places.indexOf(entry.next)),'locatePick')
+        info.append(entry.locate)
+      }else info.append(node('span',job.location||'Location not mapped','missingPlace'))
+      const remove=action('×',()=>{
+        toggle(job)
+        show(back,false,i)
+      },'removeChosen')
+      remove.setAttribute('aria-label','Remove '+job.title+' at '+job.company)
+      row.append(mark,info,remove)
+      list.append(row)
+      entry.remove=remove
+      entries.push(entry)
+    }
+    const overview=node('div','','shortlistGrid')
+    if(map)overview.append(map.root)
+    else overview.classList.add('noPlaces')
+    overview.append(list)
+    const foot=node('div','','takeToCareer')
+    const status=node('p','Paste in your AI CLI inside career-ops to check for duplicates and add open jobs to Pending. You choose which to score.','shortlistHelp')
+    const take=action('Copy for career-ops',async()=>{
+      if(await copy(text)&&take.isConnected){
+        metric('comparison_copied')
+        take.textContent='Copied ✓'
+        status.textContent='Paste into your AI CLI inside your career-ops project. Your shortlist stays here until you clear it.'
+      }
+    },'primary copyComparison')
+    take.setAttribute('aria-label','Copy '+count+' for career-ops')
+    const text=selectionBrief(jobs)
+    const preview=node('details','','comparisonText')
+    preview.append(node('summary','Preview instructions and '+jobs.length+(jobs.length===1?' link':' links')),node('pre',text))
+    const install=external('Get career-ops 2.0 ↗',github,'textLink')
+    install.onclick=()=>metric('github_install_intent')
+    const more=node('div','','shortlistOptions')
+    more.append(preview,install)
+    foot.append(status,take)
+    contents.append(intro,overview,foot,more)
+    const notes=[store.persistent?'Saved in this browser.':'Storage unavailable. Changes are only in this tab.']
+    if(unmapped)notes.push(unmapped+(unmapped===1?' job has':' jobs have')+' no mapped location.')
+    if(jobs.length>1&&places.length>1)notes.push('A job can appear in several locations.')
+    contents.append(node('p',notes.join(' '),'comparePrivacy'))
+    map?.mount()
+    if(previous){
+      list.scrollTop=previous.list
+      dialog.scrollTop=previous.panel
+    }
+    if(focusIndex!=null)entries[Math.min(focusIndex,jobs.length-1)].remove.focus()
+  }
+  shortcut.onclick=()=>show()
+  dialog.addEventListener('close',()=>{if(!dialog.open)teardown()})
+  window.addEventListener('storage',e=>{
+    if(e.key!==selectionKey&&e.key!==null)return
+    if(!store.sync())return
+    refresh()
+    if(review)show(review.back,false)
+  })
+  // A return visit can open a country or company directly with no job rows.
+  if(chosen.size)refresh()
+  return {attach,start,actions,show,teardown,get active(){return !!chosen.size},get count(){return chosen.size}}
+})()

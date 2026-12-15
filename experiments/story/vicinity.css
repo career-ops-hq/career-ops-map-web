@@ -1,0 +1,117 @@
+/* The selected city floats over the canvas. Only actionable controls should
+   intercept map gestures outside the card. */
+.vicinity{
+  position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden;
+  opacity:var(--detail);font-family:var(--font)
+}
+.areaCard,.areaPicker{
+  position:absolute;border:1px solid #ffc66982;
+  background:linear-gradient(130deg,#251b10f7,#0d0c0af5 80%);
+  box-shadow:inset 0 1px 0 #fff0c713,0 6px 24px #0006;pointer-events:auto
+}
+button.areaCard{
+  inset:0 auto auto 0;display:grid;grid-template:24px 21px 1fr 44px / minmax(0,1fr);
+  align-items:center;overflow:hidden;padding:10px 13px 0;border-radius:15px;
+  text-align:left;color:var(--ink);font-size:16px;line-height:1.2;
+  /* The projection owns the transform, including while dragging. */
+  transition:border-color .15s
+}
+.areaCard strong,.areaCount{
+  display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0
+}
+.areaCard strong{font-weight:620;letter-spacing:-.02em}
+.areaCard .countryFlag{margin-right:7px}
+.areaCount{font:12px/1.3 var(--mono);color:var(--gold)}
+.areaEmployers{display:flex;gap:4px;align-items:center}
+.areaNames{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e3dacd;font-size:12px}
+.areaCard.narrow .areaNames{font-size:11px}
+.areaLogo{
+  position:relative;display:grid;place-items:center;isolation:isolate;
+  font:650 10px var(--font);color:var(--gold);background:#493521;
+  width:25px;height:25px;border-radius:7px;overflow:hidden
+}
+.areaLogo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:white;padding:var(--logo-pad,0)}
+.areaLogo img.logoInset{--logo-pad:2px}
+.areaJobs{
+  display:flex;align-items:center;justify-content:space-between;margin-inline:-13px;
+  padding:0 13px;height:44px;white-space:nowrap;font-size:13px;font-weight:660;
+  color:var(--gold);background:#ffcb8312;border-top:1px solid #ffd99c29
+}
+.areaJobs:before{content:'←';margin-right:7px;font-size:17px}
+.areaJobs:after{content:'';flex:1}
+.vicinity button.areaCard:hover{color:var(--ink)}
+.areaCard:active .areaJobs{background:#ffcb8329}
+/* Use hover feedback only on devices with a fine pointer. A touch should never
+   leave the next radius action looking selected. */
+@media(hover:hover) and (pointer:fine){
+  .areaCard:hover{border-color:var(--gold)}
+  .areaCard:hover .areaJobs,.areaPicker .areaOption[aria-pressed=false]:hover{background:#ffcb831e}
+}
+.areaCard.narrow{padding:7px 9px 0;grid-template-rows:18px 15px 1fr 44px;font-size:14px}
+.areaCard.narrow .areaCount{font-size:11px}
+.areaCard.narrow .areaLogo{width:21px;height:21px;border-radius:6px}
+.areaCard.narrow .areaJobs{font-size:12px;margin-inline:-9px;padding-inline:9px}
+.areaCard.compact{padding:3px 7px 0;grid-template-rows:16px 15px 1fr;font-size:12px}
+.areaCard.compact .areaEmployers{display:none}
+.areaCard.compact .areaJobs{font-size:11px;padding:0 7px;margin-inline:-7px}
+.areaPicker{
+  left:50%;transform:translateX(-50%);border-radius:26px;display:flex;align-items:center;
+  width:min(372px,calc(100% - 12px));padding:1px;border-color:#ffc66955
+}
+.areaPicker button.areaOption{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  flex:1 1 0;min-width:44px;min-height:44px;white-space:nowrap;
+  font-size:clamp(12px,3vw,14px);line-height:1.15;border-radius:24px;font-weight:560;color:var(--ink)
+}
+.areaValue{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.moreJobs .areaValue{color:#93e5b6;font-weight:650}
+.areaPicker button.sameJobs,.sameJobs .areaValue{color:#ada599}
+.areaPicker button[aria-pressed=true]{color:#241705;background:linear-gradient(#ffdea6,#ffc576);font-weight:660}
+.areaOption[aria-pressed=true] .areaValue{color:#53350b;font-weight:580}
+.areaPicker button:focus-visible,.areaCard:focus-visible{outline-offset:-4px;outline-color:currentColor}
+.areaTotal{display:contents}
+.areaLift{display:none}
+/* On phones the sheet owns the radius selector and its projected counts. The
+   city card offers a direct route to matching jobs. */
+@media(max-width:999px){
+  .areaJobs:before{display:none}
+  .areaJobs:after{content:'↓';flex:none;font-size:16px}
+  .mapOnly .areaJobs:after{content:'↑'}
+  .hasVicinity.mapOnly .areaTotal{display:flex;align-items:center;gap:6px;max-width:100%}
+  .hasVicinity.mapOnly .areaLift{display:block;color:var(--gold);font-size:16px;line-height:1}
+  @media(orientation:portrait),(max-width:479px),(min-height:621px){
+    body.sceneTrial.exploring.hasVicinity:not(.expanded,.mapOnly,.typing) #home{
+      grid-template-rows:var(--mapDrag,clamp(216px,calc(56dvh - 82px),
+        calc(100dvh - 250px - var(--inTop) - var(--inBottom)))) minmax(0,1fr)
+    }
+  }
+  /* Leave the selector and the location trail clear on short split maps. */
+  body.sceneTrial.exploring.hasVicinity #home .planetTools{top:min(50%,calc(100% - 150px))}
+  body.sceneTrial.exploring.hasVicinity #home .planetTools.shortMap{top:28px}
+  .sceneTrial.exploring.hasVicinity .regional .trail{max-width:calc(100% - 62px)}
+  .hasVicinity .planet:has(.shortMap) .regional .trail{max-width:calc(100% - 154px);padding-inline:6px;gap:1px}
+  .hasVicinity .planet:has(.shortMap) #clearCity{flex:none;width:44px;font-size:0}
+  .hasVicinity .planet:has(.shortMap) #clearCity:before{content:'×';font-size:20px;margin:0;color:var(--gold)}
+  .hasVicinity .regional #coverage{overflow:hidden;text-overflow:ellipsis}
+}
+/* Map-edge invitations show independent city totals. Keep the arrow
+   aligned with the actual destination as the user pans. */
+.areaDirections{position:absolute;inset:0;pointer-events:none}
+.vicinity button.areaFlight{
+  pointer-events:auto;position:absolute;inset:0 auto auto 0;height:48px;
+  padding:4px 8px;display:grid;grid-template-columns:22px minmax(0,1fr);
+  align-items:center;gap:0 6px;text-align:left;background:#130f0aee;
+  border:1px solid #ffca7b66;border-radius:12px;box-shadow:0 3px 14px #0005;
+  color:var(--ink);font:600 13px/1.2 var(--font);transition:background .15s,border-color .15s
+}
+.areaFlight strong,.areaFlight small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.areaFlight strong{font-weight:600}
+.areaFlight small{color:var(--gold);font:11px/1.1 var(--mono)}
+.flightArrow{grid-row:1/3;display:grid;place-items:center;color:var(--gold);font-size:20px;line-height:1}
+@media(hover:hover) and (pointer:fine){
+  .vicinity button.areaFlight:hover{background:#332414;border-color:var(--gold)}
+}
+@media(max-width:550px){
+  .vicinity button.areaFlight{padding-inline:6px;grid-template-columns:18px minmax(0,1fr);font-size:12px}
+  .areaFlight small{font-size:10px}
+}

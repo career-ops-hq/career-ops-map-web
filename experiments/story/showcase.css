@@ -1,0 +1,370 @@
+/* The explorer and the story share media controls. Reclaim map space for the
+   mobile explorer before layering the report and agent scenes. */
+@media(max-width:999px){
+  .sceneTrial:not(.exploring) .journey{overflow-anchor:none}
+  /* The search row is the mobile toolbar in all three sheet positions. */
+  body.sceneTrial.exploring{--nav:48px;--toolbar:56px}
+  .sceneTrial.exploring header{display:none}
+  body.sceneTrial.exploring #home,body.sceneTrial.exploring.hasCompany #home{
+    padding-top:var(--toolbar);padding-top:calc(var(--toolbar) + var(--inTop));
+    padding-inline:var(--safe-left) var(--safe-right)
+  }
+  body.sceneTrial.exploring #explorer .query{
+    inset:0 0 auto;top:var(--inTop);height:var(--toolbar);padding:4px 6px;gap:4px;
+    padding-inline:calc(6px + var(--safe-left)) calc(6px + var(--safe-right))
+  }
+  .sceneTrial.exploring .query :is(#back,#moreMap,#openFilters){
+    display:flex;flex:0 0 44px;height:44px;padding:0;
+    font-size:0;background:transparent;border:0
+  }
+  .sceneTrial.exploring .query :is(#back,#moreMap,#openFilters):active{background:#ffde9e17}
+  .sceneTrial.exploring #back svg{width:22px;height:22px;transform:rotate(180deg)}
+  .sceneTrial.exploring #openFilters span{top:0;right:0;font-size:10px;line-height:17px;width:17px}
+  .sceneTrial.exploring .hasActiveFilters .query #openFilters{
+    color:var(--gold);background:#ffcf8812;border-radius:14px
+  }
+  .sceneTrial.exploring #find{height:46px;padding:0 0 0 13px;gap:0;box-shadow:none}
+  .sceneTrial.exploring #find:focus-within{box-shadow:0 0 0 3px #f8af4624}
+  .sceneTrial.exploring #find>svg{display:none}
+  .sceneTrial.exploring #find .primary{
+    color:var(--gold);background:transparent;box-shadow:none
+  }
+  .sceneTrial.exploring #find .primary svg{width:20px;height:20px}
+  .sceneTrial.exploring #find:focus-within .primary{background:var(--gold);color:var(--bg)}
+  .sceneTrial.exploring #find-suggestions{
+    max-height:calc(var(--viewHeight,100dvh) - var(--toolbar) - var(--inTop) - var(--inBottom))
+  }
+  .sceneTrial.exploring #explorer .switch button{gap:2px}
+  .sceneTrial.exploring #explorer .switch svg{width:18px;height:18px}
+  @media(orientation:portrait),(max-width:479px),(min-height:621px){
+    body.sceneTrial.exploring:not(.expanded,.mapOnly,.typing) #home{
+      grid-template-rows:var(--mapDrag,clamp(150px,calc(56dvh - 82px),
+        calc(100dvh - 250px - var(--inTop) - var(--inBottom)))) minmax(0,1fr)
+    }
+  }
+  body.sceneTrial.exploring #home .planet{width:100%;margin:0}
+  /* Keep the canvas edge to edge. Its label layout reads the height of
+     this first grid item, so reserve the inset without a solid strip. */
+  .sceneTrial.exploring .regional{grid-template-columns:minmax(0,1fr);grid-template-rows:50px minmax(0,1fr) 22px}
+  .sceneTrial.exploring .regional .trail{
+    justify-self:start;align-self:start;margin-left:6px;max-width:calc(100% - 12px);
+    height:50px;padding:6px 10px 0;gap:4px;background:none;border:0;
+    font-size:13px;text-shadow:0 1px 3px #000
+  }
+  .sceneTrial.exploring .trail:before{
+    content:"";position:absolute;inset:9px 0 3px;z-index:-1;pointer-events:none;
+    border-radius:24px;border:1px solid #ffdc9145;background:#0a0908bd;box-shadow:0 2px 6px #0003
+  }
+  .sceneTrial.exploring .trail button{padding-inline:3px}
+  .sceneTrial.exploring .trail button:focus-visible{outline-offset:-4px}
+  .sceneTrial.exploring #world{color:var(--ink)}
+  .sceneTrial.exploring .trail button+button:before{color:#c3ad8b;margin-right:8px}
+  .sceneTrial.exploring .regional .credits{background:#0a0908ad;text-shadow:0 1px 3px #000}
+  body.sceneTrial.exploring #home .planetTools{
+    z-index:2;inset:50% 6px auto auto;transform:translateY(-50%);
+    width:44px;gap:2px;pointer-events:none
+  }
+  body.sceneTrial.exploring #home .planetTools.shortMap{flex-direction:row;width:136px;top:max(78px,50%)}
+  .sceneTrial.exploring #home .planetTools :is(#zoomIn,#zoomOut,#fitMap){
+    width:44px;height:44px;min-height:44px;flex:none;pointer-events:auto;
+    padding:0;background:#0a0908ad;color:var(--ink);border:1px solid #ffdc9145;
+    text-shadow:0 1px 3px #000;box-shadow:0 2px 6px #0003
+  }
+  .sceneTrial.exploring #home .planetTools #fitMap[aria-pressed=true]{color:var(--gold);background:#241b0edb}
+  .sceneTrial.exploring #home .planetTools #fitMap svg{display:block;width:18px;height:18px}
+}
+
+/* The ranked list stays on the reading side. Its map lives in the same
+   projection as the city chapter and remains interactive. */
+#story #career.matchScene .storyPage{display:grid;grid-template-columns:minmax(0,1fr);align-content:center}
+#story #career.matchScene .wrap{max-width:570px;min-width:0}
+#story #career.matchScene h2{font-size:clamp(38px,min(5.1vw,8.6svh),84px);line-height:1.02}
+#career.matchScene p{font-size:clamp(15px,1.08vw,19px);max-width:34em;line-height:1.43;margin:16px 0}
+#career.matchScene .careerActions{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:16px}
+#career .installOps{padding:10px 20px;gap:11px;min-height:46px;color:#271605;box-shadow:0 6px 24px #d77b181f}
+#career .installOps span{font-size:17px}
+
+/* One decision surface. The score colors match the geographic pins. Keep
+   names and locations as text so the same choices work without the map. */
+.matchBoard,.exampleFit{
+  min-width:0;text-shadow:none;border-radius:17px;box-shadow:0 12px 32px #0004
+}
+.matchBoard{
+  --pad:16px;border:1px solid #e8c59247;overflow:hidden;
+  background:linear-gradient(125deg,#221d18fa,#121110f7 85%);
+  color:var(--ink);font:14px/1.35 var(--font)
+}
+.matchHeader,.summaryLinks{display:flex;align-items:center;gap:12px;padding-inline:var(--pad)}
+.matchHeader{padding-block:14px}
+.matchHeader b{font-size:16px;letter-spacing:-.03em;white-space:nowrap}
+.matchMarket{font-size:12px;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.matchNote,.matchScope{color:var(--gold)}
+.matchNote{font:11px/1.35 var(--mono);white-space:nowrap}
+.matchJobs{padding:0 6px 6px;min-height:48px}
+.matchRow{
+  display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) clamp(47px,5.6vw,88px) auto;
+  width:100%;padding:7px calc(var(--pad) - 7px);min-height:58px;border:1px solid transparent;
+  text-align:left;gap:12px;border-radius:10px;font-size:clamp(14px,1vw,17px)
+}
+.matchRow:focus-visible{outline-offset:1px}
+.matchIdentity{min-width:0;display:block}
+.matchTitle,.matchCompany{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.matchTitle{font-weight:600;letter-spacing:-.015em}
+.matchCompany{color:#c8bfb2;font-size:.86em;margin-top:2px}
+.matchScore{white-space:nowrap;color:var(--tone);font:600 1.24em/1.2 var(--mono);letter-spacing:-.04em}
+.matchScore:after{content:'/5';color:#ccc0b4;font-size:.64em;letter-spacing:0}
+.matchMeter{background:#ffffff1a;overflow:hidden;border-radius:8px;height:4px}
+.matchMeter i{display:block;height:100%;border-radius:8px;background:var(--tone)}
+.matchRow[aria-pressed=true]{
+  color:var(--ink);background:linear-gradient(102deg,#ffffff10,transparent);
+  background-color:color-mix(in srgb,var(--tone) 7%,transparent);
+  border-color:color-mix(in srgb,var(--tone) 55%,transparent)
+}
+@media(hover:hover){
+  #career .matchRow:hover{color:var(--ink);background-color:#ffffff0d;border-color:#ffe0b06e}
+}
+.matchEmpty{display:block;color:var(--muted);padding:8px 12px;font:14px var(--font)}
+#story #career .matchJobs>.textLink{margin:4px 12px 12px}
+.exampleFit{
+  background:linear-gradient(125deg,#261f17fa,#12100ff7 78%);border:1px solid #f79b45a8;
+  color:var(--ink);font:14px/1.3 var(--font)
+}
+.matchSummary{border-top:1px solid var(--line);background:#0002}
+.matchVerdict{color:var(--tone);font-weight:600}
+.matchRow .matchLogo{width:37px;height:37px;border-radius:9px;font-size:13px}
+.featuredJob{display:flex;align-items:center;gap:13px;min-width:0}
+.matchLogo{position:relative;display:grid;place-items:center;flex:none;width:46px;height:46px;overflow:hidden;border-radius:11px;background:#403123;color:#ffe1b3;font:15px var(--mono)}
+.matchLogo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;padding:var(--logo-pad,0)}
+.jobIdentity{flex:1;min-width:0}
+.jobIdentity strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:650 clamp(16px,1.22vw,21px)/1.15 var(--font);letter-spacing:-.03em;overflow-wrap:anywhere}
+.jobIdentity>span{display:flex;gap:.32em;font-size:13px;color:#d4c6b5;margin-top:4px}
+.jobIdentity bdi{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jobIdentity bdi+bdi{flex:none;max-width:49%}
+.featuredScore{font:600 clamp(24px,2.1vw,36px)/1 var(--mono);color:var(--tone);letter-spacing:-.07em}
+.featuredScore small{font-size:.53em;letter-spacing:0;color:#dacbb6}
+.summaryLinks{padding-block:3px}
+#story #career .summaryLinks .textLink{margin:0;min-height:44px;font:540 14px/1.1 var(--font);letter-spacing:-.02em}
+#story #career .summaryLinks #explainScore{color:var(--ink);text-decoration:underline;text-underline-offset:4px;text-decoration-color:#ffffff45}
+#story #career .summaryLinks button:last-child{margin-left:auto}
+#story #career .summaryLinks .textLink:hover{text-decoration:underline;text-underline-offset:4px;text-decoration-color:currentColor}
+#contents .exampleFit{padding:18px}
+.exampleFit .jobIdentity strong{display:block}
+.fitVerdict{display:block;margin:18px 0 12px;color:var(--tone)}
+.signalLine{display:grid;grid-template-columns:90px 1fr auto;align-items:center;gap:10px;font:12px/2 var(--mono)}
+.signalLine>span:nth-child(2){height:5px;border-radius:5px;background:#fff2;overflow:hidden}
+.signalLine i{display:block;height:100%;background:var(--tone)}
+#career .compareMap{display:none}
+.sceneTrial #career .installOps{display:none}
+.sceneTrial #career .compareMap{display:inline-flex;align-items:center;margin:0;font:500 13px var(--font);min-height:44px}
+.sceneTrial #career.matchScene .careerActions{margin:0}
+@media(min-width:1000px){
+  #story #career.matchScene{width:49%;pointer-events:none}
+  #story #career.matchScene .storyPage{padding-block:clamp(24px,4svh,70px)}
+  #story #career.matchScene .wrap{width:calc(100% - var(--gutter) - 18px);max-width:660px}
+  #career.matchScene .number{margin-bottom:13px}
+}
+@media(max-width:999px),(max-height:800px){
+  #story #career.matchScene h2{font-size:clamp(32px,min(8.7vw,5.7svh),54px)}
+  #career.matchScene p{margin:9px 0 12px;font-size:14px;line-height:1.35}
+  #career.matchScene .careerActions{margin-top:10px;gap:2px 12px}
+  .matchBoard{--pad:12px;border-radius:13px;font-size:13px}
+  .matchHeader{padding-block:10px;gap:8px}
+  .matchHeader b{font-size:14px}
+  .matchHeader .matchNote,.matchMarket{font-size:11px}
+  .matchRow{font-size:14px;min-height:49px;gap:9px;padding-block:5px}
+  .matchRow .matchLogo{width:32px;height:32px;border-radius:8px}
+  .matchCompany{margin-top:0}
+  .summaryLinks{padding-block:0;gap:9px}
+  #story #career .summaryLinks .textLink{font-size:13px}
+  .featuredJob{gap:9px}
+  .jobIdentity strong{font-size:15px}
+  .jobIdentity>span{font-size:12px;margin-top:2px}
+}
+@media(max-width:999px) and (orientation:portrait){
+  #story #career.matchScene .number{margin-bottom:5px}
+  #story #career.matchScene h2{font-size:clamp(25px,7.8vw,48px)}
+  #story #career.matchScene h2 br{display:none}
+  #story #career.matchScene p{margin-block:3px 7px}
+}
+@media(max-width:539px),(max-width:999px) and (orientation:landscape){
+  #story #career.matchScene p{font-size:13px}
+  .sceneTrial:not(.exploring) #story #career.matchScene .storyPage{padding-top:7px}
+  .matchRow{grid-template-columns:auto minmax(0,1fr) auto}
+  .matchMeter{display:none}
+  .matchJobs{padding:0 4px 4px}
+  .matchRow{padding-inline:calc(var(--pad) - 5px)}
+  .matchHeader{padding-block:8px}
+}
+@media(max-width:399px),(max-width:999px) and (max-height:740px){
+  .matchBoard{--pad:10px;font-size:12px}
+  .matchHeader{gap:6px;padding-block:6px}
+  .matchHeader b{font-size:13px}
+  .matchHeader .matchNote{font-size:10px}
+  .matchRow{font-size:13px;gap:7px;min-height:44px;padding-block:4px}
+  .matchRow .matchLogo{width:30px;height:30px}
+  #story #career .summaryLinks .textLink{font-size:12px}
+}
+@media(max-width:359px){
+  .matchBoard{--pad:8px}
+  .summaryLinks{gap:6px}
+  .matchVerdict{font-size:11px}
+  .matchHeader b{display:none}
+}
+/* On exceptionally short phones keep all three 44px rows and both actions
+   within reach. The condensed header still identifies the sample scores. */
+@media(max-height:549px) and (orientation:portrait){
+  .sceneTrial:not(.exploring) #story #career.matchScene .fitPromise{display:none}
+  #story #career.matchScene h2{margin-bottom:5px}
+  .sceneTrial:not(.exploring) #story #career.matchScene .storyPage{padding-top:2px}
+}
+.stage .regional :is(.trail,.credits){display:none}
+.stage .regional{grid-template-rows:0 minmax(0,1fr) 0}
+/* The report lives beside the map. The old card's dimmer would darken the
+   geography whenever the camera was handed to the reader. */
+body:not(.exploring) .stage .planet .regional{opacity:1}
+.stage .regional #cityCanvas{opacity:calc(1 - var(--routes,0))}
+/* The route and satellite layers fill the map. Their interactive targets opt
+   into input individually, leaving the globe draggable. */
+.matchRoutes,.agentOrbits{position:absolute;inset:0;pointer-events:none;z-index:1}
+.exploring :is(.matchRoutes,.agentOrbits){display:none}
+.matchRoutes{opacity:var(--routes,0);overflow:clip}
+.matchRoutes>svg,.agentOrbits>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fitPath{stroke:var(--tone);stroke-width:1.4;opacity:.85}
+.fitPath path{opacity:.42}
+.fitPath .flow{stroke-dasharray:6 14;opacity:.92}
+.fitPath.picked{stroke-width:2.4;opacity:1}
+.fitPath circle{fill:#fff6df;stroke-width:2}
+.originLabel,.fitPoint,.agentMoon{position:absolute;pointer-events:auto}
+.originLabel,.fitPoint{transform:translate(-50%,-50%);white-space:nowrap}
+.originLabel{
+  pointer-events:none;display:flex;align-items:center;gap:5px;padding:6px 9px;border-radius:20px;
+  color:#251803;background:#ffedc8;border:1px solid #fff;box-shadow:0 0 0 5px #ffe4ae33,0 0 25px #ffae3566;
+  font:660 13px var(--font)
+}
+.originLabel:before{content:"";width:6px;height:6px;border-radius:100%;background:#342006}
+.fitPoint{
+  background:#151414ef;border:1px solid var(--tone);font:650 14px var(--mono);color:var(--tone);
+  border-radius:100%;box-shadow:0 0 0 4px #0e0b0959,0 3px 20px #0007
+}
+.fitPoint[aria-pressed=true]{background:var(--tone);color:#110f0b;box-shadow:0 0 0 5px #fff3,0 0 24px color-mix(in srgb,var(--tone),transparent 40%)}
+.fitPoint:hover,.fitPoint:active{color:var(--ink);background:#49381a;transform:translate(-50%,-50%) scale(1.05)}
+/* Only animate route flow when both the motion preference and the visible state
+   allow it. */
+@media(prefers-reduced-motion:no-preference){
+  body:not(.paused,.exploring):not(:has(dialog[open])) .fitPath .flow{animation:matchFlow var(--pace) linear infinite}
+}
+@keyframes matchFlow{to{stroke-dashoffset:-40}}
+.agentOrbits :is(ellipse,rect){stroke:#f6cb805c;stroke-width:1.1}
+/* Programmatic reading positions, outside the tab order. Keep the keyboard
+   ring on the actionable elements that follow these headings. */
+#panelTitle:focus,#orgPane h2[tabindex="-1"]:focus,.journey section[tabindex="-1"]:focus{outline:none}
+#panelTitle.agentTitle{display:flex;align-items:center;gap:12px;min-width:0}
+#panelTitle.agentTitle img{
+  box-sizing:border-box;flex:0 0 36px;width:36px;height:36px;object-fit:contain;display:block;
+  margin:0;padding:6px;border:0;background:var(--ink);border-radius:9px
+}
+#panelTitle.agentTitle span{min-width:0;overflow-wrap:anywhere}
+.agentOrbits ellipse+ellipse{stroke:#f6cb803b;stroke-dasharray:3 7}
+.agentMoon{
+  display:grid;place-items:center;left:0;top:0;width:44px;height:44px;transition:none;
+  touch-action:pan-y pinch-zoom;border-radius:50%;-webkit-tap-highlight-color:transparent;
+  mask-size:100px 100px;mask-position:center;mask-clip:no-clip;mask-repeat:no-repeat
+}
+.agentMoon img{
+  box-sizing:border-box;width:40px;height:40px;object-fit:contain;padding:7px;
+  background:#fff9ed;border-radius:50%;border:1px solid #ffe4aa;
+  box-shadow:0 0 0 4px #f7bd601e,0 0 21px #ffad3959,0 4px 14px #0007
+}
+@media(min-height:675px) and (min-width:385px){
+  .agentMoon:before{
+    content:"";position:absolute;inset:16px -6px;border-radius:3px;
+    background:repeating-linear-gradient(90deg,#795739 0 1px,#2a201a 1px 5px);
+    border:1px solid #cc9653b8
+  }
+}
+.agentMoon:is(:active,:focus-visible){opacity:1!important;mask-image:none!important}
+@media(hover:hover){
+  .agentMoon:hover{opacity:1!important;mask-image:none!important}
+}
+.agentMoon:is(:active,:focus-visible) img{border-color:white;box-shadow:0 0 0 5px #f7bd6069,0 0 26px #ffbc548f}
+@media(min-width:480px) and (max-width:539px) and (orientation:landscape){
+  .sceneTrial .stage .scenery{display:block;position:absolute;inset:0;width:100%;height:100%}
+  .sceneTrial .stage #globeCanvas{position:relative}
+  .sceneTrial .stage .regional .scenery{opacity:var(--detail)}
+}
+
+/* The horizon is the last item in normal flow, below all closing copy. */
+#afterStory #close{display:block;position:relative;min-height:100svh;padding:0;overflow:visible}
+.closingScene{
+  display:flex;flex-direction:column;align-items:stretch;position:relative;isolation:isolate;
+  overflow:clip;min-height:100svh;padding:clamp(36px,6svh,85px) 0 0;
+  background:radial-gradient(ellipse at 50% 87%,#271909a6,transparent 71%),#090807
+}
+.closingScene:before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background-image:radial-gradient(1px 1px at 10% 12%,#ffe4b970,transparent),
+    radial-gradient(1px 1px at 44% 64%,#fff5ce80,transparent),radial-gradient(1px 1px at 60% 38%,#fff8,transparent);
+  background-size:121px 173px,173px 205px,89px 127px
+}
+#close .wrap{position:relative;z-index:1;width:min(94%,1280px);margin:0 auto}
+#close h2{margin:clamp(17px,2.4svh,32px) 0;font-size:clamp(44px,min(6vw,9.5svh),108px);line-height:1.04}
+#close h2 i{white-space:nowrap}
+.closingActions,.closingTools,.closingStatus{display:flex;justify-content:center;align-items:center;gap:12px}
+#close .primary,#close .quiet{margin:0;min-height:48px}
+.closingLinks{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 20px;margin-top:8px}
+#close .closingLinks a{display:inline-flex;align-items:center;min-height:44px;margin:0;font:13px var(--mono)}
+#close .communityLink{color:var(--gold)}
+#close .closingLinks .textLink{color:var(--muted)}
+#close .closingLinks a:hover{text-decoration:underline}
+.closingStatus{color:#cabbab;font:12px var(--mono);gap:10px;flex-wrap:wrap}
+.closingStatus span:empty{display:none}
+#close .closingStatus a{margin:0;min-height:44px;display:inline-flex;align-items:center;font-size:inherit}
+.closingSky{
+  position:relative;flex:1 0 auto;min-height:clamp(230px,48svh,920px);pointer-events:none
+}
+.closingTools{position:absolute;inset:auto 0 max(28px,calc(14px + env(safe-area-inset-bottom,0px)))}
+#close .closingTools .quiet{pointer-events:auto;background:#130f0bec;box-shadow:0 6px 26px #0006;border-color:#ffc57973}
+#close .closingTools .quiet:hover{background:#302216}
+#close #pauseOrbit{width:48px}
+#close #pauseOrbit svg{width:17px}
+@media(max-width:560px){
+  #close .wrap{width:calc(100% - 32px)}
+  #close h2{font-size:clamp(38px,11vw,57px);max-width:9em;margin:19px auto}
+  .closingActions{flex-wrap:wrap;gap:8px}
+  #close .closingActions>*{font-size:13px;padding:0 13px;min-height:46px}
+  .closingStatus{font-size:10px;gap:8px}
+  #close .closingLinks a{font-size:11px}
+  .closingLinks{margin-top:4px;column-gap:12px}
+  .closingSky{min-height:clamp(240px,45svh,465px)}
+}
+@media(max-width:374px){
+  #close .closingActions>*{width:100%;max-width:232px}
+  .closingStatus{gap:4px;line-height:1.35}
+}
+
+/* Only the last camera pass covers the story. Normal document flow still
+   owns the chapter anchor, footer position and keyboard navigation. */
+.closingFlight{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.closingPass:not(.exploring) #afterStory{position:relative;z-index:7}
+.closingPass #close{pointer-events:none}
+.closingPass .closingScene{position:fixed;inset:0 0 auto}
+.closingPass .closingScene:not([inert]){pointer-events:auto}
+.closingPass .stage{translate:0 var(--counter,0px)}
+.orbital.closingPass:not(.exploring) .stage .planet{opacity:1}
+/* Keep the same canvas and the same text styles while the scene moves
+   from fixed positioning back into normal document flow. */
+.closingPass .closingTools{opacity:var(--landed)}
+.closingPass #close .echo{opacity:var(--echo)}
+#close .closingRead .brand,#close .closingRead h2{opacity:var(--title);transform:translateY(calc((1 - var(--title)) * 22px))}
+#close .closingRead h2 i{opacity:var(--us)}
+.closingRead .closingActions{opacity:var(--action);transform:translateY(calc((1 - var(--action)) * 16px))}
+#close .closingActions .primary{box-shadow:0 0 38px #ffae474f}
+.closingRead :is(.closingStatus,.closingLinks){opacity:var(--links)}
+.closingPass :is(.sceneDock,header,.stage .planetTools){opacity:calc(1 - var(--final-cut,0))}
+.closingCut :is(.sceneDock,header,.stage,#shared){visibility:hidden}
+.closingPass .closingScene[inert] *{pointer-events:none}
+@media(max-height:600px){
+  .closingScene{padding-top:18px}
+  #close h2{margin-block:12px;font-size:clamp(34px,6vw,46px)}
+  #close .echo{margin:6px auto}
+}

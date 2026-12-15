@@ -1,0 +1,218 @@
+'use strict'
+// Only the grip changes the sheet. Results keep native scrolling, and the
+// map owns its gestures only in the dedicated explorer.
+const grip=$('#grip'),globeDescription=$('#globeCanvas').getAttribute('aria-label')
+const sheetState=()=>app.classList.contains('expanded')?'list':app.classList.contains('mapOnly')?'map':'split'
+// One sheet state drives layout, map controls and accessibility. A map-only view
+// remains a mode of this explorer, with its search intact.
+function setSheet(mode){
+  if(atlas.flat()&&sheetState()!==mode&&!restoring&&!paused&&grip.animate){
+    // Animate the sheet contents independently. A transform on #explorer
+    // would move the search field and change its containing block.
+    const direction=mode==='map'||sheetState()==='list'?-1:1
+    for(const el of [$('#sheetBar'),$('#resultPane')])el.animate(
+      [{transform:'translateY('+direction*14+'px)',opacity:.65},{transform:'none',opacity:1}],
+      {duration:185,easing:'ease-out'})
+  }
+  app.classList.toggle('expanded',mode==='list')
+  app.classList.toggle('mapOnly',mode==='map')
+  for(const name of ['map','list']){
+    const b=$('#'+name+'View')
+    b.setAttribute('aria-pressed',String(mode===name))
+    b.setAttribute('aria-label',mode===name?'Show map and list':'Full '+name)
+  }
+  grip.setAttribute('aria-expanded',String(mode==='list'))
+  grip.setAttribute('aria-label',mode==='split'?'Expand results':'Show map and list')
+}
+function expandSheet(on){setSheet(on?'list':'split')}
+expandSheet(false)
+for(const name of ['map','list'])$('#'+name+'View').onclick=()=>setSheet(sheetState()===name?'split':name)
+let sheetDrag,blockTap=false
+function cancelSheet(){
+  sheetDrag=null
+  $('#home').style.removeProperty('--mapDrag')
+}
+// Capture the pointer on the grip. Track the distance from the original press, then
+// choose the destination once on release.
+grip.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return
+  blockTap=false
+  const side=innerWidth>=480&&innerWidth>innerHeight&&innerHeight<=620
+  const h=$('.planet').getBoundingClientRect().height
+  sheetDrag={y:e.clientY,id:e.pointerId,h,live:!side&&sheetState()==='split'}
+  grip.setPointerCapture(e.pointerId)
+}
+grip.onpointermove=e=>{
+  if(!sheetDrag?.live||sheetDrag.id!==e.pointerId)return
+  const dy=e.clientY-sheetDrag.y
+  if(Math.abs(dy)>5)$('#home').style.setProperty('--mapDrag',Math.max(140,Math.min(innerHeight-214,Math.round(sheetDrag.h+dy)))+'px')
+}
+grip.onpointerup=e=>{
+  if(sheetDrag?.id!==e.pointerId)return
+  const dy=e.clientY-sheetDrag.y
+  cancelSheet()
+  if(Math.abs(dy)<20)return
+  blockTap=true
+  const modes=['map','split','list']
+  setSheet(modes[Math.max(0,Math.min(2,modes.indexOf(sheetState())-Math.sign(dy)))])
+}
+grip.onlostpointercapture=grip.onpointercancel=cancelSheet
+grip.onclick=e=>{
+  const dragged=blockTap&&e.detail
+  blockTap=false
+  if(dragged)return
+  if(sheetState()==='map'&&cityControls.vicinity?.radius!=null)return cityControls.vicinity.showJobs(e)
+  expandSheet(sheetState()==='split')
+}
+$('#fitMap').onclick=()=>visibleMap().reset()
+
+// Labels are explicit targets. Avoid guessing between adjacent cities or small
+// countries when several centers fall under the same fingertip.
+function chooseTouchPoint(x,y,label,marks,land,choose){
+  if(label){choose(label);return true}
+  const near=[]
+  for(const p of marks){
+    const d=Math.hypot(p.x-x,p.y-y)
+    if(d<=18)near.push({p,d})
+  }
+  near.sort((a,b)=>a.d-b.d)
+  if(land&&!near.some(({p})=>p.code===land.code))near.push({p:land,d:18})
+  if(!near.length)return false
+  if(near.length===1||near[0].d<5&&near[1].d-near[0].d>6){
+    choose(near[0].p)
+    return true
+  }
+  const countries=!!near[0].p.code
+  panel(countries?'Choose a country':'Choose a city')
+  const box=node('div','','touchChoices')
+  for(const {p} of near){
+    const b=action('',()=>{dialog.close();choose(p)})
+    flagLabel(b,countries?p.code:p.country,countries?p.name:cityLabel(p))
+    b.append(node('span',fmt(p.n)))
+    box.append(b)
+  }
+  contents.append(box)
+  return true
+}
+
+// Reconcile the mobile controls with the active canvas, result count and sheet mode
+// after a resize or completed search.
+function syncMobile(){
+  const phone=atlas.flat()
+  $('#globeCanvas').setAttribute('aria-label',phone?'World job map. Use arrows to pan, plus and minus to zoom, or choose from Countries.':globeDescription)
+  mobileKeyboard()
+  $('#save').setAttribute('aria-label',$('#save').textContent.trim())
+  if(!phone||!last)return
+  $('#sheetTotal').textContent=$('#explorer').hasAttribute('aria-busy')?'Searching…':resultTotal(state,last.matches)
+  const scope=$('#sheetScope')
+  const code=state.country
+  const name=last.city?cityLabel(last.city):code==='XX'?'Country unknown':full.countries.find(p=>p.code===code)?.name
+  const label=[name,state.radius&&state.radius+' km',state.employer,...last.entityLabels||[],state.q,state.week&&'7 days',state.scope&&'Title only',state.from&&'From '+countryName(state.from),state.since&&'New'].filter(Boolean).join(' · ')
+  scope.hidden=!label
+  scope.title=label
+  flagLabel(scope,code,label)
+  const strip=$('#explorer .entityStrip')
+  const n=strip?strip.querySelectorAll('.entityChip').length:[code,state.scope,state.remote,state.week,state.employer,state.since,state.from].filter(Boolean).length+(last.entityLabels?.length||0)
+  const badge=$('#openFilters span')
+  badge.textContent=String(n);badge.hidden=!n
+  $('#openFilters').setAttribute('aria-label','Filters'+(n?', '+n+' active':''))
+  $('#fitMap').setAttribute('aria-label',code&&code!=='XX'&&last.local?.places?.length?'Recenter country':'Fit world map')
+}
+// Keyboard focus can shrink the visible viewport. Keep the search reachable without
+// treating the keyboard as a map pan.
+function mobileKeyboard(){
+  const v=window.visualViewport
+  const editing=atlas.flat()&&document.activeElement?.matches('#find input,#cityFind input,#selectors input')
+  const typing=!!editing&&(!v||v.scale===1&&(v.height<innerHeight-90||v.height<480))
+  app.classList.toggle('typing',typing)
+  app.classList.toggle('shortKeyboard',!!(typing&&v&&v.height<310))
+  if(typing&&v&&v.scale===1){
+    app.style.setProperty('--viewHeight',Math.round(v.height)+'px')
+    app.style.setProperty('--viewTop',Math.round(v.offsetTop)+'px')
+  }else{
+    app.style.removeProperty('--viewHeight')
+    app.style.removeProperty('--viewTop')
+  }
+}
+document.addEventListener('focusin',mobileKeyboard)
+document.addEventListener('focusout',()=>requestAnimationFrame(mobileKeyboard))
+window.visualViewport?.addEventListener('resize',mobileKeyboard)
+window.visualViewport?.addEventListener('scroll',mobileKeyboard)
+window.addEventListener('resize',()=>{cancelSheet();syncMobile()})
+$('#cityFind input').addEventListener('keydown',e=>{
+  if(atlas.flat()&&e.key==='Enter'){e.preventDefault();e.target.blur()}
+})
+
+// The mobile filter panel edits the same state as the desktop toolbar. Read current
+// values on each opening to reflect map selections.
+$('#openFilters').onclick=()=>{
+  panel('Filters')
+  const box=node('div','','touchChoices')
+  const where=$('#where').cloneNode(true)
+  where.id='draftCountry';where.value=$('#where').value
+  const draft={...state}
+  if((state.entities||state.q||state.city)&&field.hasAttribute('aria-haspopup')){
+    const edit=action('Edit search filters →',()=>{
+      dialog.close()
+      field.click()
+    },'textLink')
+    edit.id='editSearchFilters'
+    const summary=node('small',searchLabel(state,last))
+    summary.id='draftSummary'
+    box.append(edit,summary)
+  }
+  box.append(node('span','Location'),where)
+  function option(key,value,text){
+    const b=action(text,()=>{
+      draft[key]=draft[key]?'':value
+      b.setAttribute('aria-pressed',String(!!draft[key]))
+    })
+    b.setAttribute('aria-pressed',String(!!draft[key]))
+    box.append(b)
+  }
+  option('scope','title','Search job titles only')
+  option('remote','1','Remote')
+  option('week','1','Posted in the last 7 days')
+  if(state.since)option('since',state.since,'New since '+date(Number(state.since)*1000))
+  if(state.from)option('from',state.from,'Remote from '+countryName(state.from))
+  if(state.employer)option('employer',state.employer,state.employer)
+  box.append(action('Clear filters',()=>{
+    where.value=''
+    Object.assign(draft,empty())
+    box.querySelector('#draftSummary')?.remove()
+    box.querySelector('#editSearchFilters')?.remove()
+    for(const b of box.querySelectorAll('[aria-pressed]'))b.setAttribute('aria-pressed','false')
+  },'textLink'),action('Apply filters',()=>{
+    const q=field.value.trim()
+    if((q.match(/[\p{L}\p{M}\p{N}]+/gu)||[]).length>24){toast('Try up to 24 words.');return}
+    if(where.value!=='city'){draft.country=where.value;draft.city=''}
+    if(!draft.employer){draft.org='';draft.exact=''}
+    else{draft.org=state.org;draft.exact=state.exact}
+    dialog.close()
+    load({...draft,q,offset:0,compare:''},state.country!==draft.country||state.city!==draft.city,{tab:'jobs'})
+  },'primary'))
+  contents.append(box)
+}
+// Group secondary actions in one menu to leave the canvas and primary navigation
+// accessible on narrow screens.
+$('#moreMap').onclick=()=>{
+  panel('Map options')
+  const box=node('div','','touchChoices')
+  function item(label,target){
+    const el=$(target),b=action(label,()=>{dialog.close();el.click()})
+    b.disabled=el.disabled;box.append(b)
+  }
+  item(findSaved(state)?'Remove from saved':'Save this search','#bookmark')
+  if(shortlist.active)box.append(action('My shortlist · '+shortlist.count,()=>shortlist.show(()=>$('#moreMap').click())))
+  item('Saved searches','#library')
+  item('Reset search','#reset')
+  item(paused?'Play motion':'Pause motion','#pauseMap')
+  item('Search and evaluate in career-ops 2.0 →','.footnote [data-integrated]')
+  item('Search from your AI agent ↗','.footnote [data-agent]')
+  box.append(action('About these numbers',()=>{
+    panel('About these numbers',()=>$('#moreMap').click())
+    contents.append(node('p',$('#method').firstChild?.textContent||''))
+    searchCounts.preferenceUI(contents)
+  },'textLink'))
+  contents.append(box)
+}

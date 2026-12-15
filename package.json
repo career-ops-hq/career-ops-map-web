@@ -1,0 +1,40 @@
+{
+  "name": "career-ops-map-web",
+  "private": true,
+  "scripts": {
+    "start": "node demo.mjs",
+    "demo": "node demo.mjs",
+    "test:demo": "node demo.mjs --check",
+    "test:demo-ui": "node demo.mjs --ui mobile && node demo.mjs --ui desktop",
+    "test:unit": "node --test test/*.test.mjs refresh-catalog.test.mjs",
+    "metrics": "node usage-report.mjs",
+    "metrics:init": "node usage-report.mjs --init",
+    "metrics:local": "node usage-report.mjs --local",
+    "metrics:open": "node usage-report.mjs --open",
+    "prepare:map": "node prepare-map.mjs",
+    "catalog": "node refresh-catalog.mjs",
+    "test:search": "node --test test/search.test.mjs test/interpretation.test.mjs test/model.test.mjs",
+    "test:story": "node --test experiments/story/closing.test.mjs experiments/story/comparison.test.mjs experiments/story/pulse.test.mjs experiments/performance/icons.test.mjs",
+    "test:catalog": "node --test experiments/entities/*.test.mjs experiments/performance/service.test.mjs experiments/story/vicinity.test.mjs",
+    "test": "npm run test:unit && npm run test:story && npm run test:demo && npm run test:demo-ui"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "@vercel/blob": "2.9.0",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@open-pencil/html-engine": "^0.18.0",
+    "esbuild": "0.28.2",
+    "jsdom": "^31.2.0"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=26"
+  },
+  "description": "Explore hiring around the world, compare roles and bring a selection into career-ops.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/career-ops-hq/career-ops-map-web.git"
+  }
+}

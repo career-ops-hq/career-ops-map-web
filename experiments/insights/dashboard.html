@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__JS_HASH__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Demanda en el mapa · career-ops</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#0e0e0f;--panel:#171719;--edge:#303033;--ink:#f7f4ed;--sub:#bcb9b3;--sun:#ffca81;--rose:#fa9083;--teal:#7ed1ba}
+body{margin:0;background:radial-gradient(ellipse at 87% -12%,#302219,transparent 560px),var(--base);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{width:min(1120px,93%);margin:auto;padding:26px 0 64px}
+header,.row,.filters,.nav,.figure{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--edge);padding-bottom:22px}
+header b{font-size:20px;letter-spacing:-.055em}
+header b:before{display:inline-grid;place-items:center;content:"co";font:22px Georgia,serif;letter-spacing:-.075em;color:#151414;background:var(--ink);width:35px;height:35px;margin-right:10px;border-radius:10px}
+#badge{border:1px solid #73552f;border-radius:7px;padding:5px 10px;color:var(--sun);font:12px/1.5 ui-monospace,monospace}
+.title{padding:42px 0 24px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(34px,4.7vw,58px);letter-spacing:-.065em;font-weight:600;line-height:1.04}
+h1 em{font-family:Georgia,serif;font-weight:400;color:var(--sun)}
+h2{font-size:23px;letter-spacing:-.045em;font-weight:550}
+h3{font-size:14px;font-weight:500;color:var(--sub)}
+p,small,summary,.legend{color:var(--sub)}
+p{max-width:76ch;margin-top:8px}
+select,input,button{font:inherit;background:#1f1f22;color:inherit;border:1px solid #454342;padding:10px 12px;border-radius:9px;min-height:44px;min-width:0;max-width:100%}
+button,select,summary{cursor:pointer}
+button:hover:enabled,select:hover{border-color:var(--sun)}
+:focus-visible{outline:2px solid var(--sun);outline-offset:3px}
+button:disabled{opacity:.42;cursor:default}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+article,.box{background:var(--panel);border:1px solid var(--edge);border-radius:16px}
+article{padding:18px 20px}
+article b{display:block;font:550 clamp(26px,3vw,40px)/1.28 system-ui;letter-spacing:-.05em;margin-top:7px;font-variant-numeric:tabular-nums}
+article:nth-child(2) b{color:var(--teal)}
+article:nth-child(3) b{color:var(--rose)}
+.box{padding:22px 24px;margin-top:16px}
+.filters{justify-content:flex-start;gap:8px;margin:17px 0 10px}
+.filters input{flex:1;min-width:140px}
+label.mode{display:flex;align-items:center;gap:6px;min-height:42px;color:var(--sub)}
+.mode input{accent-color:var(--sun);min-height:18px;width:18px;height:18px}
+.legend{font-size:13px;display:flex;gap:18px}
+.legend span:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--teal);margin-right:6px}
+.legend span+span:before{background:var(--rose)}
+table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;table-layout:fixed}
+td,th{padding:13px 0;border-bottom:1px solid var(--edge);vertical-align:middle;overflow-wrap:anywhere}
+th{font-size:13px;text-align:right;font-weight:450;color:var(--sub);width:15%}
+th:first-child,td:first-child{width:55%;text-align:left}
+td{text-align:right}
+td:last-child{color:var(--sun);font-weight:600}
+.bar{margin-top:7px;display:flex;width:94%;height:5px;background:#28282b;border-radius:4px;overflow:hidden}
+.bar i{display:block;background:var(--teal)}
+.bar i+i{background:var(--rose)}
+.nav{font-size:14px;margin-top:13px}
+.nav button{min-width:44px}
+#empty{padding:24px 0}
+details{margin-top:20px;padding:4px}
+summary{font-size:15px}
+details p{font-size:14px}
+.sr{position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)}
+[hidden]{display:none!important}
+@media(max-width:720px){.metrics{grid-template-columns:1fr 1fr}.box,article{padding:15px}.title{padding:30px 0 18px}.filters input{flex-basis:100%}.filters select{flex-grow:1}th,td{font-size:13px}th{width:19%}th:first-child,td:first-child{width:43%}.legend{gap:10px}#period{width:100%}}
+@media(max-width:390px){.box{padding:11px}.row,.nav{gap:7px}article{padding:11px}h3{font-size:13px}.title{gap:17px}}
+</style>
+</head>
+<body>
+<main>
+<header><b>career-ops <span style="color:var(--sub)">/ map</span></b><span id="badge">Informe local</span></header>
+<div class="row title">
+<div><h1>Qué busca <em>la gente</em></h1><p id="subtitle">Búsquedas atendidas por el servidor, agrupadas por semana.</p></div>
+<select id="period" aria-label="Semana del informe"><option value="">Todas las semanas</option></select>
+</div>
+<section aria-label="Resumen" class="metrics">
+<article><h3>Búsquedas registradas</h3><b id="total">—</b></article>
+<article><h3>Con ofertas</h3><b id="found">—</b></article>
+<article><h3>Sin resultados</h3><b id="emptyCount">—</b></article>
+<article><h3>Término sin clasificar</h3><b id="other">—</b></article>
+</section>
+<section class="box">
+<div class="row"><h2>Demanda por categoría</h2><div class="legend"><span>Con ofertas</span><span>Sin resultados</span></div></div>
+<div class="filters">
+<select id="axis" aria-label="Agrupar por">
+<option value="role">Profesión</option><option value="market">Profesión y país</option>
+<option value="country">País</option><option value="city">Ciudad</option><option value="skill">Competencia</option>
+<option value="employer">Empresa</option><option value="mode">Modalidad</option><option value="latency">Tiempo del servidor</option>
+</select>
+<input type="search" id="filter" placeholder="Filtrar por nombre" aria-label="Filtrar categorías">
+<select id="sort" aria-label="Ordenar por"><option value="total">Más búsquedas</option><option value="empty">Más búsquedas sin resultados</option><option value="found">Más búsquedas con ofertas</option></select>
+</div>
+<table id="table">
+<thead><tr><th id="label" scope="col">Profesión</th><th scope="col">Con ofertas</th><th scope="col">Sin ofertas</th><th scope="col">Total</th></tr></thead>
+<tbody id="results"></tbody>
+</table>
+<p id="empty" role="status" hidden></p>
+<div class="nav"><small id="range" aria-live="polite"></small><div class="row"><button id="prev" aria-label="Página anterior">←</button><button id="next" aria-label="Siguiente página">→</button></div></div>
+</section>
+<details open><summary>Cómo leer estas cifras</summary>
+<p>Son recuentos mínimos. Cada servidor guarda grupos de cinco por semana UTC, categoría y resultado. Un guion indica que no hay un grupo completo. Las búsquedas sin clasificar cuentan como tales y se descarta el texto escrito.</p>
+<p>Una búsqueda puede incluir varias categorías. Los totales se calculan por separado. El país y la ciudad describen el destino buscado. Las cifras cuentan consultas, no personas únicas.</p>
+<p>Se excluyen las sugerencias, los cambios de página, las consultas resueltas en el dispositivo y las solicitudes con exclusión de recuentos. La latencia corresponde al servidor. El informe funciona sin conexión.</p>
+</details>
+</main>
+<script id="data" type="application/json">__SUMMARY__</script>
+<script>
+'use strict'
+// This local document contains only aggregated rows. Build DOM text nodes
+// even for names from the public catalog. Never render an employer as HTML.
+const data=JSON.parse(document.getElementById('data').textContent)
+const el=id=>document.getElementById(id)
+const count=n=>n?n.toLocaleString('es-ES',{useGrouping:'always'}):'—'
+const region=new Intl.DisplayNames(['es'],{type:'region'})
+const mode={any:'Sin filtro',hybrid:'Híbrido',remote:'Remoto',both:'Remoto e híbrido'}
+const format=(axis,value)=>axis==='country'?region.of(value)+' · '+value:
+  axis==='mode'?mode[value]:axis==='latency'?value+' ms':value
+const fold=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
+const weekName=week=>new Date(week+'T00:00:00Z').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})
+el('badge').textContent={local:'Pruebas locales · privado',production:'Producción · privado',demo:'Demostración · datos ficticios'}[data.source]
+const weeks=data.weeks
+for(const {week} of [...weeks].reverse())el('period').add(new Option('Semana del '+weekName(week),week))
+el('period').disabled=!weeks.length
+const size=12
+let page=0,rows=[],scale=1
+function draw(){
+  const start=page*size,visible=rows.slice(start,start+size)
+  const max=scale
+  const tbody=el('results')
+  tbody.replaceChildren()
+  for(const item of visible){
+    const tr=tbody.insertRow()
+    const label=tr.insertCell()
+    label.textContent=item.label
+    const bar=document.createElement('span')
+    bar.className='bar'
+    bar.setAttribute('aria-hidden','true')
+    for(const value of [item.found,item.empty]){
+      const part=document.createElement('i')
+      part.style.width=value*100/max+'%'
+      bar.append(part)
+      tr.insertCell().textContent=count(value)
+    }
+    label.append(bar)
+    tr.insertCell().textContent=count(item.total)
+  }
+  el('prev').disabled=page===0
+  el('next').disabled=start+size>=rows.length
+  el('table').hidden=!visible.length
+  el('empty').hidden=!!visible.length
+  el('empty').textContent=!weeks.length?'Aún no hay grupos completos de cinco búsquedas.':
+    el('filter').value?'Ninguna categoría coincide con este filtro.':'Sin grupos completos para esta categoría y periodo.'
+  el('range').textContent=visible.length?[start+1,start+visible.length].join('–')+' de '+count(rows.length):''
+}
+function update(){
+  const group=el('axis'),axis=group.value,query=fold(el('filter').value.trim())
+  const period=el('period').value,sort=el('sort').value
+  el('label').textContent=group.selectedOptions[0].text
+  let found=0,empty=0,other=0
+  const byName=new Map()
+  for(const block of weeks){
+    if(period&&block.week!==period)continue
+    for(const [key,value,f,e] of block.rows){
+      if(key==='total'){found+=f;empty+=e}
+      if(key==='coverage')other+=f+e
+      if(key!==axis)continue
+      const item=byName.get(value)||{label:format(key,value),found:0,empty:0,total:0}
+      item.found+=f
+      item.empty+=e
+      item.total+=f+e
+      byName.set(value,item)
+    }
+  }
+  for(const [name,n] of Object.entries({total:found+empty,found,emptyCount:empty,other}))el(name).textContent=count(n)
+  rows=[...byName.values()].filter(r=>fold(r.label).includes(query)).sort((a,b)=>b[sort]-a[sort]||b.total-a.total||a.label.localeCompare(b.label,'es'))
+  // One scale across pages, including when ordered by unsuccessful searches.
+  scale=rows.reduce((m,r)=>Math.max(m,r.total),1)
+  page=0
+  draw()
+}
+el('period').onchange=el('sort').onchange=el('filter').oninput=update
+el('axis').onchange=()=>{el('filter').value='';update()}
+el('prev').onclick=()=>{if(page){page--;draw()}}
+el('next').onclick=()=>{if((page+1)*size<rows.length){page++;draw()}}
+update()
+</script>
+</body></html>

@@ -1,0 +1,16 @@
+# This file is a template for a single public origin. Only the
+# staging script builds the adjacent app and parts directories, outside Git.
+FROM node:26-slim AS unpack
+RUN apt-get update && apt-get install -y --no-install-recommends zstd
+COPY parts /parts
+RUN mkdir /out && cd /parts && sha256sum -c SHA256SUMS && cat data.tar.zst.* | zstd -dc | tar -xf - -C /out --no-same-owner
+
+FROM node:26-slim
+WORKDIR /srv/app
+COPY app/package.json app/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+COPY app/ ./
+COPY --from=unpack /out/data ./data
+COPY --from=unpack /out/map-bundle.sqlite /srv/map-bundle.sqlite
+ENV PORT=80 MAP_PUBLIC_CONTAINER=1 MAP_SITE_ORIGIN=__SITE__ MAP_API_ORIGIN=__SITE__ MAP_BUNDLE_FILE=/srv/map-bundle.sqlite MAP_CACHE_DIR=/tmp/career-ops-map MAP_EDITION=__EDITION__ MAP_LOGO_LIMIT=0
+CMD ["node","server.mjs","--public-container"]

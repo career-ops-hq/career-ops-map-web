@@ -1,0 +1,49 @@
+/* Clip the wave at the screen, independent of the smaller interactive canvas.
+   Both textures place their brightest edge at 84% of their half-width. */
+.sharePulse {
+  position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:5;contain:strict
+}
+/* In landscape the stage shares z-index 1 and precedes this layer.
+   The reading column stays above both. On phones the sticky stage
+   covers old chapters, so feather the light around the live heading. */
+@media (orientation:landscape) and (min-width:480px){
+  .sharePulse{z-index:1}
+}
+@media (orientation:portrait),(max-width:479px){
+  .sharePulse{
+    --light:linear-gradient(#000 calc(var(--title-start) - 56px),
+      #0003 var(--title-start),#0003 var(--title-end),
+      #0006 calc(var(--title-end) + 60px),#000b);
+    -webkit-mask-image:var(--light);mask-image:var(--light)
+  }
+}
+.sharePulse>div {
+  position:absolute;top:0;left:0;opacity:0;border-radius:50%;
+  width:var(--diameter);height:var(--diameter);will-change:transform,opacity
+}
+/* The front has a fine white core, a short orange leading edge and a longer
+   wake inside. The warmer layer underneath stays on the planet as it fades. */
+.shareFront {
+  background:radial-gradient(circle closest-side,
+    #ffaf3800 0%,#ffb04705 33%,#ffb94b11 60%,#ffb74b21 70%,
+    #ffbc5344 77%,#ffcb7085 81.6%,#ffde98cf 83.3%,#fff6d8 83.8%,
+    #fffdf0 84.2%,#ffe4a8cc 84.55%,#ffb44452 86%,#ff9b3118 89%,#ff962900 95%)
+}
+.shareCorona {
+  background:radial-gradient(circle closest-side,
+    #ffad2500 62%,#ff95142e 75%,#ffad38a0 82%,#ffdf95ee 83.7%,
+    #fffbdb 84%,#ffd667c0 84.8%,#ff92185c 88%,#ff950000 99.5%)
+}
+#shared h2 span{display:inline-block}
+#shared.shareLit .shareGold{
+  color:#ffc14e;
+  text-shadow:0 0 .11em #ffc44d57,0 0 .42em #ff9d3370,0 0 .95em #ff7b0024
+}
+/* The CTA is the last light to come on. Avoid a repeating pulse near text. */
+@media (prefers-reduced-motion:no-preference){
+  #shared.shareLit .primary{box-shadow:0 0 30px #ffae4042,inset 0 1px 0 #fff7ce99}
+  #shared .primary{transition:box-shadow .65s ease-out,transform .18s ease-out}
+}
+@media (prefers-reduced-motion:reduce){
+  .sharePulse{display:none}
+}

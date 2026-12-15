@@ -1,0 +1,201 @@
+// Assemble the public resources used by both the private preview and static release.
+// Every browser-visible asset passes through the same digest function.
+import {readFileSync as read,existsSync} from 'node:fs'
+import {createRequire} from 'node:module'
+import links from './public/links.js'
+import {companyBundle} from './companies.mjs'
+import {logoStore} from './logos.mjs'
+import {meta,withPostingFacts} from './catalog.mjs'
+import {professionGroups} from './orbit-deck.mjs'
+import {mapEdition} from './map-edition.mjs'
+import {landRings} from './locations.mjs'
+import {compact,dictionaries,snapshot} from './snapshot.mjs'
+import {digest} from './artifacts.mjs'
+import {jobVolume,posterRevision} from './sharing.mjs'
+import {storySources,searchSources} from './map-experience.mjs'
+
+// A fixed continental camera can make an entire island smaller than one
+// hop between readers. Fit its main land mass before starting the dive.
+// One number per small market also works on cold links with no coast data yet.
+function closeViews(rings){
+  const spans=new Map()
+  for(const [code,xy] of rings){
+    let west=180,east=-180,south=90,north=-90
+    for(let i=0;i<xy.length;i+=2){
+      const lon=xy[i]/1000,lat=xy[i+1]/1000
+      west=Math.min(west,lon);east=Math.max(east,lon)
+      south=Math.min(south,lat);north=Math.max(north,lat)
+    }
+    const span=Math.max((east-west)*Math.cos((south+north)*Math.PI/360),north-south)
+    spans.set(code,Math.max(span,spans.get(code)||0))
+  }
+  const views={}
+  for(const [cc,span] of spans){
+    const zoom=Math.min(24,Math.round(125/Math.max(.1,span))/10)
+    if(zoom>1)views[cc]=zoom
+  }
+  return views
+}
+
+// Blank origins select a local build. A release must have a complete origin pair
+// because it embeds both CSP and API addresses.
+function checkOrigin(value){
+  if(!value)return ''
+  const url=new URL(value)
+  if(!/^https:$/.test(url.protocol)||value!==url.origin)throw Error('Use an HTTPS origin without path or credentials')
+  return value
+}
+export const api=checkOrigin(process.env.MAP_API_ORIGIN)
+export const site=checkOrigin(process.env.MAP_SITE_ORIGIN)
+if(Boolean(api)!==Boolean(site))throw Error('Set MAP_SITE_ORIGIN and MAP_API_ORIGIN together')
+export const immutable='public, max-age=31536000, immutable'
+export const publicPage='public, max-age=0, s-maxage=300, stale-while-revalidate=60'
+export const staticFiles=['flags.webp','favicon.png','apple-icon.png','career-ops.svg','fonts/Inter-latin.woff2','fonts/Instrument.woff2',
+  'fonts/InstrumentItalic.woff2','fonts/JetBrainsMono-400.woff2','audio/map-ambient-loop.webm','audio/map-ambient-loop.m4a']
+
+// Keep private previews readable for debugging. Only the offline release
+// step needs esbuild. A prepared HTTP origin can omit dev dependencies.
+// The scripts intentionally share a global scope. Only shorten local names.
+// In particular, setting a module format or bundling the classic scripts a
+// second time could hide globals that the other layers still read.
+function releaseSource(source,loader){
+  if(!site)return source
+  const {transformSync}=createRequire(import.meta.url)('esbuild')
+  const result=transformSync(source,{loader,charset:'utf8',target:'esnext',
+    minifyWhitespace:true,minifyIdentifiers:loader==='js',legalComments:'inline'})
+  if(result.warnings.length)throw Error(result.warnings.map(x=>x.text).join('\n'))
+  return result.code
+}
+export const policy="default-src 'self'; connect-src 'self'"+(api?' '+api:'')+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:"+(api?' '+api:'')+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+// Build once from the selected snapshot. Keep the materialized values used by the
+// local server separate from the public manifest.
+export function prepareSite(){
+  const {initial,popular,markets,country}=snapshot()
+  const assets=new Map()
+  function asset(name,content){
+    const bytes=Buffer.isBuffer(content)?content:Buffer.from(content)
+    const path='/map-assets/'+digest(bytes)+'-'+name
+    assets.set(path,bytes)
+    return path
+  }
+  const logos=logoStore(meta.built,{asset,budget:0,file:mapEdition().brands})
+  const companies=companyBundle(logos,asset)
+  // An employer brief only needs one profile. Avoid fetching every suggestion
+  // when the visitor opens a job before typing a company name.
+  const companyFiles={}
+  if(companies.index.length>250){
+    const groups=new Map()
+    for(const {id,file} of companies.index){
+      if(!groups.has(id[0]))groups.set(id[0],{})
+      groups.get(id[0])[id]=file
+    }
+    for(const [key,files] of groups)companyFiles[key]=asset('company-files.json',JSON.stringify(files))
+  }
+  for(const data of [...Object.values(initial),...Object.values(popular)])logos.decorate(withPostingFacts(data),asset)
+  const marketFiles={},hints={}
+  for(const [cc,market] of Object.entries(markets)){
+    marketFiles[cc]=asset('market.json',JSON.stringify({country:cc,...market}))
+    hints[cc]=marketFiles[cc]
+  }
+  const pulses=initial[links.mapKey({q:'Data scientist',scope:'title'})].countries
+    .flatMap(({code})=>markets[code]?.places||[])
+    .sort((a,b)=>b.n-a.n).slice(0,40).map(({lon,lat,n})=>({lon,lat,n}))
+  // A checkout can omit the licensed soundtrack. Offer playback only when
+  // both codecs are present, including the fallback used on mobile Safari.
+  const sound=staticFiles.filter(file=>file.startsWith('audio/')).every(file=>existsSync('public/'+file))
+  const config={initial,pulses,sound,professions:professionGroups(),version:meta.version,companyIndex:companies.file,companyFiles,api,popular:{},dictionaries:{},country,
+    codes:Object.keys(markets),hint:!!api||!!process.env.MAP_PREVIEW_COUNTRY,markets:asset('markets.json',JSON.stringify(marketFiles))}
+  const indexes=dictionaries()
+  for(const [key,value] of Object.entries(popular)){
+    const cc=new URLSearchParams(key).get('country')
+    config.popular[key]=asset('example.json',JSON.stringify(compact(value,cc)))
+  }
+  for(const [cc,places] of indexes){
+    // Group repeated regions and reconstruct unambiguous slugs on the client.
+    const rows=places.sort((a,b)=>a.country.localeCompare(b.country)||(a.region||'').localeCompare(b.region||'')||a.name.localeCompare(b.name))
+      .map(p=>{
+        const row=[p.id,p.country,p.name,p.region,p.lat,p.lon]
+        if(links.placeSlug(p.name)!==p.slug)row.push(p.slug)
+        return row
+      })
+    config.dictionaries[cc]=asset('places.json',JSON.stringify(rows))
+  }
+  const paths=new Map()
+  for(const file of staticFiles){
+    if(!sound&&file.startsWith('audio/'))continue
+    // The local poster renderer keeps its PNG. Both client renderers share
+    // one byte-for-byte lossless WebP sprite under a content-addressed URL.
+    const alias=file==='flags.webp'?'flags.png':file
+    const bytes=read('public/'+file)
+    // Embed the official co mark in the shared CSS once. It is ready even
+    // when the visitor jumps to #close before the first scroll.
+    // Keep the 32px tab icon inline in production. iOS can fetch the
+    // full-size home-screen icon separately when adding a shortcut.
+    const inline=file==='career-ops.svg'?'svg+xml':site&&file==='favicon.png'?'png':''
+    const path=inline?'data:image/'+inline+';base64,'+bytes.toString('base64'):
+      asset(file.split('/').pop(),bytes)
+    paths.set('/'+alias,path)
+  }
+  // The regional renderer and API keep their integer coordinates. The browser
+  // downloads the same rings once, delta-encoded in thousandths of a degree.
+  const rings=landRings()
+  config.closeViews=closeViews(rings)
+  const land=asset('land.json',JSON.stringify(rings))
+  const deltas=rings.map(([code,xy])=>[code,xy.map((v,i)=>i<2?v:v-xy[i-2])])
+  paths.set('/api/land',asset('delta-land.json',JSON.stringify({deltas})))
+  const replacePaths=source=>{
+    for(const [from,to] of paths)source=source.replaceAll(from,to)
+    return source
+  }
+  const inputs={asset,assets,companies,logos,initial}
+  const layers=site?[storySources(inputs,{release:true}),searchSources(inputs,{release:true})]:[]
+  if(site)config.entityIndex=layers[1].manifest
+  const styles=[read('public/style.css','utf8'),...layers.map(layer=>layer.css)]
+  paths.set('/style.css',asset('map.css',releaseSource(replacePaths(styles.join('\n')),'css')))
+  const scripts=[]
+  // Preserve classic script order and a single global lexical scope.
+  const templateSource=read('public/index.html','utf8')
+  // Strip author notes before inserting any catalog or social data. Keep
+  // them in the private preview for inspecting the original DOM structure.
+  const markup=site?templateSource.replace(/<!--[\s\S]*?-->\s*/g,''):templateSource
+  // Render the figures and their UTC edition date together. Crawlers, phones
+  // and a first paint without JavaScript all get the same snapshot.
+  const day=new Date(meta.built).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+  const source=markup
+    .replace('id="jobVolume">Jobs','id="jobVolume">'+jobVolume(meta)+' ·')
+    .replace('id="catalog">career-ops Map','id="catalog">'+initial[''].countries.length+' countries and territories')
+    .replace('<time id="catalogDay"></time>','<time id="catalogDay" datetime="'+meta.built.slice(0,10)+'">'+day+'</time>')
+    .replace('id="boardCount">Employers’ job boards','id="boardCount">'+meta.boards.toLocaleString('en-US')+' employers’ job boards, as of '+day)
+    .replace(/<script defer src="(\/[-a-z]+\.js)"><\/script>/g,(_,path)=>{
+    scripts.push(read('public'+path,'utf8'))
+    return ''
+  })
+  scripts.push(...layers.map(layer=>layer.js))
+  const js=asset('map.js',releaseSource(replacePaths(scripts.join('\n;\n')),'js'))
+  // Both downloads can start in parallel. Classic deferred scripts execute
+  // in document order, so the edition is available before the app starts.
+  const tags=[...(site?[layers[0].deck]:[]),js].map(src=>'<script defer src="'+src+'"></script>').join('\n')
+  // Direct company entries don't use the example story until the visitor returns to it.
+  // Keep the landing self-contained and move the other three examples to immutable assets here.
+  const deferred={...config,initial:{'':initial['']},popular:{...config.popular}}
+  for(const [key,value] of Object.entries(initial)){
+    if(key)deferred.popular[key]=asset('example.json',JSON.stringify(value))
+  }
+  const directoryJS=asset('directory.js',releaseSource(read('public/directory.js','utf8'),'js'))
+  // The data block lives inside HTML. Escape every less-than sign so an employer
+  // title can never end the script element early.
+  function template(options){
+    const json=JSON.stringify(options).replaceAll('<','\\u003c')
+    const markup=site?source.replace('initial-scale=1">','initial-scale=1, viewport-fit=cover"><meta name="entity-search" content="1">'):source
+    return replacePaths(markup).replace('</head>',()=>'<script id="map-data" type="application/json">'+json+'</script>\n'+tags+'\n</head>')
+  }
+  const landing=template(config),profile=template(deferred)
+  const icons=landing.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g).join('')
+  const templates={landing,profile,icons}
+  return {companies,directoryJS,css:paths.get('/style.css'),revision:posterRevision(),hints,logos,templates,page:makePage(templates),assets,land,initial,popular,asset}
+}
+
+export function makePage({landing,profile}){
+  return (head,isCompany=false)=>(isCompany?profile:landing).replace(/<title>.*?<\/title>/,()=>head)
+}

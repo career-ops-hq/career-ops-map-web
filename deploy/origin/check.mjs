@@ -1,0 +1,215 @@
+// Run from the project or the unpacked image. No external traffic or public port.
+import {createHash,generateKeyPairSync} from 'node:crypto'
+import {request} from 'node:http'
+import {mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {decode} from '../../usage-report.mjs'
+import {gunzipSync} from 'node:zlib'
+import {resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+
+const site=process.env.MAP_SITE_ORIGIN
+assert(site&&site===process.env.MAP_API_ORIGIN)
+process.env.MAP_PUBLIC_CONTAINER='1'
+process.env.MAP_TRUST_VERCEL='1'
+process.env.MAP_CONTAINER_HOST='container.test.invalid'
+// Test a measurement-enabled image with an ephemeral recipient. Never use
+// the owner's real key or record traffic for release checks.
+const insights=process.env.MAP_CHECK_COUNTS!=='0'
+delete process.env.MAP_DEMAND_STORAGE
+delete process.env.MAP_DEMAND_PUBLIC_KEY
+delete process.env.MAP_DEMAND_DIR
+const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
+const spool=mkdtempSync(resolve(tmpdir(),'map-counts-'))
+if(insights){
+  process.env.MAP_DEMAND_PUBLIC_KEY=keys.publicKey.export({type:'spki',format:'der'}).toString('base64url')
+  process.env.MAP_DEMAND_DIR=spool
+}
+process.argv.push('--public-container','--in-process')
+const local=path=>import(pathToFileURL(resolve(path)))
+const {createMapServer}=await local('server.mjs')
+const {loadSite}=await local('map-bundle.mjs')
+const {containerOptions,publicPath}=await local('single-origin.mjs')
+const bundle=loadSite()
+for(const path of bundle.assets.keys())assert(publicPath(path),path)
+const options=env=>containerOptions({site,api:site,env:{...process.env,...env}})
+for(const bad of [{VERCEL_ENV:'preview'},{MAP_PUBLIC_CONTAINER:''},{MAP_BUNDLE_FILE:''},
+  {MAP_EDITION:''},{MAP_CONTAINER_PREVIEW:'1'},{MAP_LOGO_LIMIT:'10'}])assert.throws(()=>options(bad))
+assert.throws(()=>containerOptions({site,api:'https://split.invalid'}))
+const untrusted=options({MAP_TRUST_VERCEL:''})
+const mock={headers:{'x-vercel-forwarded-for':'203.0.113.42','x-vercel-ip-country':'ES'},socket:{remoteAddress:'127.0.0.1'}}
+assert.equal(untrusted.country(mock),undefined)
+assert.equal(untrusted.client(mock),'127.0.0.1')
+assert.equal(options({}).client(mock),'203.0.113.42')
+const server=createMapServer().listen(0,'127.0.0.1')
+await once(server,'listening')
+const {port}=server.address()
+async function read(path,status=200,extra={},method='GET',body){
+  const response=await new Promise((ok,fail)=>request({host:'127.0.0.1',port,path,method,headers:{
+    host:process.env.MAP_CONTAINER_HOST,'accept-encoding':'gzip','x-vercel-forwarded-for':'203.0.113.1',...extra
+  }},ok).on('error',fail).end(body))
+  const parts=[]
+  for await(const part of response)parts.push(part)
+  const h=response.headers
+  assert.equal(response.statusCode,status,path)
+  assert(!h['set-cookie'])
+  assert(!h['access-control-allow-origin'])
+  if(status>=400)assert(!/public|s-maxage/.test(h['cache-control']),path)
+  const bytes=Buffer.concat(parts)
+  const raw=bytes.length&&h['content-encoding']==='gzip'?gunzipSync(bytes):bytes
+  return {h,raw,bytes:bytes.length,text:()=>String(raw),json:()=>JSON.parse(raw)}
+}
+
+try{
+  const {h,text,bytes}=await read('/map',200,{cookie:'demo=ignored','x-forwarded-host':'spoof.invalid'})
+  assert.equal(h['x-robots-tag'],'index, follow')
+  assert.match(h['cache-control'],/s-maxage=300/)
+  assert.match(h['cdn-cache-control'],/max-age=300/)
+  const home=text()
+  assert(home.includes('name="robots" content="index,follow"')&&home.includes('rel="canonical" href="'+site+'/map"'))
+  assert(!/spoof.invalid|container.test.invalid|localhost|127\.0\.0\.1/.test(home))
+  assert.equal((await read('/map/',200,{host:new URL(site).host,'x-vercel-ip-country':'ES'})).text(),home)
+  const config=JSON.parse(home.match(/<script id="map-data" type="application\/json">(.*?)<\/script>/)[1])
+  // These must be true before scripts run, including on a phone.
+  const world=config.initial['']
+  assert(home.includes('<a href="/map/companies">'))
+  assert(home.includes('<a href="https://career-ops.org/" class="brand"'))
+  assert(home.includes('id="catalogDay" datetime="'+world.meta.built.slice(0,10)+'"'))
+  assert(home.includes('id="boardCount">'+world.meta.boards.toLocaleString('en-US')+' employers'))
+  assert(home.includes('id="catalog">'+world.countries.length+' countries'))
+  assert(!config.privatePreview&&config.entityIndex&&config.api===site&&config.hint)
+  assert.equal((await read('/map-version.json')).json().version,config.version)
+  const script=home.match(/src="(\/map-assets\/([a-f0-9]+)-map\.js)"/)
+  const js=await read(script[1])
+  // Keep the landing, dialogs and copied prompts compatible with hosted
+  // evaluation. Checking the built output catches private-only edits.
+  for(const payload of [home,js.text()])assert(!/(?:never asks|doesn.t ask) for your CV|no CV was used|keep my CV out|your CV stays out/i.test(payload))
+  assert.doesNotMatch(js.text(),/only people with access|copy private link|social buttons share the text only|hosting this preview|dated preview/i)
+  // The host website handles this POST. Do not mount the Mac relay in
+  // the public container, or let a preview fallback slip into the bundle.
+  assert(home.includes('data-add-board'))
+  for(const label of ['/api/v1/companies','Good news!','Share this link','See its jobs'])assert(js.text().includes(label),label)
+  assert.doesNotMatch(js.text(),/preview only|copy clean link/i)
+  await read('/api/v1/companies',405,{},'POST')
+  assert.doesNotMatch(js.text(),/api\/map-insights|MAP_DEMAND_|BLOB_READ_WRITE_TOKEN|map-owner\.pem/)
+  assert(js.text().includes('Exclude my searches'))
+  await read('/api/map-insights',404)
+  await read('/api/map-insights',405,{origin:site,'content-type':'application/json'},'POST')
+  assert(js.text().includes('https://career-ops.org')&&js.text().includes('sharing/share-offsite/'))
+  assert.match(js.h['cache-control'],/immutable/)
+  assert.equal(createHash('sha256').update(js.raw).digest('hex').slice(0,24),script[2])
+  assert.match(js.text(),/credentials:\s*["']omit["']/)
+  for(const [country,expected] of [['ES','ES'],['GB','GB'],['XX',undefined],['es:ES',undefined],['',undefined]]){
+    const row=await read('/map-country.json',200,{'x-vercel-ip-country':country})
+    assert.equal(row.json().country,expected)
+    assert.equal(row.h['cache-control'],'private, no-store')
+  }
+  const sitemap=await read('/map-sitemap.xml'),directory=await read('/map/companies')
+  assert(sitemap.h['content-type'].startsWith('application/xml'))
+  assert.equal(directory.h['x-robots-tag'],'index, follow')
+  const locations=new Set([...sitemap.text().matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]))
+  assert(locations.has(site+'/map')&&locations.has(site+'/map/companies'))
+  const {index}=bundle.companies
+  assert.equal(locations.size,index.filter(x=>x.seo).length+2)
+  for(const c of index)assert.equal(locations.has(site+c.path),c.seo)
+  const ordered=[...index].sort((a,b)=>a.total-b.total)
+  // Profiles without SEO coverage have a direct URL, but no directory
+  // row. Check every rendered count against the subset in the sitemap.
+  const rows=new Map([...directory.text().matchAll(/<a href="(\/map\/company\/[^"]+)"[^>]*><img [^>]+><span>[^<]*<\/span><small>([^<]+)<br>/g)]
+    .map(([,path,count])=>[path,count]))
+  assert.equal(rows.size,locations.size-2)
+  for(const c of index){
+    const count=c.total.toLocaleString('en-US')+(c.total===1?' job':' jobs')
+    assert.equal(rows.get(c.path),c.seo?count:undefined,c.path)
+  }
+  const cases=new Set([ordered[0],ordered.at(-1),ordered.find(c=>c.remote>0),ordered.find(c=>!c.seo),ordered.find(c=>c.seo)])
+  for(const c of cases){
+    const row=await read(c.path)
+    assert.equal(row.h['x-robots-tag'],c.seo?'index, follow':'noindex, nofollow')
+    assert(row.text().includes('content="'+(c.seo?'index,follow':'noindex,nofollow')+'"'))
+    assert(row.text().includes('href="'+site+c.path+'"'))
+    assert(row.text().includes(site+c.path+'/preview.png?v='))
+    if(c.total===1)assert(row.text().includes('jobs worldwide · 1 posting | career-ops Map'))
+    assert.match(row.h['cache-control'],/s-maxage=300/)
+  }
+  await read('/map/company/unlisted-fictitious-company-99999',404)
+  const api=await read('/api/map?q=Data+engineer&country=ES&city=3117735&scope=title')
+  const {matches,cards}=api.json()
+  assert(matches>0&&cards.length)
+  assert.equal(api.h['cache-control'],'no-store')
+  const form={origin:site,'content-type':'application/x-www-form-urlencoded;charset=UTF-8'}
+  const query='q=Data+engineer&country=ES&city=3117735&scope=title'
+  const submit=query+'&action=results'
+  await read('/api/map',403,{...form,origin:'https://example.net'},'POST',submit)
+  await read('/api/map',415,{...form,'content-type':'application/json'},'POST',submit)
+  await read('/api/map',413,form,'POST','x'.repeat(17000))
+  await read('/api/map',400,form,'POST',submit+'&radius=77')
+  await read('/api/map',410,form,'POST',submit+'&snapshot=old')
+  await read('/api/map',200,form,'POST',query)
+  await read('/api/map',200,{...form,dnt:'1'},'POST',submit)
+  await read('/api/map',200,{...form,'sec-gpc':'1'},'POST',submit)
+  await read('/api/map',200,form,'POST',submit+'&count=1')
+  await read('/api/places',200,form,'POST','q=Madrid&action=results')
+  await read('/api/map?'+submit)
+  const confirm=async()=>{
+    const data=await read('/api/map',200,form,'POST',submit)
+    assert.equal(data.h['cache-control'],'no-store')
+    assert.deepEqual(data.raw,api.raw)
+  }
+  for(let i=0;i<4;i++)await confirm()
+  await server.flushCounts?.()
+  assert.deepEqual(readdirSync(spool),[])
+  await confirm()
+  await server.flushCounts?.()
+  if(insights){
+    const names=readdirSync(spool)
+    assert.equal(names.length,1)
+    const line=readFileSync(resolve(spool,names[0]),'utf8').trim()
+    assert.doesNotMatch(line,/Madrid|Data engineer|3117735|203\.0\.113/)
+    const {rows}=await decode(line,keys.privateKey)
+    for(const [axis,label] of [['total','all'],['city','Madrid · ES'],['role','Data engineer'],['market','Data engineer · ES']]){
+      assert.deepEqual(rows.find(r=>r[0]===axis),[axis,label,5,0])
+    }
+  }else assert.deepEqual(readdirSync(spool),[])
+  assert.equal((await read('/api/related?job='+cards[0].id+'&snapshot='+config.version)).h['cache-control'],'private, max-age=600')
+  assert.equal((await read('/api/places?q=Madrid')).h['cache-control'],'no-store')
+  const share=await read('/map/data-engineer/madrid')
+  assert.equal(share.h['cache-control'],'no-store')
+  assert.equal(share.h['x-robots-tag'],'noindex, nofollow')
+  assert(share.text().includes('name="robots" content="noindex,nofollow"'))
+  assert(share.text().includes(site+'/map/data-engineer/madrid/preview.png'))
+  const phrase=new URLSearchParams({remote:'1',entities:'[["role","Solutions Engineer"]]',v:config.version})
+  const remote=(await read('/api/map?country=ES&city=2510911&'+phrase)).json()
+  const expected=remote.matches.toLocaleString('en-US')+(remote.matches===1?' remote job':' remote jobs')
+  const sevilla=(await read('/map/all-roles/sevilla?'+phrase)).text()
+  assert(sevilla.includes('<title>Solutions Engineer · Sevilla, ES · '+expected+' | career-ops Map</title>'))
+  assert(sevilla.includes(site+'/map/all-roles/sevilla/preview.png?'+String(phrase).replaceAll('&','&#38;')))
+  for(const [path,w,h] of [['/map/data-engineer/madrid/preview.png?v='+config.version,1200,630],
+    ['/map/all-roles/world/preview.png?v='+config.version,1200,630],[ordered.at(-1).path+'/story.png',1080,1920]]){
+    const png=await read(path)
+    assert.equal(png.h['content-type'],'image/png')
+    assert.equal(png.raw.readUInt32BE(16),w)
+    assert.equal(png.raw.readUInt32BE(20),h)
+  }
+  const audio=[...bundle.assets.keys()].find(path=>path.endsWith('.m4a'))
+  assert.equal(Boolean(audio),config.sound)
+  if(config.sound)assert.equal((await read(audio,206,{range:'bytes=0-63'})).raw.length,64)
+  await read('/map',403,{host:'foreign.invalid'})
+  await read('/api/map?snapshot=old',410)
+  // The staged image deliberately ships without its parent and its row ids.
+  await read('/map/data-engineer/madrid?v=old&job=1',410)
+  await read('/map/data-engineer/madrid?v=old&job=1',410)
+  await read('/map',405,{},'POST')
+  for(const route of ['/','/map-visual','/index.html','/map-bundle.sqlite','/data/catalog.sqlite',
+    '/informe','/usage-report.mjs','/map-owner.pem','/experiments/insights/dashboard.html',
+    '/brand-preview.json','/app.js','/server.mjs','/api/land','/api/map-internal','/map-assets/test.txt'])await read(route,404)
+  console.log(JSON.stringify({version:config.version,site,insights,bytes,assets:bundle.assets.size??[...bundle.assets.keys()].length,
+    profiles:index.length,indexed:locations.size-2,sitemap:locations.size,matches,checks:'HTML, robots, cache, source, country, API, audio, image dimensions, denied paths'}))
+}finally{
+  server.close()
+  server.closeAllConnections()
+  await server.flushCounts?.()
+  rmSync(spool,{recursive:true,force:true})
+}

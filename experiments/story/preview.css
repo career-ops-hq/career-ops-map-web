@@ -1,0 +1,231 @@
+/* Story navigation for narrow screens. The preview loads it separately.
+   The release appends this layer after the base map stylesheet. */
+.sceneTools,.sceneDock,.sceneTrial.exploring header :is(.progress,.sceneRate){display:none}
+.sceneTrial{
+  --safe-left:env(safe-area-inset-left,0px);--safe-right:env(safe-area-inset-right,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px)
+}
+.sceneTrial #contents{padding-bottom:max(32px,var(--safe-bottom))}
+.sceneTrial:not(.exploring){
+  --cap:56px;--dock:70px;
+  --cap:calc(56px + env(safe-area-inset-top,0px));
+  /* 14px fade + 48px controls. The home indicator replaces the gutter. */
+  --dock:calc(62px + max(8px,var(--safe-bottom)));
+  --tint:#ffce85;--rim:#ffda953d
+}
+.sceneTrial:not(.exploring):has(.stage.cold) :is(header,.sceneDock){--tint:#bfd9ff;--rim:#97b9e356}
+.sceneTrial:not(.exploring) header{
+  position:fixed;inset:0 0 auto;height:var(--cap);padding:0 14px;
+  padding-top:env(safe-area-inset-top,0px);
+  background:linear-gradient(var(--bg),#0a0908e0 48%,transparent);
+  pointer-events:none;z-index:8
+}
+.sceneTrial:not(.exploring) header .brand{
+  pointer-events:auto;font-size:15px;min-height:44px;text-shadow:0 2px 6px #000;gap:7px
+}
+.sceneTrial:not(.exploring) header .brand i{font-size:20px;text-shadow:none}
+.sceneTrial:not(.exploring) header:has(.sceneRate) .brand b{display:none}
+.sceneTrial .sceneRate{margin:0 auto 0 8px;white-space:nowrap;color:var(--tint);font:10px/1.2 var(--mono)}
+.sceneTrial:not(.exploring) header nav{display:none}
+.sceneTrial:not(.exploring) .sceneTools{display:flex;align-items:center;gap:2px;pointer-events:auto}
+.sceneTrial:not(.exploring) .sceneTools .quiet{
+  min-height:44px;min-width:44px;width:44px;padding:0;gap:0;border:0;
+  background:transparent;color:var(--ink);font-size:0
+}
+.sceneTrial:not(.exploring) .sceneTools .quiet svg{width:20px;height:20px;filter:drop-shadow(0 1px 3px #000)}
+.sceneTrial:not(.exploring) .sceneTools #pauseMap svg{width:18px;height:18px}
+.sceneTrial:not(.exploring) .sceneTools #sound span{display:none}
+.sceneTrial:not(.exploring) .sceneTools #sound[aria-pressed=true],
+.sceneTrial:not(.exploring) .sceneTools .quiet:active{color:var(--tint);background:#201c16c2}
+.sceneTrial:not(.exploring) .progress{
+  inset:0 0 auto;top:env(safe-area-inset-top,0px);background:#ffde9e17;height:2px
+}
+.sceneTrial:not(.exploring) .progress:before{background:var(--tint);transition:background .3s}
+.sceneTrial:not(.exploring) .stage .planetTools{display:none}
+.sceneTrial:not(.exploring) #story :is(#roleJobs,#cityJobs,#shared [data-explore]){display:none}
+.sceneTrial:not(.exploring) #story .number{position:relative}
+.sceneTrial:not(.exploring) #story .number :is(#roleShare,#cityShare){
+  position:absolute;right:0;top:-13px;margin:0;padding:0 2px;min-height:44px;
+  letter-spacing:0;font:500 13px/1.2 var(--font);text-transform:none;
+  text-shadow:0 1px 5px #000,0 0 12px #000
+}
+.sceneTrial:not(.exploring) .sceneDock{
+  display:flex;justify-content:center;align-items:flex-start;
+  position:fixed;inset:auto 0 0;z-index:7;
+  height:var(--dock);padding-top:14px;
+  background:linear-gradient(transparent,var(--bg) 14px)
+}
+.sceneTrial:not(.exploring) .sceneDock .storySteps{
+  display:flex;align-items:center;justify-content:center;gap:12px;
+  background:none;border:0;position:static;color:var(--tint);pointer-events:auto
+}
+.sceneDock .storySteps:after,.sceneDock #storyCount{display:none}
+.sceneTrial .sceneDock .storySteps button{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  min-height:48px;height:48px;width:48px;flex-shrink:0;
+  background:#161411dc;border:1px solid var(--rim);border-radius:40px;
+  box-shadow:0 3px 14px #0004;color:inherit
+}
+.sceneDock .storySteps button svg{width:20px;height:20px}
+.sceneTrial .sceneDock #expandMap{
+  width:auto;min-width:156px;padding:0 18px;font-size:15px;
+  letter-spacing:-.02em;color:#241705;font-weight:650;
+  background:linear-gradient(#ffda98,var(--tint));border:1px solid #fff1d35c;
+  box-shadow:0 4px 18px #24150345,inset 0 1px #fff3
+}
+.sceneTrial:has(.stage.cold) .sceneDock #expandMap{background:linear-gradient(#deeafa,var(--tint));color:#101823}
+.sceneTrial .sceneDock #expandMap svg{display:block;width:17px;height:17px}
+.sceneTrial.sceneEnded:not(.exploring) :is(header,.sceneDock),
+.sceneTrial:not(.exploring):has(.journey input:focus) .sceneDock{visibility:hidden;pointer-events:none}
+.sceneTrial:not(.exploring) #toast{bottom:calc(var(--dock) + 10px)}
+.sceneTrial:not(.exploring) #reloadCatalog{bottom:var(--dock)}
+.sceneTrial #panel .dialogBar button{min-width:44px;min-height:44px}
+.sceneIndex{display:grid}
+.sceneLink{min-height:48px;display:flex;align-items:center;gap:12px;text-align:left;border-bottom:1px solid var(--line)}
+.sceneLink small{font:12px var(--mono);color:var(--muted)}
+.sceneLink[aria-current=step],.sceneLink[aria-current=step] small{color:var(--gold)}
+@media(max-width:390px){
+  .sceneTrial:not(.exploring) header:has(#resume:not([hidden])) .brand b{display:none}
+}
+@media(max-width:355px){
+  .sceneTrial:not(.exploring) header{padding-inline:9px}
+  .sceneTrial:not(.exploring) header .brand{font-size:13px}
+  .sceneTrial:not(.exploring) .sceneDock .storySteps{gap:8px}
+  .sceneTrial .sceneDock #expandMap{font-size:14px;min-width:140px;padding-inline:12px}
+  .sceneTrial .sceneRate{font-size:9px;margin-left:4px}
+}
+
+@media(orientation:portrait),(max-width:479px){
+  /* The map itself covers any passing chapter, even during asynchronous
+     scrolling. Only the decorative, non-interactive rim extends into the
+     reading area. No moving clip or per-chapter mask is needed. */
+  .sceneTrial:not(.exploring) .journey{
+    display:block;--stage-height:clamp(154px,calc(77svh - 260px),45svh);
+    --rail:var(--stage-height);--bleed:clamp(90px,17svh,200px)
+  }
+  .sceneTrial:not(.exploring) .journey:has(.stage.folded){--rail:var(--cap)}
+  .sceneTrial:not(.exploring) .stage{
+    position:sticky;top:0;overflow:visible;z-index:4;height:var(--rail);
+    pointer-events:auto;background:var(--bg);border:0
+  }
+  .sceneTrial:not(.exploring) .stage:before{
+    content:"";position:absolute;inset:100% 0 auto;height:12px;pointer-events:none;
+    background:linear-gradient(var(--bg),transparent)
+  }
+  .sceneTrial:not(.exploring) .stage .planet{
+    position:absolute;inset:var(--cap) 0 0;min-height:0;width:100%;margin:0;
+    --sky:var(--cap);pointer-events:auto
+  }
+  .sceneTrial:not(.exploring) .stage #fold{display:inline-flex}
+  .sceneTrial:not(.exploring) .stage.folded .planet{visibility:hidden;height:0;pointer-events:none}
+  .sceneTrial:not(.exploring) .stage .scenery{
+    display:block;position:absolute;inset:auto 0 auto;
+    top:calc(-1 * var(--cap));width:100%;height:calc(100% + var(--cap) + var(--bleed));
+    pointer-events:none;
+    --fade:linear-gradient(transparent,#000 15% calc(var(--rail) - 48px),
+      #0008 calc(var(--rail) - 12px),#0003 calc(var(--rail) + 10px),#0001 92%,transparent);
+    -webkit-mask-image:var(--fade);mask-image:var(--fade)
+  }
+  .sceneTrial:not(.exploring) .stage .regional .scenery{opacity:var(--detail)}
+  .sceneTrial:not(.exploring) .stage .regional{opacity:var(--geography,1)}
+  .sceneTrial:not(.exploring) .stage .planet:before{
+    content:'';pointer-events:none;position:absolute;inset:calc(-1 * var(--cap)) 0 calc(-1 * var(--bleed));
+    background:radial-gradient(ellipse at 60% 48%,#ac5b171e,transparent 71%)
+  }
+  .sceneTrial:not(.exploring) .stage.cold .planet:before{background:radial-gradient(ellipse at 60% 48%,#417dc329,transparent 71%)}
+  .sceneTrial:not(.exploring) .stage :is(#globeCanvas,#cityCanvas){position:relative}
+  .sceneTrial:not(.exploring) .stage #cityCanvas{position:absolute}
+  .sceneTrial:not(.exploring) #story{position:relative;z-index:2;pointer-events:none;--rail:inherit}
+  .sceneTrial:not(.exploring) #home{scroll-margin-top:var(--rail);min-height:0}
+  .sceneTrial:not(.exploring) .journey .storyPage{
+    pointer-events:none;text-shadow:0 1px 6px #080604
+  }
+  .sceneTrial:not(.exploring) .storyPage :is(.wrap,.hero,.scoreCard){pointer-events:auto}
+  .sceneTrial:not(.exploring) #story .storyPage,.sceneTrial:not(.exploring) #home>.storyPage{
+    min-height:calc(100svh - var(--rail));padding:12px var(--gutter) var(--dock);
+    position:sticky;top:var(--rail);align-content:center;z-index:2
+  }
+  .sceneTrial:not(.exploring) #story .chapter{scroll-margin-top:var(--rail)}
+  .sceneTrial:not(.exploring) .journey :is(a,button,input,select){scroll-margin-block:calc(var(--rail) + 12px) var(--dock)}
+  .sceneTrial:not(.exploring) .hero{text-align:left}
+  .sceneTrial:not(.exploring) :is(.overline,.tries,#welcome){justify-content:flex-start}
+  .sceneTrial:not(.exploring) .hero p{margin-inline:0}
+  .sceneTrial:not(.exploring) #home h1{font-size:clamp(41px,min(13.5vw,7.3svh),82px);margin:10px 0 14px}
+  .sceneTrial:not(.exploring) #heroForm{margin:14px 0 8px;max-width:520px}
+  .sceneTrial:not(.exploring) #home .scroll{display:inline-flex;margin:5px 0 0 14px}
+  .sceneTrial:not(.exploring) #home .agentLink{margin-top:5px}
+  .sceneTrial:not(.exploring) #story .number{font-size:11px;letter-spacing:.1em;margin-bottom:10px}
+  .sceneTrial:not(.exploring) #story h2{font-size:clamp(36px,min(11.25vw,6.45svh),66px);line-height:1.04}
+  .sceneTrial:not(.exploring) #story h2 br{display:inline}
+  .sceneTrial:not(.exploring) .chapter p{margin:13px 0;line-height:1.42}
+  .sceneTrial:not(.exploring) #story .textLink{margin-top:2px;min-height:36px;font-size:13px}
+  .sceneTrial:not(.exploring) #story input,.sceneTrial:not(.exploring) #heroForm input{font-size:16px}
+  .sceneTrial:not(.exploring) #story .marketBar{margin-block:14px 4px}
+  .sceneTrial:not(.exploring) #story .marketBar>*{min-height:44px}
+  .sceneTrial:not(.exploring) #roleIdeas{margin-block:10px 4px;gap:5px}
+  .sceneTrial:not(.exploring) #roleIdeas button{padding-inline:9px;min-height:34px}
+  .sceneTrial:not(.exploring) #city :is(#browseCities,#storyCompare){margin-right:12px}
+  .sceneTrial:not(.exploring) #story #career .storyPage{row-gap:16px}
+  .sceneTrial:not(.exploring) #story .scoreCard{text-shadow:none}
+  .sceneTrial:not(.exploring) :is(#heroForm,#roleForm) .primary{min-height:44px}
+  .sceneTrial:not(.exploring) #afterStory{position:relative;z-index:3}
+  /* Use each outer section's bounds, never the moving sticky child's.
+     Entry and exit are relative to the unobstructed reading area. The long
+     evaluation stays fully opaque throughout the middle of its travel. */
+  @supports (animation-timeline:view()) and (animation-range:entry 0% entry 60%){
+    @media(prefers-reduced-motion:no-preference){
+      .sceneTrial:not(.exploring,.paused) .journey :is(#home,.chapter){
+        view-timeline-name:--chapter;
+        view-timeline-inset:var(--rail) var(--dock)
+      }
+      .sceneTrial:not(.exploring,.paused) .journey .storyPage{
+        animation:storyEnter linear backwards,storyLeave linear forwards;
+        animation-duration:auto;
+        animation-timeline:--chapter;
+        animation-range:entry 0% entry 60%,exit 40% exit 100%
+      }
+    }
+  }
+}
+@keyframes storyEnter{from{opacity:0}to{opacity:1}}
+@keyframes storyLeave{from{opacity:1}to{opacity:0}}
+@media(orientation:portrait) and (max-height:560px){
+  .sceneTrial:not(.exploring){--dock:calc(58px + max(6px,var(--safe-bottom)))}
+  .sceneTrial:not(.exploring) .sceneDock{padding-top:10px}
+  .sceneTrial:not(.exploring) .journey{--stage-height:29svh}
+  .sceneTrial:not(.exploring) #story #opportunity h2{font-size:30px}
+  .sceneTrial:not(.exploring) #roleForm{padding-block:2px}
+  .sceneTrial:not(.exploring) #story #roleText{margin-block:7px}
+  .sceneTrial:not(.exploring) #roleIdeas{margin-top:7px}
+}
+@media(max-width:365px),(max-height:640px) and (orientation:portrait){
+  .sceneTrial:not(.exploring) #home .agentLink{display:none}
+  .sceneTrial:not(.exploring) #home .scroll{margin-left:0}
+  .sceneTrial:not(.exploring) #story .idea{font-size:11px}
+  .sceneTrial:not(.exploring) #story h2{font-size:34px}
+  .sceneTrial:not(.exploring) #story .number{margin-bottom:5px}
+  .sceneTrial:not(.exploring) .chapter p{margin:10px 0}
+}
+@media(orientation:landscape) and (min-width:480px){
+  .sceneTrial:not(.exploring) header{
+    background:linear-gradient(var(--bg) 82%,transparent);
+    padding-inline:max(14px,var(--safe-left)) max(14px,var(--safe-right))
+  }
+  .sceneTrial:not(.exploring) .journey{display:grid;--rail:0px;grid-template-columns:49% 51%}
+  .sceneTrial:not(.exploring) .stage{position:sticky;height:100svh;background:none;border:0;overflow:visible}
+  .sceneTrial:not(.exploring) .stage .planet{inset:var(--cap) 0 var(--dock);width:100%}
+  .sceneTrial:not(.exploring) #home>.storyPage,.sceneTrial:not(.exploring) #story .storyPage{
+    min-height:100svh;padding:var(--cap) 6px 32px 4vw;padding-left:max(4vw,var(--safe-left))
+  }
+  .sceneTrial:not(.exploring) .sceneDock{left:49%;padding-right:var(--safe-right)}
+  .sceneTrial:not(.exploring) .sceneDock .storySteps{gap:7px}
+  .sceneTrial:not(.exploring) .sceneDock #expandMap{font-size:13px;min-width:112px;padding-inline:11px}
+  .sceneTrial:not(.exploring) .sceneDock #expandMap svg{display:none}
+  .sceneTrial:not(.exploring) #story .wrap :is(input,button,a){scroll-margin-top:var(--cap)}
+  .sceneTrial:not(.exploring) #story .primary{max-width:100%}
+  .sceneTrial:not(.exploring) .stage #fold{display:none}
+}
+.sceneTrial:not(.exploring) #story .number #roleShare{top:-15px;padding-inline:14px}
+.sceneTrial:not(.exploring) #home .hero h1{font-size:clamp(30px,min(10vw,6svh),62px);margin:8px 0}
+.sceneTrial:not(.exploring) #home .hero p{font-size:clamp(14px,3.8vw,17px);line-height:1.4}
+.sceneTrial:not(.exploring) #story #shared h2{font-size:clamp(28px,min(8.7vw,5svh),52px)}

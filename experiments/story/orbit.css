@@ -1,0 +1,191 @@
+/* Opening horizon. The grid row is shared with the sticky atlas. Only the
+   opening and its interactive layer span both columns. */
+.orbitJobs,.exploring .orbitJobs{display:none}
+.orbital:not(.exploring) #home{grid-column:1/-1;pointer-events:none}
+.orbital:not(.exploring) #home>.storyPage{
+  align-items:flex-start;justify-content:center;text-align:center;
+  padding:clamp(86px,11svh,148px) var(--gutter) 0
+}
+.orbital:not(.exploring) #home .hero{max-width:1250px;pointer-events:none;text-align:center}
+.orbital:not(.exploring) #home .hero :is(form,a,button,input,#welcome){pointer-events:auto}
+.orbital:not(.exploring) #home .overline{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+.orbital:not(.exploring) #home h1{font-size:clamp(44px,min(6vw,8svh),112px);margin:1.55svh auto}
+.orbital:not(.exploring) #home h1 span{white-space:nowrap}
+.orbital:not(.exploring) #home h1 i{font-size:.67em;margin-top:.06em}
+.orbital:not(.exploring) #home .hero p{
+  max-width:none;font-size:clamp(15px,1.9svh,21px);line-height:1.45;margin-inline:auto;text-wrap:balance
+}
+.orbital #home .hero strong{font-weight:550;color:var(--ink)}
+.orbital:not(.exploring) #home #heroForm{max-width:608px;margin:2.1svh auto 1svh}
+.orbital:not(.exploring) #home :is(.tries,#welcome){justify-content:center;margin-inline:auto}
+.orbital:not(.exploring) #home :is(.scroll,.agentLink){margin-top:.65svh}
+.orbital:not(.exploring) #home .bottom{right:auto;text-align:left}
+.orbital:not(.exploring) #home:before{background:radial-gradient(ellipse at 50% 85%,#60341555,transparent 65%)}
+.orbital .stage .orbitJobs{display:block;position:absolute;inset:0;pointer-events:none}
+.orbitJob{position:absolute;left:0;top:0;width:var(--tile-width);pointer-events:auto;
+  border-radius:15px;box-shadow:0 6px 24px #0008,inset 0 0 0 1px #ffd59166;
+  background:linear-gradient(112deg,#28221bf7,#110f0ef7);color:var(--ink);text-align:left}
+/* A pinned tile can reveal its two actions without moving the geographic anchor
+   or the neighboring lanes. */
+.orbitJob.pinned{background:#1d1812;box-shadow:0 10px 38px #000b,inset 0 0 0 1px #ffcd7b}
+.orbitSelect{display:flex;gap:11px;width:100%;height:72px;align-items:center;text-align:left;padding:10px 13px;border-radius:inherit}
+.orbitSelect img{width:36px;height:36px;flex:none;background:#fff;border-radius:10px;object-fit:contain}
+.orbitSelect img.inset{padding:4px}
+.orbitInfo{min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;align-items:center}
+.orbitInfo bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.orbitInfo bdi:first-child{grid-column:1/-1;font-size:15px;font-weight:600;letter-spacing:-.03em;color:var(--ink)}
+.orbitInfo bdi:last-child{max-width:92px;color:var(--gold)}
+.orbitActions{display:none}
+.pinned .orbitActions{display:grid;grid-template-columns:1fr 1.22fr;align-items:center;
+  border-top:1px solid #ffd3892b;margin:0 6px}
+/* Keep the 44px target and the leader-line height. The highlight is inset
+   from the tile on every edge, including the compact touch layout. */
+.orbitAction{isolation:isolate;position:relative;min-height:44px;white-space:nowrap;letter-spacing:-.01em;
+  color:var(--gold);font-size:12px;font-weight:550;outline-offset:-4px;border-radius:11px}
+.orbitAction:before{content:'';position:absolute;inset:5px 1px 6px;z-index:-1;border-radius:8px;
+  background:#ffd58b18;opacity:0;transition:opacity .15s}
+.orbitAction+.orbitAction:after{content:'';position:absolute;left:0;top:14px;height:16px;border-left:1px solid #ffd38929}
+.orbitAction:is(:active,:focus-visible):before{opacity:1}
+@media(hover:hover) and (pointer:fine){
+  .orbitAction:hover:before{opacity:1}
+  .orbitAction:hover:not(:disabled){color:#fff3dc}
+}
+@media(prefers-reduced-motion:reduce){.orbitAction:before{transition:none}}
+@media(min-width:1000px),(min-width:480px) and (orientation:landscape){
+  .orbital:not(.exploring) .stage{z-index:1;overflow:visible}
+  .orbital:not(.exploring) .stage .planet>:is(#globeCanvas,.scenery,.orbitJobs){
+    position:absolute;inset:calc(-1 * var(--sky)) 0 auto auto;width:calc(100% / .51);height:100svh
+  }
+  .orbital:not(.exploring) .stage .planet>:is(#globeCanvas,.scenery){
+    mask-image:linear-gradient(to left,#000 51vw,rgb(0 0 0 / var(--skyMid,1)) 62vw,rgb(0 0 0 / var(--skyShade,1)) 71vw),
+      linear-gradient(transparent,#000 6% 93%,transparent);
+    mask-composite:intersect
+  }
+}
+@media(max-height:740px) and (orientation:landscape){
+  .orbital:not(.exploring) #home>.storyPage{padding-top:72px}
+  .orbital:not(.exploring) #home h1{font-size:clamp(32px,7svh,52px);margin:.9svh auto}
+  .orbital:not(.exploring) #home #heroForm{margin:1.2svh auto .5svh}
+}
+@media(max-height:570px) and (orientation:landscape){
+  .orbital:not(.exploring) #home :is(.overline,.agentLink,.scroll,.tries){display:none}
+  .orbital:not(.exploring) #home>.storyPage{padding-top:56px}
+  .orbital:not(.exploring) #home h1{font-size:clamp(25px,6svh,35px)}
+  .orbital:not(.exploring) #home .hero p{font-size:13px}
+}
+/* The phone layout leaves one orbit lane between the reading block and the dock.
+   Match these bounds in orbit.js when moving controls. */
+@media(max-width:999px) and (orientation:portrait),(max-width:479px){
+  .orbital.sceneTrial:not(.exploring) .stage.firstSky{
+    transform:translateY(var(--drop,0px));background:var(--bg);mask-image:linear-gradient(rgb(0 0 0 / var(--night,0)),#000 var(--cap))
+  }
+  .orbital.sceneTrial:not(.exploring) .stage.firstSky:before{opacity:var(--night,0)}
+  .orbital.sceneTrial:not(.exploring) .stage.firstSky .planet>.scenery{
+    mask-image:linear-gradient(transparent,#000 14% 64%,transparent 90%)
+  }
+  .orbital.sceneTrial:not(.exploring) #home>.storyPage{
+    animation:none;transform:translateY(calc(-1 * var(--rail)));align-items:flex-start;
+    padding:calc(var(--cap) + 10px) var(--gutter) 4px
+  }
+  .orbital.sceneTrial:not(.exploring) #home h1{font-size:clamp(32px,min(11.5vw,6.1svh),62px);margin:1.25svh auto}
+  .orbital.sceneTrial:not(.exploring) #home h1 span{display:block}
+  .orbital.sceneTrial:not(.exploring) #home .overline{font-size:9px;letter-spacing:.03em;gap:5px}
+  .orbital.sceneTrial:not(.exploring) #home .hero p{font-size:clamp(13px,3.55vw,18px);line-height:1.36}
+  .orbital.sceneTrial:not(.exploring) #home #heroForm{margin:1.5svh auto 1svh;max-width:550px}
+  .orbital.sceneTrial:not(.exploring) #home .hero .tries{gap:4px}
+  .orbital.sceneTrial:not(.exploring) #home .scroll{margin-inline:0;text-align:center}
+  .orbital.sceneTrial:not(.exploring) #home .agentLink{display:none}
+  .orbital.sceneTrial:not(.exploring) #home #welcome:not([hidden])~:is(.tries,.scroll){display:none}
+  .orbital.sceneTrial:not(.exploring) #home .hero #welcome{flex-wrap:nowrap;overflow-x:auto;justify-content:safe center}
+  .orbital.sceneTrial:not(.exploring) #home .hero #welcome>*{flex:none}
+  .orbital.sceneTrial:not(.exploring) .stage.firstSky{pointer-events:none}
+  .orbital.sceneTrial:not(.exploring) .stage.firstSky .planet{pointer-events:auto}
+}
+@media(max-width:479px) and (max-height:690px){
+  .orbital.sceneTrial:not(.exploring) #home .scroll{display:none}
+  .orbital.sceneTrial:not(.exploring) #home h1{font-size:clamp(30px,5.6svh,39px)}
+}
+#story .storyBridge{display:block;font:12px/1.5 var(--mono);color:var(--gold);margin-top:16px;min-height:42px;text-align:left}
+#boardCount{display:block;color:var(--muted);font:11px/1.5 var(--mono);margin:0 0 16px}
+#story #career.matchScene .fitPromise{display:block}
+.fitPromise span+span{display:none}
+.founder{margin:16px 0 0;max-width:34em;color:#ffe4ba;font:italic 20px/1.25 Serif,serif}
+.founder cite{display:block;color:var(--muted);font:12px/1.5 var(--font);margin-top:4px}
+@media(max-height:830px),(max-width:999px){
+  #career .founder,.fitPromise span:first-child{display:none}
+  .fitPromise span+span{display:inline}
+  #story .storyBridge{margin-top:4px}
+}
+.compactTiles .orbitSelect{height:56px;padding-block:4px}
+.compactTiles .pinned .orbitSelect{opacity:0}
+.compactTiles .pinned .orbitActions{position:absolute;inset:0;border:none}
+@media(max-width:719px) and (orientation:landscape){
+  .orbital.sceneTrial:not(.exploring) :is(#home,#story) .storySearch{flex-direction:row;border-radius:32px}
+  .orbital.sceneTrial:not(.exploring) :is(#home,#story) .storySearch .primary{width:auto}
+}
+@media(max-height:400px) and (orientation:landscape){
+  .orbital.sceneTrial:not(.exploring) #home .hero p{display:none}
+  .orbital.sceneTrial:not(.exploring) #home h1{font-size:min(5.5vw,7.3svh);margin:3px 0}
+  .orbital.sceneTrial:not(.exploring) #home h1 span{white-space:normal}
+  .orbital.sceneTrial:not(.exploring) #home #heroForm{padding-block:2px;margin:6px auto 0}
+}
+/* The original search input remains actionable while the next role is being
+   resolved. */
+.orbital #heroForm[aria-busy=true]{border-color:var(--gold);cursor:progress}
+.orbital #heroForm[aria-busy=true] button{cursor:progress}
+.orbital .stage:has(.orbitJob.pinned) .orbitJob:not(.pinned){filter:brightness(.64)}
+.orbital .stage .orbitJobs{transition:filter .25s}
+.orbital:has(#heroForm input:focus,#panel[open]) .orbitJobs{filter:opacity(.42)}
+.orbital .orbitInfo{flex:1}
+
+/* Keep the same pill and focus treatment in both chapters. Reserve the
+   original space below the result as its preceding lines fade in. */
+#story #roleEntry{text-overflow:ellipsis}
+#story #roleForm[aria-busy=true]{border-color:var(--gold);cursor:progress}
+#home .searchMenus{
+  display:inline-flex;align-items:center;gap:6px;vertical-align:middle;
+  color:var(--gold);font-size:13px;min-height:36px;margin-right:20px
+}
+#home .searchMenus:hover{text-decoration:underline}
+#home .searchMenus .touchHint{display:none}
+@media(pointer:coarse){
+  #home .searchMenus .touchHint{display:inline}
+  #home .searchMenus .mouseHint{display:none}
+}
+@media(max-width:999px) and (orientation:portrait),(max-width:479px){
+  #home .searchMenus{margin:0 auto}
+  .orbital.sceneTrial:not(.exploring) #home .scroll{margin-inline:12px 0}
+}
+@media(max-height:400px) and (orientation:landscape){
+  #home .searchMenus{min-height:25px;margin:0;font-size:12px}
+}
+#story #roleText{max-width:34em;line-height:1.45}
+#roleText strong{color:var(--ink);font-weight:620}
+.roleProof{display:block;color:#ffda9d;font-size:.95em;margin-top:.18em}
+:is(#cityRole,#roleMode){display:inline-block;max-width:min(75%,32em);margin-left:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;text-transform:none;color:#f6e9d8;letter-spacing:0}
+#story #agentExample{max-width:26em;padding-left:16px;border-left:2px solid #ffcc8191;color:#ffdfa8;overflow-wrap:anywhere;line-height:1.4}
+#story #search .agentHint{font-size:clamp(14px,1.1vw,17px)}
+@media(max-width:999px){
+  #story :is(#cityRole,#roleMode){max-width:calc(100% - 179px);margin-left:4px}
+  #story #roleText{margin-block:10px}
+}
+@media(prefers-reduced-motion:no-preference){
+  /* Never move a word after it has appeared. An intentional focus reveals
+     all controls immediately, including when tabbing back into the story. */
+  .orbital:not(.exploring,.paused) #opportunity:not(:focus-within) :is(#roleForm,#roleMode){opacity:var(--query-ink,1);pointer-events:var(--query-hits,auto)}
+  .orbital:not(.exploring,.paused) #opportunity:not(:focus-within) h2{opacity:var(--question-ink,1)}
+  .orbital:not(.exploring,.paused) #opportunity #roleText{opacity:var(--role-ink,1)}
+  .orbital:not(.exploring,.paused) #opportunity:not(:focus-within) :is(#roleIdeas,#roleJobs,#roleShare,.storyBridge){opacity:var(--choices-ink,1);pointer-events:var(--action-hits,auto)}
+  .orbital:not(.exploring,.paused) :is(#city,#career,#search):not(:focus-within) h2,
+  .orbital:not(.exploring,.paused) #shared:not(:focus-within) h2 i{opacity:var(--intro,1)}
+  .orbital:not(.exploring,.paused) :is(#city,#career,#search,#shared):not(:focus-within) .wrap>:not(.number,h2){opacity:var(--proof,1);pointer-events:var(--action-hits,auto)}
+}
+/* The opening already has its own camera. Keep the leader lines attached. */
+.orbital.opening:not(.paused) .stage .planet>:is(#globeCanvas,.scenery){animation:none}
+
+/* Let the neighbourhood reveal finish before the closing horizon rises. */
+.orbital:not(.exploring) .stage .planet{opacity:var(--scene-light,1)}
+
+@media(max-width:360px) and (max-height:540px){
+  #story #roleText .roleProof{display:none}
+}

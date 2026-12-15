@@ -1,0 +1,42 @@
+/* Project links and contributor portraits sit above the closing horizon. Reserve
+   avatar dimensions while the local images decode. */
+.repoStars{font:12px var(--mono);color:var(--gold);white-space:nowrap}
+#shared #boardCount{margin-bottom:6px}
+.builders{display:flex;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+.portrait,.personLink{display:flex;align-items:center}
+.portrait{position:relative;justify-content:center;width:44px;height:44px;border-radius:50%}
+.portrait img,.personLink img,.initial{width:36px;height:36px;border-radius:50%;box-shadow:0 0 0 1px #ffda9944}
+.initial{display:grid;place-items:center;background:#30261a;color:var(--gold)}
+.portrait:is(:hover,:focus-visible) img{box-shadow:0 0 0 2px var(--gold),0 0 18px #ffa32b55}
+.portrait:is(:hover,:focus-visible)::after{
+  content:attr(data-name);position:absolute;z-index:1;bottom:100%;left:0;padding:5px 8px;color:var(--gold);
+  border-radius:6px;background:#1a130e;font:12px var(--mono);white-space:nowrap
+}
+.meetPeople{margin-left:10px;font:13px var(--mono);color:var(--gold);min-height:44px}
+.meetPeople:hover{text-decoration:underline}
+.peopleGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(204px,100%),1fr));gap:4px 12px;margin:18px 0}
+.personLink{min-height:58px;gap:12px;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.personLink small{display:block;color:var(--muted);font:11px/1.6 var(--mono)}
+#close .closingLinks{gap:0;flex-wrap:nowrap}
+#close .closingLinks a{gap:7px;padding:0 18px;position:relative;color:var(--muted);font:13px var(--font)}
+#close .closingLinks a+a:before{content:'';position:absolute;left:0;height:18px;border-left:1px solid var(--line)}
+#close .closingLinks strong{display:flex;align-items:center;gap:6px;color:var(--gold);font-size:15px;font-weight:600}
+#close .closingLinks a:hover{color:var(--ink)}
+#close .closingStatus .textLink{font:inherit}
+/* Keep the profile links usable when the stat row runs out of horizontal space. */
+@media(max-width:1100px){
+  .builders .portrait:nth-child(n+6){display:none}
+}
+@media(max-width:460px){
+  .builders .portrait:nth-child(n+5){display:none}
+  .meetPeople{margin-left:6px;font-size:12px}
+}
+@media(max-width:370px){
+  .builders .portrait:nth-child(n+4){display:none}
+  .meetPeople{font-size:11px}
+}
+@media(max-width:650px){
+  #close .closingLinks a{flex-direction:column;justify-content:center;gap:2px;flex:1;padding:0;font-size:12px}
+  #close .closingLinks a+a:before{height:28px}
+  #close .closingStatus{row-gap:0}
+}

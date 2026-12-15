@@ -1,0 +1,316 @@
+import {mapEdition,edition} from './map-edition.mjs'
+// Runs only at publication time and on the search origin. Never bundled in the website.
+import {relatedJobs} from './recommendations.mjs'
+import {compileEntities} from './entity-filters.mjs'
+import {companyKey,keywordQuery} from './filters.mjs'
+import {localColumns} from './search-columns.mjs'
+import {resultsIndex} from './search-results.mjs'
+import {isMainThread} from 'node:worker_threads'
+import {regionsOf} from './data/places.mjs'
+import {DatabaseSync} from 'node:sqlite'
+import {existsSync,readFileSync as read} from 'node:fs'
+import {cityIndex} from './locations.mjs'
+import {fileURLToPath} from 'node:url'
+if(isMainThread)process.chdir(fileURLToPath(new URL('.',import.meta.url)))
+// The file is pinned once per process. Worker threads inherit the working directory
+// and open independent read-only SQLite connections.
+const db=new DatabaseSync(mapEdition().catalog,{readOnly:true})
+const meta=JSON.parse(db.prepare('select json from metadata').get().json)
+if(meta.built!==mapEdition().built)throw Error('Catalog edition mismatch')
+delete meta.seal
+meta.version=Date.parse(meta.built).toString(36)+'-'+mapEdition().version
+// Warnings attach only to a URL rechecked for this exact edition. Never remove source records.
+const reviewFile='data/prepared/rechecks.json'
+const warnings=new Map()
+if(existsSync(reviewFile))for(const r of JSON.parse(read(reviewFile))){
+  if(r.snapshot!==meta.built||r.signal!==r.secondSignal||!['high','medium'].includes(r.confidence))continue
+  if(!['missing','closure-text'].includes(r.signal)||!(Date.parse(r.confirmedAt)-Date.parse(r.checked)>=600000))continue
+  warnings.set(r.url,{signal:r.signal,date:r.confirmedAt.slice(0,10)})
+}
+function warnIfNeeded(card){
+  const warning=warnings.get(card.url)
+  if(warning)card.availability=warning
+  return card
+}
+const cityDB=cityIndex(db,meta)
+// The optional identity bridge maps edition-local posting numbers to stable company
+// ids. A mismatched bridge could put a different logo on every card.
+const identities=new Map()
+const brandFile=mapEdition().brands
+if(existsSync(brandFile)){
+  db.prepare('attach ? as brands').run('file:'+brandFile+'?mode=ro')
+  if(mapEdition().manifest&&db.prepare('select id from brands.edition').get()?.id!==mapEdition().id)
+    throw Error('Company edition mismatch')
+  if(db.prepare("select 1 from brands.sqlite_master where name='companies'").get()){
+    for(const {record} of db.prepare('select record from brands.companies').all()){
+      const c=JSON.parse(record)
+      identities.set(c.id,c)
+    }
+  }
+}
+const coords={AX:[60.17,19.92],BL:[17.90,-62.83],MF:[18.08,-63.06],SS:[7,30],BQ:[12.18,-68.3],CW:[12.17,-68.99],SX:[18.03,-63.05]}
+for(const line of read('data/countries.csv','utf8').trim().split('\n').slice(1)){
+  const [code,y,x]=line.split(',')
+  if(y&&x)coords[code]=[+y,+x]
+}
+// National reference points can lie offshore, especially between islands.
+// Use interior points from the same Natural Earth rings as the regional map.
+Object.assign(coords,{
+  MH:[7.1001,171.3743],KI:[1.3381,173.0114],KM:[-11.7022,43.2551],WS:[-13.8333,-171.7667],
+  AS:[-14.3171,-170.684],BH:[25.9533,50.5483],CV:[15.0709,-23.6571],
+  GD:[12.1416,-61.6362],GP:[16.303,-61.2647],IO:[-7.3006,72.3872],
+  KY:[19.352,-81.198],MV:[3.2595,73.41],NC:[-21.259,165.2733],
+  NZ:[-41.0125,175.3781],PH:[14.079,121.2223],SE:[59.9097,18.193],
+  SH:[-15.955,-5.7215],VC:[13.2595,-61.1941]
+})
+const iso=Object.keys(coords)
+// A prepared server supplies the exact projection for this edition. The
+// standalone tools can create it offline beside their other derived data.
+let columns,index
+export function installColumns(value){
+  if(value.version!==meta.version)throw Error('Search edition mismatch')
+  columns=value
+  index=undefined
+}
+export function searchColumns(){
+  return columns??=localColumns(db,meta)
+}
+// Add display facts only to cards about to leave a worker or enter a
+// prepared page. The edition already has both columns. This avoids a SQL
+// read per row and keeps search, counts and ordering independent of the UI.
+// The employer's posting date is a separate field and can be missing.
+export function withPostingFacts(data){
+  if(!data.cards?.length&&!data.job&&!data.featured)return data
+  const {seen,remote}=searchColumns()
+  function stamp(card){
+    if(!card)return
+    const time=seen[card.id]
+    if(time)card.firstSeen=new Date(time*1000).toISOString().slice(0,10)
+    if(remote[card.id])card.remote=true
+  }
+  data.cards?.forEach(stamp)
+  stamp(data.job)
+  stamp(data.featured)
+  return data
+}
+function engine(){
+  return index??=resultsIndex(db,searchColumns(),cityDB,coords,meta)
+}
+const hasWords=db.prepare('select 1 from words where words match ? limit 1')
+// Keep symbols that the full-text tokenizer drops. The literal check must be part of
+// the selection key because C, C++ and C# share a token.
+function withLiterals(q,titleOnly,extra){
+  const literals=q.toLowerCase().match(/\b(?:c\+\+|c#|f#)|\.net\b/g)
+  if(literals){
+    extra??={cities:[],regions:[],countries:[],roles:[],labels:[]}
+    extra.literals=[...new Set(literals)]
+    extra.titleOnly=titleOnly
+    extra.key=JSON.stringify([extra.key,extra.literals,titleOnly])
+  }
+  return extra
+}
+
+// Count title searches once when publishing. Candidates come from actual
+// titles, so there is no need to expand unmatched fragments or rank job lists.
+export function titleReach(title){
+  const {expr}=keywordQuery(title,true)
+  const index=engine()
+  const {total,countries}=index.facets(index.select(expr,0,withLiterals(title,true,null)))
+  return {total,markets:countries.length}
+}
+// Build the common candidate set first. Geographic drill-down narrows the visible
+// list later so the world totals survive a change of city.
+function search(params){
+  const q=(params.get('q')||'').trim().slice(0,160)
+  const titleOnly=params.get('scope')==='title'
+  let keywords=q?keywordQuery(q,titleOnly):null
+  // Resolve a fragment once against the catalog, before any city or company
+  // restriction. The map, result count and saved alerts must agree.
+  const completed=keywords?.canComplete&&!hasWords.get(keywords.expr)
+  if(completed)keywords=keywordQuery(q,titleOnly,true)
+  const terms=keywords?[keywords.expr]:[]
+  const since=Number(params.get('since')||0)
+  if(!Number.isSafeInteger(since)||since<0||since>Date.parse(meta.built)/1000)throw Error('Invalid catalog baseline')
+  // Remote eligibility can be expressed as a country or a containing region. These
+  // are explicit catalog tags, independent of the viewer’s IP.
+  const from=params.get('from')
+  if(from){
+    if(!iso.includes(from))throw Error('Invalid remote country')
+    terms.push('('+[from,...regionsOf(from)].map(x=>'tags:remote'+x.toLowerCase().replaceAll('-','')).join(' OR ')+')')
+  }
+  const employer=(params.get('employer')||'').trim().slice(0,150)
+  const org=params.get('org')
+  if(org){
+    if(!identities.has(org))throw Error('Unknown company')
+    terms.unshift('@'+org)
+  }
+  else if(employer&&params.get('exact')==='1')terms.push('tags:'+companyKey(employer))
+  else if(employer)terms.push('company:"'+employer.replaceAll('"','""')+'"')
+  if(params.get('remote')==='1')terms.push('tags:remote')
+  if(params.get('week')==='1')terms.push('tags:week')
+  let extra=compileEntities(params.get('entities'),cityDB,iso,identities)
+  if(extra)terms.push(...extra.terms)
+  extra=withLiterals(q,titleOnly,extra)
+  const expr=terms.join(' AND ')
+  const index=engine()
+  const selection=index.select(expr,since,extra)
+  if(params.get('cities')==='world')return index.region(selection,'').local
+  if(params.get('discover')==='1')return index.discover(selection)
+  const code=params.get('country')||''
+  const offset=Math.min(meta.total,Math.max(0,parseInt(params.get('offset'))||0))
+  if(code&&code!=='XX'&&!iso.includes(code))throw Error('Unknown country')
+  const city=cityDB.get(params.get('city'),code)
+  const radius=params.get('radius')
+  if(radius&&(!city||params.get('compare')||!['0','25','50','100'].includes(radius)))throw Error('Invalid city radius')
+  const countOnly=params.get('count')==='1',insights=params.get('insights')==='1'
+  const compare=params.get('compare')
+  const other=compare&&cityDB.place(compare)
+  if(compare&&city&&(!other||city.id===other.id))throw Error('Choose two different cities')
+  // A city link already names its country. A saved alert or insight needs
+  // neither a fresh country scan nor a full set of map markers.
+  if(city&&!radius&&(countOnly||insights)){
+    const ids=index.inCity(selection.ids,city,countOnly&&other)
+    return countOnly?{matches:ids.length}:index.insights(ids,selection)
+  }
+  const showPlaces=iso.includes(code)&&(!countOnly&&!insights||!!radius)
+  const region=index.region(selection,code,showPlaces)
+  const nearby=radius?index.nearby(region,city,+radius):null
+  // Comparison alerts count either city once, even across country borders.
+  const ids=nearby?nearby.ids:city?index.inCity(region.ids,city):region.ids
+  if(countOnly)return {matches:ids.length}
+  if(insights)return index.insights(ids,selection)
+  // The response carries three scales. Facets describe the full search, countryCount
+  // the selected market, and matches the current list or radius.
+  const facets=index.facets(selection)
+  const country=facets.countries.find(x=>x.code===code)
+  const countryCount=code==='XX'?facets.unplaced:code?country?.n||0:facets.total
+  const local=showPlaces?region.local:{mapped:0,places:[]}
+  const matches=nearby?nearby.totals[radius]:city?local.places.find(p=>p.id===city.id)?.n||0:countryCount
+  const cards=matches?index.page(ids,keywords?[keywords]:extra?.roles||[],offset):[]
+  cards.forEach(enrich)
+  let comparison=null
+  if(compare){
+    if(!city)throw Error('Choose two different cities')
+    comparison=[city,other].map(place=>index.compare(selection,place))
+  }
+  // A selected job can be outside the current page. Resolve it separately after
+  // checking the version and any pinned employer.
+  let job=null
+  if(params.get('job')){
+    if(params.get('v')!==meta.version)throw Error('Invalid job version')
+    job=readJob(Number(params.get('job')))
+    if(org&&!db.prepare('select 1 from brands.logos where card=? and identity=?').get(job.id,org))throw Error('Company mismatch')
+  }
+  let featured=null
+  if(params.get('story')==='1'&&matches){
+    const id=index.featured(ids)
+    if(id)featured=readJob(id)
+  }
+  const result={meta,...facets,matches,cards,offset,city,countryCount,local,comparison,job,featured}
+  if(completed&&matches)result.completion=keywords.words.at(-1)
+  if(extra){
+    result.entityLabels=extra.labels
+    if(extra.cities.length||extra.regions.length)result.entityArea=true
+  }
+  if(nearby){
+    const employers=index.employers(ids,4,true)
+    result.vicinity={towns:nearby.towns,totals:nearby.totals,radius:+radius,employers}
+  }
+  return result
+  function enrich(card){
+    card.locations=cityDB.locations(card.id)
+    card.cities=card.locations.filter(p=>!code||p.country===code).map(p=>p.id)
+    return warnIfNeeded(card)
+  }
+}
+export const suggestions=id=>relatedJobs(db,readJob,id)
+
+// Only public share links can migrate. Old API clients must reload the full
+// snapshot, including its city dictionary, instead of mixing row numbers.
+let ancestors
+export function migrateShare(url){
+  const params=url.searchParams
+  const v=params.get('v')
+  if(!v||v===meta.version)return
+  if(!ancestors){
+    // A one-edition deployment intentionally omits its parent. Stop at
+    // that boundary and expire older links consistently, even on the first
+    // request. Never publish a half-built chain if validation fails.
+    const available=new Map()
+    let parent=mapEdition().manifest?.parent
+    while(parent){
+      if(parent==='base'?!existsSync('data/catalog.sqlite'):
+        /^[a-f0-9]{24}$/.test(parent)&&!existsSync('data/editions/'+parent))break
+      const old=edition(parent)
+      const version=Date.parse(old.built).toString(36)+'-'+old.version
+      if(available.has(version))throw Error('Circular catalog history')
+      available.set(version,old)
+      parent=old.manifest?.parent
+    }
+    ancestors=available
+  }
+  const old=ancestors.get(v)
+  if(!old)throw Error('Expired snapshot')
+  if(params.has('job')){
+    const id=Number(params.get('job'))
+    if(!Number.isSafeInteger(id)||id<1)throw Error('Expired snapshot')
+    const prior=new DatabaseSync(old.catalog,{readOnly:true})
+    try{
+      // The original preview predates MCP card IDs. Accept only one exact match.
+      const card=prior.prepare('select url,company,title from card where rowid=?').get(id)
+      if(!card)throw Error('Expired snapshot')
+      let next
+      if(old.manifest){
+        const {ref}=prior.prepare('select ref from posting where rowid=?').get(id)
+        next=db.prepare('select rowid id from posting where ref=?').get(ref)
+      }else{
+        const matches=db.prepare('select rowid id from card where url=? and company=? and title=? limit 2').all(card.url,card.company,card.title)
+        if(matches.length===1)next=matches[0]
+      }
+      if(!next)throw Error('Expired snapshot')
+      params.set('job',next.id)
+    }finally{prior.close()}
+  }
+  params.set('v',meta.version)
+}
+// Only materialize full posting records and display locations for the rows the UI
+// actually needs.
+function readJob(id){
+  const card=db.prepare('select card.rowid id,card.*,facts.geo from card join facts on facts.rowid=card.rowid where card.rowid=?').get(id)
+  if(!card)throw Error('Posting unavailable')
+  card.locations=cityDB.locations(id)
+  card.cities=card.locations.map(p=>p.id)
+  return warnIfNeeded(card)
+}
+
+function popularTitles(cc){
+  return db.prepare(`select title,count(*) n from card where rowid in
+    (select rowid from words where words match ?) and length(title) between 3 and 42
+    group by title order by n desc,title limit 8`).all('tags:c'+cc)
+    .filter(r=>/[\p{L}]/u.test(r.title)&&r.title.split(/\s+/).length<=7).slice(0,3)
+}
+export {identities,cityDB,meta,search,popularTitles,coords}
+
+// A bounded, repeatable sample across the edition, including boards far
+// from the first page. Only called when preparing the story assets.
+export function orbitPostings(brands){
+  if(!brands.size||!identities.size)return []
+  const page=db.prepare(`select card id,domain from brands.logos
+    where card>=? and identity is not null order by card limit 90`)
+  const seen=new Set(),candidates=[]
+  const end=db.prepare('select max(card) n from brands.logos').get().n
+  const windows=168
+  for(let i=0;i<windows;i++){
+    for(const {id,domain} of page.all(Math.floor(i*end/windows))){
+      if(seen.has(id)||!brands.get(domain)?.logo.endsWith('-logo.webp'))continue
+      seen.add(id)
+      const card=readJob(id)
+      if(!card.title||card.title.length>40||card.company.length>32||card.availability||
+        card.locations.length!==1||!/^https?:\/\//i.test(card.url))continue
+      const {lat,lon,name}=card.locations[0]
+      if(!name||!Number.isFinite(lat)||!Number.isFinite(lon))continue
+      candidates.push(card)
+    }
+  }
+  return candidates
+}

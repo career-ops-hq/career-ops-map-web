@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#090909">
+<title>Map · career-ops</title>
+<link rel="preload" href="/fonts/Inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-icon.png">
+<link rel="stylesheet" href="/style.css">
+<!-- site.mjs reads these deferred script tags in order to build the shared
+   runtime. Keep classic dependencies before their consumers. -->
+<script defer src="/map-engine.js"></script><script defer src="/flags.js"></script><script defer src="/world.js"></script><script defer src="/earth.js"></script><script defer src="/cities.js"></script><script defer src="/links.js"></script><script defer src="/usage.js"></script><script defer src="/data.js"></script><script defer src="/app.js"></script><script defer src="/panels.js"></script><script defer src="/neighborhood.js"></script><script defer src="/visit.js"></script><script defer src="/personal.js"></script><script defer src="/selection-store.js"></script><script defer src="/selection-map.js"></script><script defer src="/shortlist.js"></script><script defer src="/time-zones.js"></script><script defer src="/markets.js"></script><script defer src="/story.js"></script><script defer src="/companies.js"></script><script defer src="/mobile.js"></script><script defer src="/ambient.js"></script><script defer src="/intake.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v18m-7-7 7 7 7-7"/></symbol>
+<symbol id="lens" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+<symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M4 16 2 19v1h20v-1l-2-3M10 18h4"/></symbol>
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5V3H4v13h1"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14m8-14v14"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="m10 14 4-4M7 12l-2 2a4 4 0 0 0 6 6l3-3m3-5 2-2a4 4 0 0 0-6-6l-3 3"/></symbol>
+<symbol id="social-linkedin" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="4" fill="currentColor" stroke="none"/><g fill="#161411" stroke="none"><circle cx="6.4" cy="6.5" r="1.9"/><path d="M4.7 10H8v9H4.7zm5.4 0h3.1v1.3c1.7-2.8 6.4-2.4 6.4 2.4V19h-3.3v-4.9c0-2.4-3-2.4-3 0V19h-3.2z"/></g></symbol>
+<symbol id="social-x" viewBox="0 0 24 24"><path d="M3 3h5l13 18h-5ZM3 21l7.5-8.5M14 9.8 20 3"/></symbol>
+<symbol id="social-whatsapp" viewBox="0 0 24 24"><path d="M3 21l1.2-4A9.5 9.5 0 1 1 8 20Z"/><path d="M9 7l1.4 3-1 1.2a8 8 0 0 0 3.6 3.5l1.4-1.3 2.8 1.4c-.5 5.2-9.9-.4-10-5.8Q7 7 9 7Z" stroke-width="1" fill="currentColor"/></symbol>
+<symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></symbol>
+<symbol id="rows" viewBox="0 0 24 24"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+<symbol id="shortlist-mark" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4.5L5 21Z"/></symbol>
+<symbol id="briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V4h8v3M3 12q9 4 18 0M12 13v3"/></symbol>
+<symbol id="compare-icon" viewBox="0 0 24 24"><path d="M4 7h16l-4-4M20 17H4l4 4"/></symbol>
+<symbol id="compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 16 2-6 6-2-2 6Z"/></symbol>
+</defs></svg>
+
+<!-- The same header switches actions between the story and the explorer. -->
+<header>
+<a href="https://career-ops.org/" class="brand" aria-label="career-ops home"><i>co</i><b>career-ops<span>.org/</span>map</b></a>
+<nav><button data-agent>AI agent</button><a href="https://career-ops.org/docs">Docs</a><a href="https://github.com/career-ops-hq/career-ops">GitHub <svg><use href="#out"/></svg></a><a class="get" href="#career">career-ops 2.0 <svg><use href="#arrow"/></svg></a></nav>
+<div class="exploreActions"><button class="quiet" id="selectionButton" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#shortlist-mark"/></svg>Shortlist <span></span></button><button id="save" class="quiet"><svg><use href="#link"/></svg>Share map</button><button id="moreMap" class="phoneOnly quiet" aria-label="Saved searches and more" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3.5" d="M5 12h.1m6.9 0h.1m6.9 0h.1"/></svg></button><button id="back" class="quiet" hidden>← Back<span> to story</span></button></div>
+</header>
+<main>
+<div class="journey">
+<section id="home">
+<div class="storyPage">
+<div class="hero">
+<div class="overline"><span id="jobVolume">Jobs</span><span id="catalog">career-ops Map</span><time id="catalogDay"></time>
+<a class="serviceStatus" href="https://mcp.career-ops.org/status" target="_blank" rel="noreferrer">Server status ↗</a></div>
+<h1>The shared map <span>of who’s hiring.</span> <i>Built by the people looking.</i></h1>
+<p>Companies use AI to shortlist candidates. <strong>Who makes your shortlist?</strong></p>
+<div id="welcome" hidden></div>
+<form id="heroForm" class="storySearch" role="search"><svg aria-hidden="true"><use href="#lens"/></svg><input aria-label="Search by job title, company or place" placeholder="Title, company or place" type="search" maxlength="160" autocomplete="off"><button class="primary">Explore the map <svg><use href="#arrow"/></svg></button></form>
+<div class="tries"><span>Try</span><button>Data scientist</button><button>Product designer</button><button>Nurse</button></div><button type="button" class="searchMenus" id="heroOptions" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#sliders"/></svg><span><span class="mouseHint">Click</span><span class="touchHint">Tap</span> for suggestions &amp; filters</span></button><button class="agentLink" data-agent>Search from your AI agent ↗</button><a href="#opportunity" class="scroll">Start with what you do <svg><use href="#down"/></svg></a>
+</div>
+<div class="bottom"><div id="metrics"></div></div>
+</div>
+<!-- One results tree serves the wide sidebar and the mobile sheet. Only the grip
+   owns sheet dragging. Results retain native scrolling. -->
+<aside id="explorer" hidden aria-label="Explore the catalog">
+<div id="searchRecovery" role="status" hidden></div>
+<div id="sheetBar" class="phoneOnly">
+<button id="mapView" aria-pressed="false" aria-label="Full map"><svg aria-hidden="true"><use href="#globe"/></svg>Map</button>
+<button id="grip" aria-label="Expand results" aria-expanded="false" aria-controls="resultPane" aria-describedby="sheetTotal sheetScope"><span id="sheetTotal" role="status">Results</span><small id="sheetScope" hidden></small></button>
+<button id="listView" aria-pressed="false" aria-label="Full list"><svg aria-hidden="true"><use href="#rows"/></svg>List</button>
+</div>
+<div class="query">
+<form id="find" role="search"><svg><use href="#lens"/></svg><input type="search" maxlength="160" placeholder="Job title, company or place" aria-label="Search catalog"><button aria-label="Run search" class="primary"><svg><use href="#arrow"/></svg></button></form>
+<button id="openFilters" class="phoneOnly quiet" aria-label="Filters" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#sliders"/></svg><span hidden></span></button>
+<div class="filters"><select id="where" aria-label="Country"></select><button id="titleOnly" aria-pressed="false">Title only</button><button id="remote" aria-pressed="false">Remote</button><button id="week" title="Posted in the last 7 days of this catalog" aria-pressed="false">Posted 7d</button></div>
+<button id="employer" hidden></button><span id="extras"></span>
+<div class="summary"><span role="status" id="found"></span><button id="bookmark">Save</button><button id="library">Saved</button><button id="reset">Reset</button><button id="share"><svg><use href="#link"/></svg> Share</button></div>
+</div>
+<div class="switch" role="group" aria-label="Explore results"><button id="jobsTab"><svg class="phoneOnly" aria-hidden="true"><use href="#briefcase"/></svg>Jobs</button><button id="cityTab"><svg class="phoneOnly" aria-hidden="true"><use href="#pin"/></svg>Cities</button><button id="countryTab"><svg class="phoneOnly" aria-hidden="true"><use href="#globe"/></svg>Countries</button><button id="compareTab"><svg class="phoneOnly" aria-hidden="true"><use href="#compare-icon"/></svg>Compare</button><button id="discoverTab"><svg class="phoneOnly" aria-hidden="true"><use href="#compass"/></svg>Discover</button><span id="asof"></span></div>
+<div id="cityFind" hidden><input type="search" autocomplete="off" placeholder="Find a city" aria-label="Find a city"><span></span></div>
+<div id="resultPane" class="results" tabindex="0"><button class="textLink" id="remix" hidden>What about your profession? →</button>
+<section id="orgPane" hidden aria-label="Company"></section>
+<section id="compare" hidden>
+<h3>Compare cities</h3><p>Same search, two markets. A job can appear in both.</p>
+<div id="selectors"></div>
+<div id="pair" aria-live="polite"></div></section>
+<section id="discover" hidden></section><div id="cityList" hidden></div>
+<div id="countryList" hidden></div>
+<div id="items"></div>
+<div class="pages"><button class="quiet" id="prev">← Prev</button><span id="range"></span><button class="quiet" id="next">Next →</button></div>
+</div>
+<div class="footnote"><div class="routes"><button data-integrated>Search and evaluate in career-ops 2.0 →</button><button data-agent>Search from your AI agent ↗</button></div><details><summary>About these numbers</summary><p id="method"></p></details></div>
+</aside>
+</section>
+<!-- The journey owns the sticky stage. Keep the two canvases mounted across
+   chapters to preserve camera and gesture state. -->
+<div class="stage">
+<div class="planet">
+<canvas id="globeCanvas" tabindex="0" aria-label="Job globe. Drag horizontally or use arrow keys to rotate. Enter opens the job list."></canvas>
+<div id="mapExplanation" hidden>
+  <div><strong></strong><span></span></div>
+  <button type="button" class="textLink"></button>
+</div>
+<div class="regional" hidden>
+<div class="trail"><button id="world">← World</button><button id="countryHome"></button><button id="clearCity" hidden></button></div>
+<canvas tabindex="0" id="cityCanvas" aria-label="City map. Use the arrow keys to pan, plus and minus to zoom. Select a location from Cities."></canvas>
+<div class="credits"><span id="coverage"></span><span><a href="https://www.geonames.org/export/" target="_blank" rel="noreferrer">GeoNames</a> · Natural Earth</span></div>
+<div id="neighbors" role="group" aria-label="Explore nearby countries"></div><button id="nearby" hidden><span><strong></strong><small></small></span><span>Zoom in or tap to explore ↗</span></button>
+</div>
+<div class="planetTools">
+<div class="storySteps" role="group" aria-label="Story navigation">
+<button id="storyPrev" aria-label="Previous chapter" aria-disabled="true"><svg aria-hidden="true"><use href="#down"/></svg></button>
+<span id="storyCount" aria-hidden="true">01 / 07</span>
+<button id="storyNext" aria-label="Next chapter"><svg aria-hidden="true"><use href="#down"/></svg></button>
+<span id="storyAnnouncement" role="status" aria-atomic="true"></span>
+</div>
+<button class="quiet" id="fold" aria-expanded="true" aria-controls="globeCanvas cityCanvas" aria-label="Hide map">Hide<span> map</span></button><button id="resume" class="quiet" hidden>Reset view</button><span class="hint">Drag to rotate</span><button class="quiet" id="expandMap"><svg><use href="#expand"/></svg>Explore map</button><button class="quiet small phoneOnly" id="fitMap" aria-label="Fit world map"><svg aria-hidden="true"><use href="#expand"/></svg></button><button class="quiet small" id="zoomOut" aria-label="Zoom out">−</button><button class="quiet small" id="zoomIn" aria-label="Zoom in">+</button><button type="button" class="quiet sound" id="sound" aria-label="Ambient sound" aria-pressed="false" data-state="off">
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="mute" d="m16 10 5 5m0-5-5 5"/><g class="levels"><path d="M15 10v4"/><path d="M18 7v10"/><path d="M21 9v6"/></g><path class="loading" d="M16 7a6 6 0 0 1 4 9"/></svg>
+<span>Sound off</span></button><button class="quiet small" id="pauseMap" aria-label="Pause motion"><svg><use href="#pause"/></svg></button></div>
+</div>
+<div class="progress" aria-hidden="true"></div></div>
+<div id="story">
+<!-- The story controller measures each chapter in document order. The closing
+   horizon follows outside the sticky container. -->
+<section id="opportunity" class="chapter">
+<div class="storyPage"><div class="wrap"><div class="number">02 / 07 <span id="roleMode"></span></div>
+<h2>Who needs <br><i>what you do?</i></h2>
+<p id="roleText" role="status" aria-atomic="true"></p>
+<form id="roleForm" class="storySearch" role="search" aria-label="Search the globe">
+  <svg aria-hidden="true"><use href="#lens"/></svg>
+  <input id="roleEntry" aria-label="Search by job title, company or place" placeholder="Title, company or place" type="search" value="Data scientist" maxlength="160" autocomplete="off">
+  <button class="primary">Show my map <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+</form>
+<div class="ideas" id="roleIdeas"></div><button class="textLink" id="roleJobs">Explore jobs →</button><button class="quiet" id="roleShare">Share my map ↗</button><button class="storyBridge" data-next="city">Where would you work? ↓</button></div></div>
+</section>
+<section id="city" class="chapter">
+<div class="storyPage"><div class="wrap"><div class="number">03 / 07 <span id="cityRole"></span></div>
+<h2>Stay close. <br><i>Or go far.</i></h2><div class="marketBar"><select aria-label="Story country" id="countryChoice"></select><button id="locate">◎ Find my city</button></div>
+<small id="marketSource" role="status"></small><p id="cityText" aria-live="polite"></p>
+<div class="ideas" id="options"></div><button class="primary" id="cityJobs">Explore jobs →</button>
+<button class="textLink" id="browseCities">All cities →</button><button class="textLink" id="storyCompare">Compare cities →</button><button class="textLink" id="cityShare">Share city ↗</button><button class="storyBridge" data-next="career">Which jobs are worth your time? ↓</button></div></div>
+</section>
+<section class="chapter" id="career">
+<div class="storyPage"><div class="wrap"><div class="number">04 / 07</div>
+<h2>Your turn <br><i>to choose.</i></h2><p>Search this map in <strong>career-ops 2.0</strong> and evaluate each role against your CV. Get a fit score from 1 to 5, see the evidence and decide where to apply.</p>
+<button id="explainScore" class="textLink" aria-haspopup="dialog">How does career-ops score a job? →</button></div>
+<aside class="scoreCard" aria-label="Sample career-ops evaluation">
+  <div class="scoreBar"><span><b aria-hidden="true">›_</b> career-ops</span><span>Sample report</span></div>
+  <div class="scoreBody">
+    <h3>Senior AI Engineer</h3><span class="scoreCompany">Acme AI</span>
+    <div class="scoreValue"><strong>4.2<small> / 5</small></strong><span>Good match</span></div>
+    <div class="scoreTrack" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <dl>
+      <dt>CV match</dt><dd>Built model monitoring tools and cut deployment time from two weeks to four hours.</dd>
+      <dt>Skill gap</dt><dd>Limited experience running large language models in production.</dd>
+      <dt>Next step</dt><dd>Apply and show how you built the LLM evaluation toolkit.</dd>
+    </dl>
+  </div>
+</aside>
+<div class="wrap careerActions">
+<a class="primary" data-github href="https://github.com/career-ops-hq/career-ops#quick-start" target="_blank" rel="noreferrer">Get career-ops on GitHub ↗</a>
+<button class="textLink" data-integrated>Take this search to career-ops 2.0 →</button></div></div>
+</section>
+<section class="chapter" id="search">
+<div class="storyPage"><div class="wrap"><div class="number">05 / 07</div>
+<h2>Your agent can <br><i>search here, too.</i></h2><p id="agentExample"></p>
+<p class="agentHint">Search the same map. No account or API key needed.</p>
+<button class="primary" data-agent>Connect your AI agent →</button>
+<p class="fitReturn">Want to compare jobs against your CV? <a class="textLink" id="agentInstall" href="https://github.com/career-ops-hq/career-ops#quick-start">Install career-ops ↗</a></p><button class="storyBridge" data-next="shared">Who put these jobs on the map? ↓</button></div></div>
+</section>
+<section id="shared" class="chapter">
+<div class="storyPage"><div class="wrap"><div class="number">06 / 07</div>
+<h2><span>We</span> <span>all</span> <span>search</span> <span>alone.</span> <br><i><span>What</span> <span>if</span> <span>we</span> <span>all</span> <span class="shareGold">share?</span></i></h2>
+<p>The job you pass up could be someone else’s first choice. Share a company’s careers page so they can find it.</p><small id="boardCount">Employers’ job boards</small>
+<a class="primary" data-add-board href="https://career-ops.org/docs/introduction/guides/add-your-company">Add a company →</a><button class="storyBridge" data-next="close">Join the search ↓</button></div></div>
+</section>
+</div>
+</div>
+<!-- Ending the sticky container frees the full viewport for the final orbital
+   camera and lets the footer scroll normally. -->
+<div id="afterStory">
+<section id="close" class="chapter"><div class="wrap">
+  <a href="https://career-ops.org/" class="brand"><span class="coMark" aria-hidden="true"></span><b class="productName">career-ops</b></a>
+  <p class="echo">You don’t have to search alone.</p>
+  <h2 tabindex="-1">Search with <i>all of us.</i></h2>
+  <button class="primary" id="again">Explore map <svg><use href="#arrow"/></svg></button>
+  <button class="quiet" data-agent>Connect your AI agent</button>
+</div></section>
+</div>
+</main>
+<footer id="open" aria-labelledby="insideTitle">
+<div class="insideHead">
+<h2 id="insideTitle">Open. <i>Look inside.</i></h2>
+<p>See where the jobs come from and how the map works.</p>
+</div>
+<div class="insideNotes">
+<details><summary>How the map works</summary>
+<p>The map reads public job boards one request at a time per host. Each card includes the job title, employer, locations, dates and a link to the original posting.</p>
+<p>The server doesn’t distribute the full text of a posting. Check the original for availability.</p>
+</details>
+<details><summary>Search privacy and this device</summary>
+<p id="searchPrivacy"></p>
+<p>This device remembers your last search, selected country, saved searches and followed companies. In Saved, you can check for new matches or clear your history.</p>
+<p>When you share a company, the cleaned address can be stored for review. Only submit public links.</p>
+<p>Find my city uses your location only when you ask. Your coordinates stay on this device.</p>
+</details>
+<details><summary>Code and licenses</summary>
+<p>career-ops and the map server use the MIT license. The employer registry is available under CC BY 4.0. That license applies to the registry only.</p>
+</details>
+</div>
+<div class="insideLinks">
+<a data-add-board href="https://career-ops.org/docs/introduction/guides/add-your-company">Add a company →</a>
+<a href="https://career-ops.org/docs">Docs ↗</a>
+<a href="https://github.com/career-ops-hq/career-ops">GitHub ↗</a>
+<a href="/map/companies">Explore companies →</a>
+<a href="#home">Back to top ↑</a>
+</div>
+</footer>
+<button id="reloadCatalog" class="quiet" hidden>New catalog · Reload ↻</button><dialog id="panel" aria-labelledby="panelTitle"><div class="dialogBar"><button id="panelBack" hidden>← Back</button><button id="dismiss" aria-label="Close dialog">×</button></div><div id="contents"></div><div role="status" id="notice"></div></dialog><div id="toast" role="status"></div>
+</body></html>

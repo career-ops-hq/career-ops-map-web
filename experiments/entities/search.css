@@ -1,0 +1,191 @@
+/* One detached search sheet keeps the map and its camera mounted. */
+#panel.entityDialog[open]{
+  position:fixed;inset:0 auto 0 clamp(20px,5vw,110px);margin:auto 0;
+  width:clamp(430px,41vw,620px);height:min(740px,calc(var(--search-height) - 48px));
+  max-width:none;max-height:none;overflow:hidden;padding:0;
+  background:radial-gradient(ellipse at 12% 0%,#31221766,transparent 58%),#12100e;
+  border:1px solid #ffdc9c40;border-radius:26px;box-shadow:0 20px 85px #000b;
+}
+#panel.entityDialog::backdrop{background:linear-gradient(90deg,#090806e8,#0908061c);backdrop-filter:none}
+#panel.entityDialog .dialogBar{position:absolute;inset:11px 14px auto auto;background:transparent;padding:0}
+#panel.entityDialog #dismiss{width:44px;height:44px;font-size:23px}
+#panel.entityDialog #contents{height:100%;display:flex;flex-direction:column;padding:0 22px;gap:12px}
+#panel.entityDialog #panelTitle{
+  color:var(--gold);font:500 12px/1.3 var(--mono);letter-spacing:.1em;
+  text-transform:uppercase;margin:0;padding:25px 48px 9px 2px
+}
+.entityBar,.entityFoot,.entityOption,.entityRail,.entityChip,.entityEdit,.entityMark,.entityStrip{
+  display:flex;align-items:center;min-width:0
+}
+.entityBar{border:1px solid #ffcd806b;gap:12px;border-radius:15px;background:#fff3dd08;padding:0 14px;flex:none}
+.entityBar:focus-within{box-shadow:0 0 0 3px #f4a52810;border-color:#ffc575a8}
+.entityBar svg{color:var(--gold)}
+#panel .entityInput{width:100%;min-width:0;flex:1;background:none;outline:none;border:none;height:54px;padding:0;color:var(--ink);font:450 17px var(--font)}
+.entityInput::placeholder{color:#b4a99b}
+.entityClear{font-size:13px;color:var(--gold);min-height:44px;white-space:nowrap}
+/* The editable dialog rail and read-only search summary share chip spacing. Long
+   employer names must leave room for the remove control. */
+.entityRail,.entityStrip{gap:7px;flex-wrap:wrap;overflow:auto;max-height:24%;scrollbar-width:thin;flex:none}
+.entityChip{border-radius:24px;padding:0 2px 0 10px;background:#34291c;color:#ffe0a6;border:1px solid #ffce842e;max-width:100%}
+.entityEdit{gap:6px;min-height:36px;font-size:13px}
+.entityOr{margin-right:6px;color:var(--muted);font:500 12px var(--font)}
+.entityEdit>span:last-child,.entityBody>*{text-overflow:ellipsis;white-space:nowrap;overflow:hidden;display:block}
+.entityRemove{flex:none;color:#f5d2a4;font-size:18px;width:32px;min-height:36px;border-radius:50%}
+.entityChip button:focus-visible{outline-offset:-2px;border-radius:16px}
+.entityRemove:hover{background:#ffcf8815}
+.entityMark{height:34px;width:34px;flex:none;color:#ffda99;background:#ffffff09;justify-content:center;border-radius:10px}
+.entityMark .countryFlag{margin:0}
+.entityMark img{width:100%;height:100%;object-fit:contain;border-radius:9px}
+.entityEdit .entityMark{width:18px;height:18px;background:none}
+.entityHeading{font:11px/1.4 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:#b9ac9c;margin:3px 4px 0}
+.entityList{overflow:auto;overscroll-behavior:contain;flex:1;min-height:60px;scrollbar-width:thin;margin:0 -6px}
+.entityOption{padding:9px 10px;gap:13px;border-radius:12px;min-height:60px;cursor:pointer}
+.entityList .entityHeading{margin:15px 10px 5px}
+.entityOption.keywordChoice{
+  background:linear-gradient(100deg,#ffb04d1c,#ffce8408);border:1px solid #ffce8447;
+  color:#ffe4b9;min-height:64px
+}
+.keywordChoice .entityAdd,.jobChoice .entityAdd{color:var(--gold)}
+.keywordChoice .entityMark{background:#ffce8418}
+.jobChoice .entityMark img{background:white}
+.jobChoice .entityBody bdi{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+@media(hover:hover){
+  .entityOption:hover{background-color:#ffce840f}
+}
+.entityOption[aria-selected=true]{background:#ffce841c;box-shadow:inset 0 0 0 1px #ffce84a6}
+.entityBody{flex:1;min-width:0;font:530 15px/1.45 var(--font);letter-spacing:-.02em}
+.entityBody small{color:var(--muted);font:400 12px/1.55 var(--font);letter-spacing:0}
+.entityNumber{font:12px var(--mono);color:#e4c997}
+.entityAdd{font-size:19px;color:var(--gold)}
+.entityHint{font:12px/1.45 var(--font);color:var(--muted);padding-inline:3px}
+.entityFoot{border-top:1px solid var(--line);justify-content:space-between;gap:8px;flex:none;padding:14px 0 18px}
+.entityStatus{font-size:15px;font-weight:570;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+.keepKeywords{min-height:44px;font:550 13px var(--font);color:var(--gold);white-space:nowrap;margin-left:auto}
+.keepKeywords:hover{text-decoration:underline;text-underline-offset:4px}
+/* Keep the suggestion icon, type and job count distinct on narrow screens. */
+@media(max-width:440px){
+  .entityFoot:has(.keepKeywords:not([hidden])) .entityStatus{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .keepKeywords{margin-left:0}
+}
+#panel .entitySubmit{margin:0;min-height:46px;padding:10px 18px;white-space:nowrap}
+.entityStrip .entityChip{
+  background:#392b19;border-color:#ffc67375;color:#ffe1ad;font-weight:550
+}
+.entityStrip .entityMark img{background:#fff;border-radius:5px}
+.entityStrip .entityEdit:hover{text-decoration:underline;text-underline-offset:3px}
+.entityStrip .entityRemove:hover{background:#ffcf8824;color:#fff}
+#extras .entityStrip{margin:10px 0 6px;max-height:84px}
+#extras .entityStrip::before{
+  content:"Active";font:11px/1.3 var(--mono);letter-spacing:.07em;
+  text-transform:uppercase;color:var(--muted);margin-right:4px
+}
+@media(min-width:1000px){
+  #explorer.hasActiveFilters .filters{flex-wrap:nowrap;margin:10px 0 0}
+  #explorer.hasActiveFilters #where{flex:1;min-width:0;width:auto;padding-block:6px;font-size:13px}
+  #explorer.hasActiveFilters .filters button{flex:none}
+  /* The active work mode and date have their own editable chip below. */
+  .hasActiveFilters :is(#remote,#week)[aria-pressed=true]{display:none}
+  .hasActiveFilters #titleOnly[aria-pressed=true]{background:var(--gold);color:var(--bg)}
+  #explorer.hasActiveFilters #found{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+}
+@media(min-width:1000px) and (max-width:1280px){
+  #extras .entityStrip::before{display:none}
+  #explorer.hasActiveFilters .filters button{padding-inline:7px}
+}
+.entityAlternatives{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
+.entityAlternatives .idea{max-width:100%;overflow-wrap:anywhere;white-space:normal;min-height:44px;text-align:left}
+.entityAlternatives b,.entityAlternatives .correction{color:var(--gold);font-weight:550}
+#panel .entityCustomize,.entityOriginal{flex:none;font-size:13px;min-height:36px;white-space:nowrap}
+#panel .entityCustomize{align-self:flex-start;text-decoration:underline;text-underline-offset:4px}
+.entityPlan .entityBody bdi,.entityPlan .entityBody small{white-space:normal;overflow-wrap:anywhere}
+.entityOption.firstPlan:not([data-count="0"]){
+  background:linear-gradient(105deg,#ffb04d24,#ffce8405);
+  border:1px solid #ffce845a;color:#ffe4b9
+}
+.entityPlanCount{font:600 13px/1.3 var(--font);color:var(--gold);font-variant-numeric:tabular-nums}
+.entityPlanCount:empty{display:none}
+.entityOption.literalEmpty{background:transparent;border-color:transparent;color:var(--muted)}
+.entityPlan[data-count="0"] .entityPlanCount{color:var(--muted)}
+.entityOption[aria-selected="true"]{outline:2px solid var(--gold);outline-offset:-2px}
+.entityAlternatives .useMeaning{color:var(--gold);border-color:#ffce8460}
+.entityReading{
+  display:flex;align-items:center;gap:12px;min-width:0;
+  color:var(--muted);font:400 12px/1.45 var(--font);border-bottom:1px solid #ffce8426
+}
+.entityReading span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.entityReading .exactWords{margin-left:auto;min-height:44px;font:500 12px/1.3 var(--font);flex:none}
+@media(max-width:999px){
+  #panel .entityCustomize,.entityOriginal{min-height:44px}
+}
+#items .completionNote{padding:10px 0 4px;color:var(--gold)}
+@media (prefers-reduced-motion:no-preference){
+  #panel.entityDialog[open]{animation:revealFilters .18s ease-out}
+  @keyframes revealFilters{from{opacity:0;transform:translateY(7px)}}
+}
+/* The visual viewport dimensions are supplied by search.js. Use them while the
+   keyboard covers part of the layout viewport. */
+@media(max-width:999px){
+  #panel.entityDialog[open]{inset:var(--search-offset) 0 auto;margin:0;width:100%;height:var(--search-height);border:0;border-radius:0}
+  #panel.entityDialog #contents{padding:env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);gap:8px}
+  #panel.entityDialog .dialogBar{top:calc(6px + env(safe-area-inset-top, 0px));right:10px}
+  #panel.entityDialog #panelTitle{padding:20px 48px 10px 0}
+  .entityRail{flex-wrap:nowrap;max-height:none;overflow-x:auto;scrollbar-width:none}
+  #resultPane .entityStrip{
+    flex-wrap:nowrap;max-height:none;overflow-x:auto;overscroll-behavior-x:contain;
+    padding:8px 0;scrollbar-width:thin;border-bottom:1px solid var(--line)
+  }
+  #resultPane .entityStrip .entityChip{max-width:78%}
+  #resultPane .entityStrip .entityEdit{font-size:12px}
+  .hasActiveFilters #sheetTotal{color:var(--gold)}
+  .entityChip{flex:none;max-width:90%}
+  .entityEdit,.entityRemove{min-height:42px}
+  .entityRemove{width:42px}
+  .entityOption{gap:9px;padding:7px;min-height:55px}
+  .entityList .entityHeading{margin:10px 7px 3px}
+  .entityOption.keywordChoice .entityBody bdi{display:-webkit-box;white-space:normal;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+  .entityFoot{padding:9px 0}
+  .entityBar{gap:6px;padding:0 10px}
+  #panel .entityInput{font-size:16px;height:46px}
+  #panel .entitySubmit{padding-inline:13px;font-size:13px}
+  .entityStatus{font-size:14px}
+}
+@media(max-width:359px){
+  #resultPane .entityStrip{gap:4px}
+  #resultPane .entityChip{padding-inline:6px 0}
+  #resultPane [data-type="mode"] .entityMark{display:none}
+}
+#panel.entityDialog.compactSearch #panelTitle,#panel.entityDialog.compactSearch .entityHint,
+#panel.entityDialog.compactSearch .entityHeading{display:none}
+#panel.entityDialog.compactSearch #contents{padding:6px 10px;gap:4px}
+#panel.entityDialog.compactSearch .entityBar{order:-1;margin-right:50px}
+#panel.entityDialog.compactSearch .entityFoot{padding:4px 0}
+#panel.entityDialog.compactSearch .entityOption{min-height:46px;padding-block:4px}
+#panel.entityDialog.compactSearch .entityCustomize{min-height:32px}
+/* A landscape keyboard can leave less than three hundred CSS pixels.
+   Keep both actions in view and let only the suggestion list scroll. */
+#panel.entityDialog.compactSearch .entityCustomize{margin:0;padding:0}
+#panel.entityDialog.shortSearch #contents{padding:3px 10px;gap:2px;overflow-y:auto}
+#panel.entityDialog.shortSearch .entityFoot{padding:0}
+#panel.entityDialog.shortSearch .entityList{min-height:60px}
+@media(min-width:560px) and (max-width:999px){
+  #panel.entityDialog.shortSearch #contents{
+    display:grid;grid-template-columns:30% minmax(0,1fr);
+    grid-template-rows:auto minmax(64px,1fr) auto;column-gap:12px
+  }
+  #panel.entityDialog.shortSearch .entityBar{grid-area:1/1/2/-1}
+  #panel.entityDialog.shortSearch .entityRail{grid-area:2/1/3/2}
+  #panel.entityDialog.shortSearch .entityList{grid-area:2/2/3/-1}
+  #panel.entityDialog.shortSearch .entityRail[hidden]~.entityList{grid-column:1/-1}
+  #panel.entityDialog.shortSearch .entityCustomize{grid-area:3/1/4/2;align-self:center;min-height:44px}
+  #panel.entityDialog.shortSearch .entityFoot{grid-area:3/2/4/-1}
+  #panel.entityDialog.shortSearch .entityCustomize[hidden]~.entityFoot{grid-column:1/-1}
+}
+.entityLive{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#panel .entityMap{padding-inline:16px;min-height:46px}
+#panel .entityFoot:has(.entityMap:not([hidden])){flex-wrap:wrap}
+#panel .entitySubmit.textLink{color:var(--gold);font-size:13px;padding:0 3px}
+@media(max-width:560px){
+  #panel .entityMap{font-size:13px;padding-inline:12px}
+  #panel .entityFoot:has(.entityMap:not([hidden])) .keepKeywords{min-height:44px}
+  #panel .entityFoot:has(.entityMap:not([hidden])) .entityStatus{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}

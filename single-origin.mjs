@@ -1,0 +1,56 @@
+// Runtime contract for a single public container behind the main site's proxy.
+// This path is opt-in. The static export and private preview remain independent.
+import {isIP} from 'node:net'
+import {companyDirectory,companySitemap} from './companies.mjs'
+import {homeHead,jobVolume} from './sharing.mjs'
+
+export function containerOptions({site,api,env=process.env,argv=process.argv}){
+  if(!argv.includes('--public-container'))return null
+  if(!site||site!==api||env.MAP_PUBLIC_CONTAINER!=='1'||!env.MAP_BUNDLE_FILE||
+    !/^[a-f0-9]{24}$/.test(env.MAP_EDITION||'')||env.MAP_LOGO_LIMIT!=='0'||
+    env.MAP_CONTAINER_PREVIEW||env.MAP_PREVIEW_COUNTRY||env.VERCEL_ENV&&env.VERCEL_ENV!=='production'||
+    argv.some(a=>['--tailscale','--story-trial','--classic-search','--vercel'].includes(a)))
+    throw Error('Use a prepared public container with one HTTPS origin, a pinned edition and disabled logo downloads')
+  const port=Number(env.PORT||80)
+  if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid PORT')
+  // An external rewrite may set Host to the deployment instead of the website.
+  // Never derive metadata, redirects or API calls from that incoming Host.
+  const hosts=new Set([new URL(site).host])
+  for(const name of [env.MAP_CONTAINER_HOST,env.VERCEL_URL,env.VERCEL_PROJECT_PRODUCTION_URL]){
+    if(!name)continue
+    if(!/^[a-z0-9.-]+$/.test(name)||new URL('https://'+name).hostname!==name)throw Error('Invalid container host')
+    hosts.add(name)
+  }
+  const proxy=env.MAP_TRUST_VERCEL==='1'
+  return {port,hosts,
+    client(req){
+      const ip=req.headers['x-vercel-forwarded-for']
+      return proxy&&isIP(ip||'')?ip:req.socket.remoteAddress
+    },
+    country(req){
+      const cc=req.headers['x-vercel-ip-country']
+      return proxy&&/^[A-Z]{2}$/.test(cc||'')?cc:undefined
+    }}
+}
+
+// The six-figure HTML templates and the directory are identical for all users.
+// Keep Buffer identity so repeated origin requests reuse the gzip representation.
+export function publicDocuments(bundle,site,meta){
+  const canonical='<link rel="canonical" href="'+site+'/map">'
+  const description='<meta name="description" content="Explore '+jobVolume(meta)+' from employers’ job boards. Search by role, company or city, compare locations and open the original posting.">'
+  const home=bundle.page(homeHead(site,meta)+canonical+description)
+    .replace('name="robots" content="noindex,nofollow"','name="robots" content="index,follow"')
+  if(!home.includes('name="robots" content="index,follow"'))throw Error('Missing public landing robots tag')
+  return {
+    home:Buffer.from(home),directory:Buffer.from(companyDirectory(bundle,site,true)),
+    sitemap:Buffer.from(companySitemap(bundle,site,{includeHome:true}))
+  }
+}
+
+const exact=new Set(['/map','/map/','/map/companies','/map-sitemap.xml','/map-version.json','/map-country.json',
+  '/api/map','/api/related','/api/places'])
+export function publicPath(path){
+  return exact.has(path)||/^\/map-assets\/[a-f0-9]{24}-[\w.-]+$/.test(path)||
+    /^\/map-icons\/[a-f0-9]{24}\.webp$/.test(path)||
+    /^\/map\/[^/]+\/[^/]+(?:\/(?:preview|story)\.png)?\/?$/.test(path)
+}

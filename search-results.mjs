@@ -1,0 +1,109 @@
+// A search is a set of unique card ids. Use that same set for global facets,
+// map drill-down, counts and pagination. User text is only bound through
+// filters.mjs. No per-request SQL contains user-provided identifiers.
+import {matching} from './filters.mjs'
+import {geography,subset} from './search-geography.mjs'
+import {ranker,readIds} from './search-ranking.mjs'
+import {summaries} from './search-summary.mjs'
+import {lru} from './lru.mjs'
+
+const MiB=1024*1024
+export function resultsIndex(db,columns,cityDB,coords,meta){
+  const {day,ages,seen,remote,start}=columns
+  const geo=geography(columns,cityDB,coords)
+  const summary=summaries(columns,geo.markets,meta.built)
+  const page=ranker(db,columns)
+  const selections=lru(96,24*MiB),regions=lru(24,16*MiB),radii=lru(16,6*MiB)
+  let world
+  function allIds(){
+    if(!world){
+      world=new Uint32Array(meta.total)
+      for(let i=0;i<world.length;i++)world[i]=i+1
+    }
+    return world
+  }
+  // When the city itself is the only filter, use the existing (city, card)
+  // covering index instead of scanning the whole world. DISTINCT is vital
+  // when a single posting lists several of the requested cities.
+  function cityIds(places){
+    const sql=places.length===1?'select card from cities.links where city=? order by card':
+      'select distinct card from cities.links where city in (select value from json_each(?)) order by card'
+    return Uint32Array.from(readIds(db,{sql,args:[places.length===1?places[0]:JSON.stringify(places)]}))
+  }
+  function inCity(ids,place,other){
+    return ids===world?cityIds(other?[place.id,other.id]:[place.id]):geo.inCity(ids,place,other)
+  }
+  function select(expr,since,extra){
+    const key=JSON.stringify([expr,since,extra?.key])
+    const hit=selections.get(key)
+    if(hit)return hit
+    const set=matching(expr,extra,columns.spellings)
+    const area=geo.areaMask(extra)
+    // An edition has dense ids. Allocate the unfiltered range once, lazily.
+    let ids
+    if(!set.sql&&area&&!extra.regions.length)ids=cityIds(extra.cities)
+    else{
+      ids=set.sql?Uint32Array.from(readIds(db,set)):allIds()
+      if(area)ids=geo.inArea(ids,area)
+    }
+    if(since||extra?.age){
+      const age=extra?.age
+      ids=subset(ids,id=>(!since||seen[id]>since)&&(!age||(ages[day[id]]>=0&&ages[day[id]]<age)))
+    }
+    const selection={key,ids,area,countries:extra?.countries}
+    return selections.put(key,selection,(ids===world?0:ids.byteLength)+(area?.byteLength||0))
+  }
+  function facets(selection){
+    return selection.facets??=geo.facets(selection)
+  }
+  function region(selection,cc,withCities=true){
+    if(!cc&&!withCities)return selection
+    const key=cc+'|'+selection.key
+    let result=regions.get(key)
+    if(!result){
+      let ids=selection.ids
+      if(cc&&ids===world){
+        // Most countries have a small posting list. FTS can read just their
+        // ids, whereas very large lists are cheaper to filter in memory.
+        const n=cc==='XX'?facets(selection).unplaced:facets(selection).countries.find(c=>c.code===cc)?.n||0
+        if(n<ids.length/10){
+          const tag=cc==='XX'?'unplaced':'c'+cc
+          ids=Uint32Array.from(readIds(db,{sql:'select rowid from words where words match ? order by rowid',args:['tags:'+tag]}))
+        }else ids=geo.inCountry(ids,cc,n)
+      }else ids=geo.inCountry(ids,cc)
+      result={key,ids}
+    }
+    if(withCities&&!result.local)result.local=geo.cities(result.ids,cc,selection)
+    // Count retained place records too. The worldwide result alone can
+    // contain tens of thousands of display objects.
+    const cost=(result.ids===world?0:result.ids.byteLength)+(result.local?.places.length||0)*200
+    return regions.put(key,result,cost)
+  }
+  function nearby(region,place,km){
+    const key=place.id+'|'+region.key
+    let area=radii.get(key)
+    if(!area){
+      area=geo.neighborhood(region.ids,place,region.local)
+      radii.put(key,area,area.cards.byteLength+area.bands.byteLength+area.towns.length*64)
+    }
+    const ids=km===100?area.cards:subset(area.cards,(_,i)=>area.bands[i]<=km,area.totals[km])
+    return {ids,towns:area.towns,totals:area.totals}
+  }
+  function compare(selection,place){
+    const ids=inCity(selection.ids,place)
+    let n=0
+    for(const id of ids)n+=remote[id]
+    return {...place,n:ids.length,remote:n}
+  }
+  function discover(selection){
+    return selection.discovery??={top:region(selection,'').local.places.slice(0,6),
+      employers:summary.discovery(selection.ids),version:meta.version}
+  }
+  function insights(ids,selection){
+    if(ids===selection.ids)return selection.insights??=summary.insights(ids)
+    return summary.insights(ids)
+  }
+  const featured=ids=>ids.find(id=>start[id+1]-start[id]>1)
+  return {select,facets,region,nearby,compare,discover,featured,page,
+    inCity,insights,employers:summary.employers}
+}

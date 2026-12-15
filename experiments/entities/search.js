@@ -1,0 +1,1103 @@
+'use strict'
+// Unified search for the story, header and explorer. Each open dialog owns its
+// input, pending requests and keyboard cursor. The static dictionary outlives the
+// dialog.
+;(()=>{
+  const {key,labels,group,rank,merge,shard,norm,index,filters,partsFor,interpretations,refine}=EntitySearch
+  const loaded=new Map()
+  // Entity dictionaries are shared static assets. Only a paused keyword
+  // preview or a submitted search sends text to the map origin.
+  let manifest,spelling
+  function dictionary(){
+    return manifest??=readJSON(entityIndex).catch(err=>{manifest=null;throw err})
+  }
+  const jobs=n=>jobCountText(n)
+  // A single, edition-bound file can answer e.g. London in three countries.
+  // Keep the last four files, never the full dictionary. Any missing file or
+  // extra filter falls back to one exact count at the search origin.
+  const recentTables=new Map()
+  async function fillCounts(plans,signal,base,submitted=false){
+    if(!plans?.length||signal.aborted||plans[0].count!=null)return plans
+    const f=filters(plans[0].next)
+    const {counts}=await dictionary()
+    const file=EntitySearch.countFile(f,counts,plans[0].next)
+    if(file&&!signal.aborted){
+      try{
+        const table=recentTables.get(file)||await sharedRead('counts:'+file,signal,abort=>readJSON(file,abort))
+        if(signal.aborted)return plans
+        for(const plan of plans)plan.count=EntitySearch.tableCount(filters(plan.next),table,mapConfig.version,counts)
+        if(plans[0].count!=null){
+          if(!recentTables.has(file)&&recentTables.size>=4)recentTables.delete(recentTables.keys().next().value)
+          recentTables.set(file,table)
+          const local=titleOption(plans,base)
+          if(local){
+            local.count=EntitySearch.tableCount(filters(local.next),table,mapConfig.version,counts)
+            if(local.count)return [local,...plans]
+          }
+          return plans
+        }
+      }catch(error){if(signal.aborted)throw error}
+    }
+    if(!signal.aborted)plans[0].count=(await mapData({...f,count:1},signal)).matches
+    // A radius, work mode or employer cannot use the static table. Only
+    // spend a second count on a submitted zero, never on a typing pause.
+    const local=submitted&&!signal.aborted&&titleOption(plans,base)
+    if(local){
+      try{
+        local.count=(await mapData({...filters(local.next),count:1},signal)).matches
+        if(local.count)return [local,...plans]
+      }catch{} // The regular list of interpretations is still usable.
+    }
+    return plans
+  }
+  // Only present a spelling alternative if the corrected text actually finds jobs
+  // with the other selected filters still in place.
+  async function corrected(list,signal){
+    const text=list.find(e=>e.type==='text')
+    if(!text||text.name.includes('*'))return
+    const words=await (spelling??=dictionary().then(d=>readJSON(d.spelling)).catch(err=>{spelling=null;throw err}))
+    const name=EntitySearch.correction(text.name,words)
+    if(!name||name.length>160||signal.aborted)return
+    const next=list.map(e=>e===text?{...e,name}:e)
+    const {matches}=await mapData({...filters(next),count:1},signal)
+    if(matches)return {name,next,matches}
+  }
+  const icons={city:'pin',region:'pin',country:'globe',company:'briefcase',org:'briefcase',role:'briefcase',
+    skill:'lens',text:'lens',mode:'laptop',age:'compass',from:'globe',since:'compass'}
+  function icon(type){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    const use=document.createElementNS(svg.namespaceURI,'use')
+    use.setAttribute('href','#'+icons[type])
+    svg.setAttribute('aria-hidden','true')
+    svg.append(use)
+    return svg
+  }
+  function mark(e){
+    const wrap=node('span','','entityMark')
+    if(e.logo){
+      const img=node('img','')
+      img.alt='';img.src=(e.logo.startsWith('/map-icons/')?mapConfig.api||'':'')+e.logo
+      img.onerror=()=>wrap.replaceChildren(icon(e.type))
+      wrap.append(img)
+    }else if(e.cc&&hasFlag(e.cc))flagLabel(wrap,e.cc,'')
+    else wrap.append(icon(e.type))
+    return wrap
+  }
+  // Subscribe to the next prefix before cancelling the previous input.
+  // Successive keystrokes often need the same shard. Keep the seed and a
+  // small recency-ordered working set for backspace and edits.
+  function readGroup(k,signal){
+    if(loaded.has(k))return Promise.resolve(loaded.get(k))
+    return sharedRead('entity:'+k,signal,async abort=>{
+      const config=await dictionary()
+      if(abort.aborted)throw abort.reason
+      const path=config.groups[k]
+      const rows=path?await readJSON(path,abort):k==='seed'?config.seed:[]
+      if(abort.aborted)throw abort.reason
+      const list=rows.map(index)
+      loaded.set(k,list)
+      if(loaded.size>8){
+        const first=[...loaded.keys()].find(id=>id!=='seed')
+        loaded.delete(first)
+      }
+      return list
+    })
+  }
+  const lookup=q=>loaded.get(shard(q))||loaded.get('seed')||[]
+  function groupsFor(input){
+    const keys=new Set(['seed'])
+    if(norm(input))keys.add(shard(norm(input)))
+    for(const text of partsFor(input))if(norm(text).length>=2)keys.add(shard(norm(text)))
+    return keys
+  }
+  // The dialog and the empty screen must agree on every filter and its count.
+  // A phrase never replaces a confirmed company, country or radius.
+  function readings(value,base,title,parsed){
+    const country=base.find(e=>e.type==='country'||e.type==='city')?.cc
+    const plans=interpretations(value,lookup,loaded.get('seed')||[],country,parsed)
+    const rows=[]
+    for(const entries of plans){
+      const next=refine(base,entries,title)
+      if(!next)continue
+      const place=entries.find(e=>e.type==='city')
+      const focus=place||entries.find(e=>e.cc||e.logo)||entries[0]
+      const name=entries.map(e=>short(e)).join(' · ')
+      const location=place?[place.region!==place.name&&place.region,countryName(place.cc)].filter(Boolean).join(', '):''
+      const hint=location||entries.some(e=>e.type==='from')&&'Eligible location · check the posting'||
+        entries.map(e=>labels[e.type]).join(' + ')
+      rows.push({entries,next,name,hint,focus})
+    }
+    return rows
+  }
+  // Only a verified empty keyword search may fetch this extra place
+  // dictionary. No request on each keystroke, and no inferred chip is
+  // applied without a separate click or keyboard confirmation.
+  async function emptyReadings(value,base,title,signal,plans=readings(value,base,title)){
+    const pair=EntitySearch.shorthand(value)
+    if(!pair||signal.aborted)return plans
+    try{
+      await readGroup(shard(norm(pair.chunks[1].text)),signal)
+      if(!signal.aborted){
+        const proposed=readings(value,base,title,pair)
+        if(proposed.length)return proposed
+      }
+    }catch{} // An optional dictionary cannot disable the ordinary search.
+    return plans
+  }
+  // One short-lived draft in memory makes "edit original words" possible.
+  // It is never added to share URLs, local storage or event payloads.
+  let original
+  function accept(plan,input,base,title,automatic=false){
+    original={input,base:base.slice(),title,id:searchId(filters(plan.next)),automatic}
+    metric(automatic?'interpretation_opened':'interpretation_selected')
+    return apply(plan.next)
+  }
+  // Restore chips from canonical URL fields plus the ordered entity labels returned
+  // by the origin. A remote company search must display both constraints.
+  function readState(s,d){
+    const list=[]
+    if(s.q)list.push({type:'text',name:s.q,title:!!s.scope})
+    if(s.employer)list.push({type:s.org?'org':'company',name:s.employer,value:s.org||s.employer,exact:!!s.exact,logo:orgCache.get(s.org)?.profile.logo})
+    if(s.city&&d.city)list.push({type:'city',name:d.city.name,cc:s.country,value:s.city,radius:s.radius})
+    else if(s.country&&!d.entityArea)list.push({type:'country',cc:s.country,name:countryName(s.country),value:s.country})
+    if(s.remote)list.push({type:'mode',name:'Remote',value:'remote'})
+    if(s.week)list.push({type:'age',name:'Posted 7d',value:'7'})
+    if(s.since)list.push({type:'since',name:'New since '+date(Number(s.since)*1000),value:s.since})
+    if(s.from)list.push({type:'from',name:'Remote from '+countryName(s.from),cc:s.from,value:s.from})
+    if(s.entities)for(const [i,[type,value]] of JSON.parse(s.entities).entries()){
+      const name=d.entityLabels?.[i]||value
+      const cc=type==='country'?value:type==='region'?value.slice(0,2):type==='city'?name.slice(-2):''
+      list.push({type,value,name:type==='city'?name.slice(0,-4):name,cc,extra:true})
+    }
+    return list
+  }
+  const short=e=>(e.title?'Title · ':e.type==='text'?'Keywords · ':'')+e.name+(e.radius&&+e.radius?' +'+e.radius+' km':'')
+  const either=forms=>forms.map(e=>e.name).join(' or ')
+  // Only for an empty literal and an empty first interpretation. A new
+  // reading cannot rewrite a confirmed title, or resolve an ambiguous role.
+  function titleOption(plans,base){
+    const first=plans[0]
+    if(!base||first.count!==0||base.some(e=>e.type==='role'))return
+    const title=first.entries.find(e=>e.type==='role')
+    if(!title||plans.some(p=>!p.entries.some(e=>key(e)===key(title))))return
+    const option=EntitySearch.localTitles(first.next)
+    if(!option)return
+    const {forms,next}=option
+    const name=first.entries.map(e=>e===title?either(forms):short(e)).join(' · ')
+    return {translated:true,entries:first.entries.flatMap(e=>e===title?forms:[e]),
+      next,name,hint:'Spanish titles · '+first.hint,focus:first.focus===title?forms[0]:first.focus}
+  }
+  function chips(list,edit,remove,compact=false){
+    return list.map((e,i)=>{
+      const chip=node('span','','entityChip')
+      const b=action('',()=>edit(i),'entityEdit')
+      chip.dataset.type=e.type
+      if(e.type==='role'&&list[i-1]?.type==='role')chip.append(node('span','or','entityOr'))
+      b.append(mark(e),node('span',compact&&group(e.type)==='company'?compactEmployer(e.name):short(e)))
+      b.title=e.type==='text'?short(e):labels[e.type]+' · '+short(e)
+      b.setAttribute('aria-label','Edit '+b.title)
+      const x=action('×',()=>remove(i),'entityRemove')
+      x.setAttribute('aria-label','Remove '+b.title)
+      chip.append(b,x)
+      return chip
+    })
+  }
+  // Commit the draft to the current surface. Company pages and the general explorer
+  // have different navigation history to preserve.
+  function apply(list){
+    const next={...empty(),...filters(list)}
+    if(dialog.open)dialog.close()
+    if(!selected())return explore(next,'jobs',true)
+    return load(next,true,{tab:'jobs',personal:true})
+  }
+  // Keep the same buttons when rotating a phone. The strip scrolls with the
+  // results on narrow screens so it never takes height away from the map.
+  const strip=node('div','','entityStrip')
+  strip.setAttribute('role','group')
+  strip.setAttribute('aria-label','Active filters')
+  function placeStrip(){
+    if(!strip.childElementCount)return
+    const parent=atlas.flat()?$('#resultPane'):$('#extras')
+    if(strip.parentNode!==parent)parent.prepend(strip)
+  }
+  window.addEventListener('resize',placeStrip)
+  function renderFilters(list){
+    $('#employer').hidden=true
+    $('#extras').replaceChildren()
+    $('#explorer').classList.toggle('hasActiveFilters',!!list.length)
+    if(!list.length){
+      strip.replaceChildren()
+      strip.remove()
+      return
+    }
+    const remove=async i=>{
+      const restore=strip.contains(document.activeElement)
+      const rest=list.filter((_,j)=>j!==i)
+      await apply(rest)
+      if(restore&&document.activeElement===document.body){
+        const buttons=strip.querySelectorAll('.entityRemove')
+        ;(buttons[Math.min(i,buttons.length-1)]||field).focus({preventScroll:true})
+      }
+    }
+    strip.replaceChildren(...chips(list,i=>begin(field,'',i),remove,true))
+    if(original&&original.id===searchId(state)){
+      const prior=original
+      const edit=action('Edit words',()=>begin(field,prior.input,-1,prior),'textLink entityOriginal')
+      edit.title='Edit “'+prior.input+'”'
+      strip.append(edit)
+      // The submitted wording stays in this tab. The URL, the map and the
+      // saved search all refer to the displayed filters, never the empty query.
+      if(prior.automatic&&!state.offset){
+        const note=node('div','','entityReading')
+        const label=node('span','Interpreted “'+prior.input+'”')
+        label.title=label.textContent
+        const exact=action('Exact words (0)',()=>{
+          metric('interpretation_undone')
+          apply([...prior.base,{type:'text',name:prior.input,title:prior.title}])
+        },'textLink exactWords')
+        exact.setAttribute('aria-label','Use the exact words “'+prior.input+'” instead · 0 jobs')
+        note.append(label,exact)
+        $('#items').prepend(note)
+      }
+    }else original=null
+    placeStrip()
+    if(!state.q)field.placeholder='Add to search'
+  }
+  let alternatives
+  // A zero-result view can suggest removing one constraint at a time. Show counts
+  // from the real catalog and wait for an explicit choice.
+  function offerAlternatives(list,box){
+    const controller=alternatives=new AbortController()
+    const {signal}=controller
+    const options=node('div','','entityAlternatives')
+    options.setAttribute('aria-live','polite')
+    const title=node('p',state.q?'No matches for “'+state.q+'”.':'No jobs match all these filters.')
+    const edit=action('Edit search',()=>begin(field,'',list.findIndex(e=>e.type==='text')),'textLink')
+    box.replaceChildren(title,options,edit)
+    if(activeCompany){
+      box.append(action(findSaved(state)?'Manage saved searches':'Save this search',()=>findSaved(state)?openLibrary():$('#bookmark').click(),'idea'))
+      if(activeCompany.related.length)box.append(companyPeers(activeCompany))
+    }
+    const text=list.find(e=>e.type==='text')
+    const base=list.filter(e=>e!==text)
+    const snapshot=last
+    const available=()=>!signal.aborted&&options.childElementCount<2&&snapshot===last&&box.isConnected
+    const offer=(label,n,choose,cls='')=>{
+      if(!n||!available())return
+      const button=action(label,()=>{
+        metric('empty_recovery_selected')
+        choose()
+      },'idea '+cls)
+      button.append(node('b',' · '+jobs(n)))
+      options.append(button)
+    }
+    const count=async next=>(await mapData({...filters(next),count:1},signal)).matches
+    async function interpretEmpty(){
+      await Promise.all([...groupsFor(text.name)].map(k=>readGroup(k,signal)))
+      if(!available())return
+      const candidates=await emptyReadings(text.name,base,text.title,signal)
+      if(!available())return
+      const plans=await fillCounts(candidates,signal,base,true)
+      if(plans.length){
+        // Try the closest reading first. A similarly named city on another
+        // continent is not a substitute for one with no openings.
+        const first=plans[0].focus
+        const local=plans.filter(p=>p.focus.type!=='city'||p.focus.value===first.value)
+        for(const plan of local.slice(0,2)){
+          if(!available())return
+          const label=plan.name+(plan.focus.type==='city'?', '+countryName(plan.focus.cc):'')
+          offer((plan.translated?'Spanish titles · ':'')+label,plan.count??await count(plan.next),
+            ()=>accept(plan,text.name,base,text.title),'useMeaning')
+        }
+        return
+      }
+      const fix=await corrected(list,signal)
+      if(!available())return
+      if(fix){
+        offer('Search “'+fix.name+'”',fix.matches,()=>apply(fix.next),'correction')
+        return
+      }
+      // Never strip a possible location or remote qualifier as an extra word.
+      if(text.name.trim().split(/\s+/).length<3||partsFor(text.name).length!==1||
+          /\b(?:in|en|near|from|desde|at|remote|remoto|hybrid|km)\b/i.test(text.name))return
+      const name=text.name.replace(/\s+\S+$/,'').trim()
+      if(!norm(name))return
+      const next=list.map(e=>e===text?{...e,name}:e)
+      offer('Try “'+name+'”',await count(next),()=>apply(next),'shorterQuery')
+    }
+    async function recover(){
+      if(text)await interpretEmpty().catch(()=>{})
+      if(!available())return
+      const translated=EntitySearch.localTitles(list)
+      if(translated){
+        const n=await count(translated.next).catch(()=>0)
+        offer('Spanish titles · '+either(translated.forms),n,()=>apply(translated.next),'useMeaning')
+        if(!available())return
+      }
+      const city=list.find(e=>e.type==='city')
+      const totals=snapshot.vicinity?.totals
+      if(city&&totals){
+        const radius=[25,50,100].find(k=>k>(+city.radius||0)&&totals[k]>0)
+        if(radius)offer('Within '+radius+' km of '+city.name,totals[radius],
+          ()=>apply(list.map(e=>e===city?{...city,radius:String(radius)}:e)))
+      }
+      if(list.length<2)return
+      // Removing one item from an OR group would make the search narrower.
+      const relax=list.filter(e=>!['company','place','country','role'].includes(group(e.type))||
+        !list.some(other=>other!==e&&group(other.type)===group(e.type)))
+      const priority=e=>['age','since','text','city','country','skill','mode','from','role','region','org','company'].indexOf(e.type)
+      for(const entry of relax.sort((a,b)=>priority(a)-priority(b)).slice(0,3)){
+        if(!available())return
+        const rest=list.filter(item=>item!==entry)
+        const n=!entry.extra&&['city','country'].includes(entry.type)?snapshot.total:await count(rest)
+        offer('Without '+short(entry),n,()=>apply(rest))
+      }
+    }
+    recover().catch(()=>{}) // Editing is still available if the optional counts fail.
+  }
+  app.addEventListener('mapresults',()=>{
+    alternatives?.abort()
+    const list=readState(state,last)
+    renderFilters(list)
+    if(last.completion)$('#items').prepend(node('p','Including words starting with “'+last.completion+'”.','entityHint completionNote'))
+    const box=$('#items .alternatives')
+    if(box&&!last.matches&&list.length)offerAlternatives(list,box)
+  })
+  let session
+  function hasQualifiers(value){
+    if(!value||EntitySearch.symbol(value))return false
+    const parsed=EntitySearch.phrase(value)
+    const {chunks,picked}=parsed
+    return (chunks.length+picked.length>1&&chunks.some(c=>c.pre))||!!EntitySearch.shorthand(value,parsed)
+  }
+  // The input dialog keeps an editable copy until submission. The revision guards
+  // async responses inside this session, while the session id protects a newly
+  // opened dialog.
+  function begin(source,start='',editIndex=-1,prior){
+    if(dialog.open||!full)return
+    const hero=source!==field
+    // Chapter two edits its global search, not the sample city chosen later
+    // in the story. Keep filters structured instead of parsing the caption.
+    const role=source===roleEntry&&storyModel
+    let list=prior?prior.base.slice():role?readState(role.global,role.world):hero?[]:readState(state,last)
+    let cursor=-1,revision=0,request,preview=role?role.world:hero?full:last,choices=[]
+    if(role&&editIndex<0&&list.length===1&&list[0].type==='text')editIndex=0
+    let localCounts=null,typed,typingTimer,typingRequest,fix,shardRequest,menu,target,fragment,submitting
+    const mine=session={}
+    const active=()=>session===mine&&dialog.open&&dialog.classList.contains('entityDialog')
+    panel('Search the map')
+    dialog.classList.add('entityDialog')
+    const input=node('input','','entityInput'),rail=node('div','','entityRail')
+    const bar=node('div','','entityBar'),box=node('div','','entityList'),foot=node('div','','entityFoot')
+    const heading=node('div','','entityHeading'),status=node('div','','entityStatus')
+    const reset=action('Clear all',()=>{list=[];titleOnly=false;input.value='';update()},'entityClear')
+    // Touching the footer after navigating the list must confirm exactly
+    // what Enter would. A mouse hover never changes the keyboard choice.
+    const submit=action('Show jobs →',()=>cursor>=0?choices[cursor].run():commit(null,true),'primary entitySubmit')
+    const keep=action('+ Keep keywords',()=>{
+      const next=draft()
+      if(!next||next.length>12)return
+      list=next;input.value='';titleOnly=false
+      update()
+      rail.scrollLeft=rail.scrollWidth
+    },'keepKeywords')
+    keep.title='Keep these words and add more filters'
+    const announce=node('span','','entityLive')
+    announce.setAttribute('role','status')
+    announce.setAttribute('aria-live','polite')
+    const mode=node('span','','entityHint')
+    const customize=action('Edit suggested filters',()=>{
+      const top=menu?.plans[0]
+      if(!top)return
+      list=top.next.slice()
+      input.value='';titleOnly=false
+      update()
+    },'textLink entityCustomize')
+    input.type='search';input.autocomplete='off';input.maxLength=160;input.spellcheck=false
+    input.enterKeyHint='search';input.value=start
+    input.setAttribute('aria-label','Add a job title, company, location or filter')
+    input.setAttribute('role','combobox')
+    input.setAttribute('aria-autocomplete','list')
+    input.setAttribute('aria-expanded','true')
+    input.setAttribute('aria-controls','entityOptions')
+    box.id='entityOptions';box.setAttribute('role','listbox');box.setAttribute('aria-label','Suggestions')
+    status.setAttribute('role','status')
+    bar.append(icon('text'),input,reset)
+    const mapButton=action('Show my map →',()=>commit(),'primary entityMap')
+    foot.append(status,keep,submit,mapButton)
+    contents.append(rail,bar,heading,box,mode,customize,foot,announce)
+    const viewport=window.visualViewport
+    // The visual viewport can move independently of the page on mobile. Apply its
+    // current offset and height while the software keyboard is open.
+    function fit(){
+      dialog.classList.toggle('compactSearch',(viewport?.height||innerHeight)<510)
+      dialog.classList.toggle('shortSearch',(viewport?.height||innerHeight)<305)
+      dialog.style.setProperty('--search-height',(viewport?.height||innerHeight)+'px')
+      dialog.style.setProperty('--search-offset',(viewport?.offsetTop||0)+'px')
+    }
+    fit()
+    viewport?.addEventListener('resize',fit)
+    viewport?.addEventListener('scroll',fit)
+    window.addEventListener('resize',fit)
+    // Release all session listeners, timers and reads on close. A stale close event
+    // must not reset a replacement session.
+    function dispose(){
+      viewport?.removeEventListener('resize',fit)
+      viewport?.removeEventListener('scroll',fit)
+      window.removeEventListener('resize',fit)
+      request?.abort()
+      shardRequest?.abort()
+      cancelSubmit()
+      stopTyping()
+      if(session===mine){
+        dialog.classList.remove('entityDialog','compactSearch','shortSearch')
+        session=null
+        visibleMap().highlight('')
+      }
+    }
+    dialog.addEventListener('close',dispose,{once:true})
+    function remove(i){
+      list.splice(i,1)
+      update()
+    }
+    let titleOnly=prior?prior.title:!hero&&!!state.scope&&!state.q
+    function edit(i,typed=false){
+      const [e]=list.splice(i,1)
+      titleOnly=!!e.title
+      if(!typed)input.value=e.name
+      update()
+      if(!typed)input.select()
+    }
+    function draft(){
+      const text=input.value.trim()
+      if(!text)return list
+      if(!norm(text))return
+      const previous=list.find(e=>e.type==='text')
+      const name=[previous?.name,text].filter(Boolean).join(' ')
+      if(name.length>160||name.match(/[\p{L}\p{M}\p{N}]+/gu).length>24)return
+      return merge(list,{type:'text',name,title:titleScope(text)||!!previous?.title})
+    }
+    function storyQuery(result){
+      if(!hero||!atlas.opening||result?.length!==1)return
+      if(input.value){
+        const parts=EntitySearch.phrase(input.value)
+        if(menu?.plans.length||parts.picked.length||parts.explicit||parts.chunks.some(c=>c.pre))return
+      }
+      const item=result[0]
+      if(item.type==='role'||item.type==='text'&&typed?.matches!==0)return item.name
+    }
+    function cancelSubmit(){
+      if(!submitting)return
+      submitting?.abort()
+      submitting=null
+      submit.removeAttribute('aria-busy')
+      if(active()&&status.textContent==='Searching…')
+        status.textContent=typed?jobs(typed.matches):'Choose a search'
+    }
+    function canInterpret(value){
+      // Coming back from the explorer can leave the very same role chip
+      // on chapter two. refine() rejects any conflicting role, so repeating
+      // the title in a new phrase can safely add a city to that chip.
+      const base=!list.length||list.length===1&&list[0].type==='role'
+      return base&&value!==prior?.input&&hasQualifiers(value)
+    }
+    // The sample's title-only setting is not the visitor's preference.
+    // A replacement phrase can contain a place outside the job title.
+    function titleScope(value){
+      return titleOnly&&!(role?.example&&canInterpret(value))
+    }
+    // Keep an interrupted draft here, including its interpretation. The
+    // timer updates a label only. Retrying is always an explicit action.
+    // A changed draft may already have a cached answer during a cooldown.
+    let retryAt=0,retryTimer
+    function clearDelay(){
+      clearTimeout(retryTimer)
+      retryAt=0
+      submit.removeAttribute('aria-disabled')
+      mapButton.removeAttribute('aria-disabled')
+    }
+    function waitForRetry(until){
+      clearDelay()
+      retryAt=until
+      function refresh(){
+        if(!active()||!retryAt)return
+        const left=retryAt-Date.now()
+        showIntent()
+        if(left>0)retryTimer=setTimeout(refresh,Math.min(1000,left))
+      }
+      refresh()
+    }
+    function showIntent(plans=menu?.plans){
+      submit.removeAttribute('aria-describedby')
+      if(submitting){
+        status.textContent=submit.textContent='Searching…'
+        return
+      }
+      if(retryAt){
+        const seconds=Math.ceil((retryAt-Date.now())/1000)
+        const message=seconds>0?'Search is busy':'Ready to retry'
+        if(status.textContent!==message)status.textContent=message
+        const description=box.querySelector('.keywordChoice small')
+        if(!typed&&description)description.textContent=message
+        for(const button of [submit,mapButton]){
+          if(seconds>0&&(button===mapButton||cursor<0))button.setAttribute('aria-disabled','true')
+          else button.removeAttribute('aria-disabled')
+        }
+        if(cursor<0){
+          submit.textContent=seconds>0?'Retry in '+seconds+'s':'Retry search →'
+          return
+        }
+      }
+      if(cursor>=0){
+        const {row,entry}=choices[cursor]
+        submit.setAttribute('aria-describedby',row.id)
+        submit.textContent=row.classList.contains('jobChoice')?'Open job →':
+          row.classList.contains('keywordChoice')?'Search words →':
+          row.dataset.count!=null?'Show '+jobs(+row.dataset.count)+' →':
+          entry.run?'Show jobs →':entry.remove?'Remove filter':'Add filter +'
+        return
+      }
+      const value=input.value.trim()
+      submit.textContent=!mapButton.hidden?'See jobs':value?(typed?.matches===0?'See alternatives →':'Search jobs →'):
+        preview?.matches===0?'See alternatives →':'Show jobs →'
+      if(!canInterpret(value)||plans?.[0]?.count==null)return
+      const next=EntitySearch.submission(typed?.matches,plans)
+      if(next==='open'){
+        const n=plans[0].count
+        submit.textContent='Show '+jobs(n)+' →'
+        status.textContent='By job title and location'
+      }else if(next==='choose'){
+        submit.textContent='Choose a search →'
+      }
+    }
+    // Enter should work even if the debounce hasn't fired or dictionaries
+    // arrive late. Start the literal request now, join any pending reads and
+    // never turn a valid literal, chip edit or explicit keyword choice into a
+    // different search. All speculative work dies with this input revision.
+    async function submitPhrase(result,value){
+      if(submitting)return true
+      const controller=submitting=new AbortController(),{signal}=controller
+      const id=revision
+      const current=()=>active()&&!signal.aborted&&revision===id&&submitting===controller
+      clearTimeout(typingTimer)
+      submit.setAttribute('aria-busy','true')
+      status.textContent=submit.textContent='Searching…'
+      const shards=Promise.all([...groupsFor(value)].map(k=>readGroup(k,signal))).catch(()=>null)
+      let timeout
+      try{
+        const words=typed||await mapData(filters(result),signal)
+        if(!current())return true
+        typed=words
+        if(words.matches)return false
+        // The extra interpretation is optional. A failed or slow dictionary
+        // must never prevent an ordinary keyword search from opening.
+        const resolve=async()=>{
+          if(!await shards||!current())return
+          const candidates=await emptyReadings(value,list,titleScope(value),signal)
+          if(current())return fillCounts(candidates,signal,list,true)
+        }
+        const plans=await Promise.race([resolve(),new Promise(done=>{timeout=setTimeout(done,1500)})])
+        if(!current())return true
+        const next=EntitySearch.submission(0,plans)
+        if(next==='open'){
+          accept(plans[0],value,list,titleScope(value),true)
+          return true
+        }
+        if(next==='choose'){
+          // A second Enter confirms the highlighted reading. Merely pressing
+          // the first Enter never chooses between professions or busy cities.
+          menu={...menuFor(norm(value),value,false),plans}
+          cancelSubmit()
+          render()
+          select(0,true)
+          announce.textContent=status.textContent='Choose a search'
+          return true
+        }
+        return false
+      }catch(error){
+        if(!current())return true
+        if(!error.retryAt)return false
+        // Falling through to the literal here would discard the intent
+        // and make the explorer retry a known empty keyword search.
+        cancelSubmit()
+        waitForRetry(error.retryAt)
+        return true
+      }
+      finally{
+        clearTimeout(timeout)
+        if(submitting===controller)cancelSubmit()
+      }
+    }
+    // A selected posting can go directly to its detail. A single role from
+    // the hero can instead start the guided tour.
+    async function commit(card,direct=false,literal=false){
+      if(!active())return
+      if(!card&&!literal&&retryAt){
+        if(Date.now()<retryAt)return
+        clearDelay()
+      }
+      const result=draft()
+      if(!result){status.textContent='Use 1–24 words, up to 160 characters.';return}
+      if(result.length>12){status.textContent='Remove a filter to add another.';return}
+      if(hero&&!role)source.value=''
+      const value=input.value.trim()
+      if(!card&&!literal&&canInterpret(value)&&await submitPhrase(result,value))return
+      if(!active()||value!==input.value.trim())return
+      const query=!card&&!direct&&storyQuery(result)
+      if(query){
+        dialog.close()
+        if(showProfession(query,{q:'',scope:'',...filters(result)},true))return
+      }
+      const loading=apply(result),search=pending
+      await loading
+      if(card&&selected()&&!dialog.open&&pending===search&&!search.signal.aborted&&$('#searchRecovery').hidden&&
+        last.cards.some(c=>c.id===card.id))detail(card)
+    }
+    function resetCursor(){
+      cursor=-1;input.removeAttribute('aria-activedescendant')
+    }
+    // Keep focus in the text field. The active option is exposed via
+    // aria-activedescendant so typing and native editing continue to work.
+    function select(i,scroll){
+      if(cursor>=0)choices[cursor].row.setAttribute('aria-selected','false')
+      cursor=i
+      const choice=choices[i]
+      choice.row.setAttribute('aria-selected','true')
+      input.setAttribute('aria-activedescendant',choice.row.id)
+      showIntent()
+      if(scroll){
+        const row=choice.row.getBoundingClientRect(),bounds=box.getBoundingClientRect()
+        if(row.top<bounds.top)box.scrollTop+=row.top-bounds.top
+        else if(row.bottom>bounds.bottom)box.scrollTop+=row.bottom-bounds.bottom
+      }
+      const e=choice.entry
+      if(visibleMap()===regional)regional.highlight(e.type==='city'?Number(e.value):0)
+      else atlas.highlight(e.cc||'')
+    }
+    function option(e,run,detail,count){
+      const row=node('div','','entityOption'),i=choices.length
+      row.id='entity-option-'+i
+      row.setAttribute('role','option');row.setAttribute('aria-selected','false')
+      const body=node('span','','entityBody')
+      body.append(node('bdi',e.name),node('small',detail))
+      row.append(mark(e),body)
+      if(count!=null)row.append(node('span',fmt(count),'entityNumber'))
+      row.append(node('span',e.run?'→':'+','entityAdd'))
+      row.onpointerdown=ev=>{if(ev.pointerType==='mouse')ev.preventDefault()}
+      // Hover must not change what Enter submits.
+      row.onpointermove=ev=>{
+        if(ev.pointerType!=='mouse'||cursor<0)return
+        choices[cursor].row.setAttribute('aria-selected','false')
+        resetCursor()
+        showIntent()
+      }
+      row.onclick=run
+      choices.push({entry:e,run,row})
+      ;(fragment||box).append(row)
+      return row
+    }
+    function add(entries){
+      let next=list
+      for(const entry of entries)next=merge(next,entry)
+      if(next.length>12||JSON.stringify(filters(next).entities||'').length>1500){
+        status.textContent='Remove a filter to add another.';return
+      }
+      list=next;input.value='';titleOnly=false
+      update()
+      rail.scrollLeft=rail.scrollWidth
+    }
+    function pick(e){
+      let hint=labels[e.type],n=list.length?null:e.n
+      if(e.type==='city')hint+=' · '+[e.region,countryName(e.cc)].filter(Boolean).join(', ')
+      if(e.type==='region')hint+=' · '+countryName(e.cc)
+      if(e.type==='skill')hint='Skill in job title'
+      if(e.value==='hybrid')hint='Hybrid in title or location'
+      if(e.type==='country'&&preview&&!list.some(t=>['country','region','city'].includes(t.type)))n=preview.countries.find(c=>c.code===e.cc)?.n??0
+      if(e.type==='city'&&localCounts)n=localCounts.get(e.value)??0
+      if(e.type==='mode'&&e.value==='remote'&&preview&&!list.some(t=>['city','country','mode'].includes(t.type)))n=preview.remote
+      if(e.type==='age'&&e.value==='7'&&preview&&!list.some(t=>['city','country','age'].includes(t.type)))n=preview.week
+      if(e.type==='city'&&preview?.local&&e.cc===target.country&&!list.some(t=>group(t.type)==='place'))n=preview.local.places.find(p=>String(p.id)===e.value)?.n
+      if(n===0)hint+=' · no matches yet'
+      option(e,()=>add([e]),hint,n)
+    }
+    function section(label){
+      const labelRow=node('div',label,'entityHeading')
+      labelRow.setAttribute('role','presentation')
+      ;(fragment||box).append(labelRow)
+    }
+    function showJobs(){
+      if(!typed?.cards.length)return
+      section('Matching jobs')
+      const seen=new Set()
+      for(const c of typed.cards){
+        const label=[c.company,c.location].filter(Boolean).join(' · ')
+        const id=c.title+'|'+label
+        if(seen.has(id))continue
+        seen.add(id)
+        const row=option({name:c.title,type:'role',logo:c.logo,run:true},()=>commit(c),label)
+        row.classList.add('jobChoice')
+        row.setAttribute('aria-label','Open job · '+c.title+' · '+label)
+        if(seen.size===3)break
+      }
+    }
+    // Keep an option's action stable as counts arrive.
+    function planOption(plan,value,primary){
+      const {focus,name,hint}=plan
+      const row=option({...focus,name,run:true},()=>accept(plan,value,list,titleScope(value)),hint)
+      row.classList.add('entityPlan')
+      if(plan.translated)row.classList.add('translatedPlan')
+      if(primary)row.classList.add('firstPlan')
+      row.title=name+' · '+hint
+      row.setAttribute('aria-label','View jobs · '+row.title)
+      const count=node('span','','entityPlanCount')
+      row.lastChild.before(count)
+      plan.row=row
+      showCount(plan)
+    }
+    function showCount(plan){
+      if(!plan.row||plan.count==null)return
+      const label=jobs(plan.count)
+      plan.row.dataset.count=String(plan.count)
+      plan.row.querySelector('.entityPlanCount').textContent=label
+      plan.row.setAttribute('aria-label','View '+label+' · '+plan.row.title)
+    }
+    function menuFor(q,value,loading){
+      let suggestions=q?rank(lookup(q),value,list):[]
+      if(q.length>=4&&!suggestions.length&&!loading)suggestions=rank(loaded.get('seed')||[],value,list)
+      return {suggestions,plans:q&&!loading&&draft()?readings(value,list,titleScope(value)):[]}
+    }
+    let pointing=false,deferred=false
+    box.onpointermove=()=>{pointing=true}
+    box.onpointerleave=()=>{pointing=false;resumeSuggestions()}
+    box.onpointerdown=()=>{pointing=true}
+    box.onscroll=()=>{if(box.scrollTop===0)resumeSuggestions()}
+    const frozen=()=>cursor!==-1||box.scrollTop>0||pointing
+    // A slow dictionary read must not replace the target under a finger.
+    // Once the pointer leaves, still offer the completed interpretation.
+    function resumeSuggestions(){
+      if(!deferred||!active()||frozen())return
+      render(box.getAttribute('aria-busy')==='true')
+      if(typed)countPlan(revision,typingRequest.signal).catch(()=>{})
+    }
+    function render(loading=false){
+      deferred=false
+      const value=input.value.trim(),q=norm(value)
+      // A late count, preview or spelling fix changes presentation only.
+      // Re-rank when the draft or its dictionary changes, once per revision.
+      menu??=menuFor(q,value,loading)
+      // Changing the number of options is safe only on a fresh render.
+      // Until then the highlighted row and "Edit suggested filters" agree.
+      if(menu.afterCounts){
+        menu.plans=menu.afterCounts
+        menu.afterCounts=null
+      }
+      const {suggestions,plans}=menu
+      resetCursor();choices=[];fragment=document.createDocumentFragment()
+      box.setAttribute('aria-busy',String(loading))
+      heading.textContent=q?'Search jobs':list.length?'Refine your search':'Start exploring'
+      customize.hidden=!plans.length
+      if(q){
+        const promote=plans.length&&typed?.matches===0
+        if(promote){
+          heading.textContent=plans.length===1?'Suggested search':'Choose a search'
+          for(const [i,plan] of plans.entries())planOption(plan,value,i===0)
+        }
+        const description=typed?.matches===0?plans.length?'Search these exact words':'No matches · see alternatives':typed?.completion?'Includes “'+typed.completion+'…”':titleScope(value)||list.some(e=>e.title)?'Job titles only':
+          list.length?'Search within your filters':'Job titles, companies and locations'
+        const row=option({type:'text',name:'Search “'+value+'”',run:true},()=>commit(null,true,true),description,typed?.matches)
+        row.classList.add('keywordChoice')
+        row.title=value
+        if(fix)option({type:'text',name:'Did you mean “'+fix.name+'”?',run:true},()=>apply(fix.next),'Keep your other filters',fix.matches)
+        row.classList.toggle('literalEmpty',!!promote)
+        if(!promote)for(const [i,plan] of plans.entries())planOption(plan,value,i===0)
+        if(suggestions.length)section('Suggested filters')
+        const limit=typed?.cards.length?(dialog.classList.contains('compactSearch')?1:3):suggestions.length
+        for(const e of suggestions.slice(0,limit))pick(e)
+        showJobs()
+        if(suggestions.length>limit){
+          section('More filters')
+          for(const e of suggestions.slice(limit))pick(e)
+        }
+      }else{
+        if(preview?.matches===0&&list.length>1){
+          heading.textContent='Widen your search'
+          for(const e of list.slice(0,3)){
+            option({...e,remove:true,name:'Remove '+short(e)},()=>remove(list.indexOf(e)),'Keep the other filters')
+          }
+        }
+        const saved=[device.recent,...device.saved].filter(Boolean)
+        if(!list.length){
+          const seen=new Set()
+          for(const row of saved){
+            if(seen.has(row.label))continue
+            seen.add(row.label)
+            option({type:'text',name:row.label,run:true},()=>resumeEntry(row),row===device.recent?'Recent search':'Saved search',row.count)
+            if(choices.length===3)break
+          }
+        }
+        const seed=loaded.get('seed')||[]
+        const examples=['Data engineer','Remote','Posted 7d','Product manager','Python','Hybrid','Nurse']
+        const next=[]
+        if(list.length&&preview?.matches){
+          const where=filters(list)
+          if(!where.country&&!list.some(e=>group(e.type)==='place')){
+            for(const p of preview.countries.slice(0,3))next.push({type:'country',cc:p.code,name:p.name,value:p.code})
+          }else if(!where.city&&where.country&&!preview.entityArea)for(const p of preview.local.places.slice(0,3))
+            next.push({type:'city',cc:p.country,name:p.name,value:String(p.id),region:p.region})
+          if(!list.some(e=>group(e.type)==='company')){
+            const card=preview.cards.find(c=>c.company)
+            if(card)next.push({type:'company',name:card.company,logo:card.logo?.startsWith('/map-assets/')?card.logo:undefined})
+          }
+        }
+        for(const name of examples){
+          const e=seed.find(e=>e.name===name)
+          if(e)next.push(e)
+        }
+        for(const e of next)if(!list.some(item=>key(item)===key(e))&&choices.length<7)pick(e)
+        if(!choices.length&&loading)heading.textContent='Loading filters…'
+      }
+      box.replaceChildren(fragment)
+      fragment=null
+      box.scrollTop=0
+      const combined=list.length>new Set(list.map(e=>group(e.type))).size
+      mode.hidden=!!plans.length
+      mode.textContent=value?'Search now, or keep these keywords to add more filters.':combined?'Match any selected company, place or title within its group. Include every skill.':
+        list.length?'Add a filter to narrow your search. Choose another city or company to include both.':'Try “Data engineer in Madrid” or “Santander”'
+      if(value&&!loading)announce.textContent=choices.length+' options. Use arrow keys to select.'
+      status.textContent=value?(typed?typed.matches?jobs(typed.matches):plans.length?'No matches as typed':'No matches':'Free text'):preview?(preview.matches?jobs(preview.matches):'No matching jobs'):'Counting jobs…'
+      reset.hidden=!list.length&&!value
+      mapButton.hidden=!storyQuery(draft())
+      submit.classList.toggle('primary',mapButton.hidden)
+      submit.classList.toggle('textLink',!mapButton.hidden)
+      keep.textContent=mapButton.hidden?'+ Keep keywords':'+ Keep'
+      keep.setAttribute('aria-label','Keep keywords and add filters')
+      keep.hidden=!value||!draft()||list.length>=12
+      showIntent(plans)
+      input.setAttribute('aria-expanded',String(!!choices.length))
+    }
+    function stopTyping(){
+      clearDelay()
+      clearTimeout(typingTimer)
+      typingRequest?.abort()
+      typed=fix=null
+    }
+    // Debounce both paths together. Read at most one count source, after the
+    // literal response. Homonymous places can share a single static file.
+    async function countPlan(id,signal){
+      const target=menu
+      const current=()=>active()&&id===revision&&!signal.aborted&&target===menu
+      if(!typed||!target||target.checking||!current())return
+      target.checking=true
+      const value=input.value.trim()
+      const plans=typed.matches===0?await emptyReadings(value,list,titleScope(value),signal,target.plans):target.plans
+      if(!plans.length||!current())return
+      const counted=await fillCounts(plans,signal,typed.matches===0?list:null)
+      if(!current())return
+      if(counted!==menu.plans){
+        menu.afterCounts=counted
+        if(frozen()){
+          // Existing choices can receive their own counts in place. Insert
+          // new choices only after the pointer or keyboard cursor has left.
+          deferred=true
+          menu.plans.forEach(showCount)
+          return
+        }
+        render()
+      }
+      const matches=menu.plans[0].count
+      menu.plans.forEach(showCount)
+      showIntent(menu.plans)
+      if(matches&&typed.matches===0){
+        announce.textContent=jobs(matches)+' for '+menu.plans[0].name+'. '+submit.textContent
+        metric('interpretation_recovery_offered')
+      }
+    }
+    // Prefix ranking stays local. Only a pause after enough characters starts a job
+    // preview, and a new keystroke cancels the last timer and read.
+    function schedulePreview(id,q){
+      stopTyping()
+      const listNow=draft()
+      if(q.length<4&&q!=='go'&&!EntitySearch.symbol(input.value)||!listNow||listNow.length>12)return
+      const current=typingRequest=new AbortController()
+      const valid=()=>active()&&revision===id&&!current.signal.aborted
+      typingTimer=setTimeout(async()=>{
+        if(!valid())return
+        const target=filters(listNow)
+        if(target.city&&cityControls.vicinity)target.radius||='0'
+        status.textContent='Searching…'
+        const summary=box.querySelector('.keywordChoice small')
+        if(summary)summary.textContent='Searching…'
+        try{
+          // Reuse the exact response when pressing Enter or opening a card.
+          const result=await mapData(target,current.signal)
+          if(!valid())return
+          typed=result
+          if(!frozen())render()
+          else{
+            // Do not move an option under the user's finger or arrow cursor.
+            deferred=true
+            status.textContent=jobs(result.matches)
+            if(summary)summary.textContent=jobs(result.matches)
+            showJobs()
+          }
+          if(menu?.plans.length||!result.matches&&box.getAttribute('aria-busy')!=='true')await countPlan(id,current.signal)
+          if(valid()&&!result.matches&&!menu?.plans.length&&!menu?.afterCounts&&box.getAttribute('aria-busy')!=='true'){
+            const suggestion=await corrected(listNow,current.signal)
+            if(valid()&&suggestion){
+              fix=suggestion
+              if(!frozen())render()
+              else deferred=true
+            }
+          }
+        }catch(error){
+          if(!valid()||submitting)return
+          if(error.retryAt&&(!typed||!typed.matches&&canInterpret(input.value.trim()))){
+            waitForRetry(error.retryAt)
+          }else if(!typed){
+            status.textContent='Preview unavailable'
+            const detail=box.querySelector('.keywordChoice small')
+            if(detail)detail.textContent='Press Search to retry'
+          }
+        }
+      },340)
+    }
+    // Register consumers for the new prefix before aborting the previous ones.
+    // Neighboring keystrokes often need the same pending dictionary download.
+    function suggest(){
+      cancelSubmit()
+      const id=++revision,q=norm(input.value)
+      pointing=false
+      schedulePreview(id,q)
+      menu=null
+      const keys=groupsFor(input.value)
+      const missing=[]
+      for(const k of keys){
+        if(!loaded.has(k)){missing.push(k);continue}
+        const group=loaded.get(k)
+        loaded.delete(k)
+        loaded.set(k,group)
+      }
+      const next=new AbortController()
+      const reads=missing.map(k=>readGroup(k,next.signal))
+      shardRequest?.abort()
+      shardRequest=next
+      render(!!missing.length)
+      if(missing.length)Promise.all(reads).then(()=>{
+        if(!active()||id!==revision)return
+        menu=null
+        if(!frozen()){
+          render()
+          if(typed)countPlan(id,typingRequest.signal).catch(()=>{})
+        }
+        else{
+          deferred=true
+          box.setAttribute('aria-busy','false')
+        }
+      }).catch(()=>{
+        if(active()&&id===revision){menu=null;render();mode.textContent='Suggestions unavailable. You can still search as typed.'}
+      })
+    }
+    // A chip edit changes the base result set used by counts. Discard local counts
+    // even when the remaining text is unchanged.
+    function update(){
+      rail.replaceChildren(...chips(list,edit,remove))
+      rail.hidden=!list.length
+      input.placeholder=list.length?'Keywords or another filter':'Type a job title or keywords'
+      input.focus({preventScroll:true})
+      request?.abort()
+      const current=request=new AbortController()
+      target=filters(list)
+      localCounts=null
+      preview=list.length?null:full
+      status.textContent=preview?jobs(preview.matches):'Counting jobs…'
+      suggest()
+      if(!preview){
+        if(target.city&&cityControls.vicinity)target.radius||='0'
+        mapData(target,current.signal).then(data=>{
+          if(!active()||current.signal.aborted)return
+          preview=data
+          if(!input.value)status.textContent=data.matches?jobs(data.matches):'No matching jobs'
+          if(!frozen())render()
+          // Only narrow selections need a worldwide city lookup. Never
+          // transfer the full city catalog for a keyword or on keypress.
+          if(data.total>0&&data.total<=2500&&!target.country&&!data.entityArea&&!list.some(e=>e.type==='country')){
+            mapData({...target,cities:'world'},current.signal).then(result=>{
+              if(!active()||current.signal.aborted)return
+              localCounts=new Map(result.places.map(p=>[String(p.id),p.n]))
+              if(!frozen()&&input.value)render()
+            }).catch(()=>{})
+          }
+        }).catch(err=>{
+          if(!active()||current.signal.aborted)return
+          status.textContent=err.message==='catalog-changed'?'Reload for the latest jobs':'Count unavailable'
+        })
+      }
+    }
+    input.oninput=()=>{if(!composing)suggest()}
+    let composing=false
+    input.oncompositionstart=()=>{composing=true;revision++;cancelSubmit();shardRequest?.abort();stopTyping()}
+    input.oncompositionend=()=>{composing=false;suggest()}
+    input.onkeydown=e=>{
+      if(composing||e.isComposing)return
+      if(['ArrowDown','ArrowUp'].includes(e.key)&&choices.length){
+        e.preventDefault()
+        cancelSubmit()
+        select(cursor<0?(e.key==='ArrowDown'?0:choices.length-1):(cursor+(e.key==='ArrowDown'?1:-1)+choices.length)%choices.length,true)
+      }else if(e.key==='Enter'){
+        e.preventDefault()
+        if(e.repeat)return
+        if(cursor>=0)choices[cursor].run()
+        else commit()
+      }else if(e.key==='Backspace'&&!input.value&&list.length&&!e.repeat){
+        e.preventDefault();remove(list.length-1)
+      }
+    }
+    if(editIndex>=0)edit(editIndex,!!start)
+    else update()
+    return {submit:()=>commit(null,true)}
+  }
+  const options=$('#heroOptions')
+  options.hidden=false
+  options.onclick=()=>begin($('#heroForm input'))
+  for(const form of [$('#heroForm'),$('#roleForm'),$('#find')]){
+    const input=form.querySelector('input')
+    // An autofilled field or a native keyboard submission may bypass the
+    // input handler. Resolve that draft through the same revision and counts
+    // as Enter. Leave a plain title and an unchanged search on their usual path.
+    const originalSubmit=form.onsubmit
+    form.onsubmit=e=>{
+      const value=input.value.trim()
+      if(!hasQualifiers(value)||input===roleEntry&&value===roleLabel||input===field&&value===state.q)
+        return originalSubmit(e)
+      e.preventDefault()
+      const send=()=>{
+        if(dialog.open||value!==input.value.trim())return
+        if(!full)return originalSubmit(e)
+        if(input===roleEntry)restoreRole()
+        else input.value=input===field?state.q:''
+        return begin(input,value,input===field&&state.q?0:-1)?.submit()
+      }
+      return !full&&initializing?initializing.then(send):send()
+    }
+    input.setAttribute('aria-haspopup','dialog')
+    input.addEventListener('pointerenter',()=>readGroup('seed').catch(()=>{}),{once:true})
+    if(form.id!=='find'){
+      input.setAttribute('aria-describedby',options.id)
+      // Let the lens and the padding open the same dialog with one tap.
+      form.addEventListener('click',e=>{
+        if(e.target===form||e.target.closest('svg')&&!e.target.closest('button'))begin(input)
+      })
+    }
+    input.addEventListener('click',()=>begin(input))
+    input.addEventListener('keydown',e=>{
+      if(e.key==='ArrowDown'){e.preventDefault();begin(input)}
+    })
+    input.addEventListener('input',e=>{
+      if(e.isComposing||!full)return
+      const q=input.value
+      if(input===roleEntry)restoreRole()
+      else input.value=input===field?state.q:''
+      begin(input,q,input===field&&state.q?0:-1)
+    })
+  }
+})()
