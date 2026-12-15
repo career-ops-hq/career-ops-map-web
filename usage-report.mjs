@@ -243,16 +243,49 @@ export function demoReport(){
   }))}
 }
 
+// A provider may expose settings to the running container but withhold them
+// from its CLI. In that case the owner can pin the two public settings from
+// the reviewed release. Pin the exact project, scope and recipient together.
+// Never accept a pin in place of a conflicting live value or a storage token.
+function targetName(project,scope){
+  if(![project,scope].every(x=>typeof x==='string'&&/^[a-z0-9][a-z0-9-]{0,80}$/.test(x)))
+    throw Error('Provide valid Vercel project and scope names')
+  return scope+'/'+project
+}
+export function pinTarget(owner,project,scope,settings){
+  const target=targetName(project,scope)
+  const lines=settings.trim().split(/\r?\n/).sort()
+  if(lines.length!==2||lines[0]!=='MAP_DEMAND_PUBLIC_KEY='+owner.recipient||lines[1]!=='MAP_DEMAND_STORAGE=blob')
+    throw Error('Project and report recipient do not match')
+  // Only a public-key fingerprint and the project name are saved locally.
+  save(join(owner.base,'production-target.json'),JSON.stringify({target,prefix:demandPrefix(owner.recipient)})+'\n')
+}
+export function readerTarget(base,recipient,project,scope,env){
+  const target=targetName(project,scope)
+  const {MAP_DEMAND_STORAGE:storage,MAP_DEMAND_PUBLIC_KEY:key,BLOB_READ_WRITE_TOKEN:token}=env
+  const mismatch=()=>{throw Error('Project and report recipient do not match')}
+  // The CLI can emit empty strings for Sensitive values. A nonempty
+  // conflicting value still fails even if the local pin is valid.
+  if(!token||!recipient||(key&&key!==recipient)||(storage&&storage!=='blob'))mismatch()
+  if(key&&storage)return 'live'
+  const path=join(privateDirectory(base),'production-target.json')
+  if(!existsSync(path)||checkFile(path).size>1024)mismatch()
+  const pin=JSON.parse(readFileSync(path,'utf8'))
+  if(pin.target!==target||pin.prefix!==demandPrefix(recipient))mismatch()
+  return 'pinned'
+}
+
 // The download subprocess uses the operator's Vercel CLI session for this
 // project only. The reader runs afterwards without any platform credentials.
 // An unavailable sync must not present an old archive as fresh data.
 function sync(owner,project,scope){
-  if(![project,scope].every(x=>/^[a-z0-9][a-z0-9-]{0,80}$/.test(x)))throw Error('Provide valid Vercel project and scope names')
+  targetName(project,scope)
   const sync=spawnSync('vercel',['env','run','-e','production','--project',project,'--scope',scope,'--',
-    process.execPath,fileURLToPath(import.meta.url),'--download','--dir='+owner.base,'--recipient='+owner.recipient],
+    process.execPath,fileURLToPath(import.meta.url),'--download','--dir='+owner.base,'--recipient='+owner.recipient,'--project='+project,'--scope='+scope],
     {stdio:['ignore','pipe','pipe'],encoding:'utf8',timeout:600000,env:{...process.env,VERCEL_TELEMETRY_DISABLED:'1'}})
-  const success=sync.stdout?.match(/downloaded=(\d+)/)
+  const success=sync.stdout?.match(/downloaded=(\d+) target=(live|pinned)/)
   if(sync.status!==0||!success)throw Error('Could not sync private counts. Check Vercel CLI login and project access. Use --offline to inspect your last download.')
+  if(success[2]==='pinned')console.log('Destino verificado con la configuración pública guardada en este equipo.')
   console.log('Nuevos lotes cifrados · '+success[1])
 }
 
@@ -271,17 +304,21 @@ async function main(args){
     // value out of the report. Never upload an owner key to Vercel.
     const token=process.env.BLOB_READ_WRITE_TOKEN
     const recipient=option('recipient')
-    if(!token||!recipient||recipient!==process.env.MAP_DEMAND_PUBLIC_KEY||process.env.MAP_DEMAND_STORAGE!=='blob')
-      throw Error('Project and report recipient do not match')
+    const source=readerTarget(dir,recipient,option('project'),option('scope'),process.env)
     const count=await download(folder(privateDirectory(dir),'production'),recipient,await import('@vercel/blob'),token)
-    return console.log('downloaded='+count)
+    return console.log('downloaded='+count+' target='+source)
   }
   if(!has('init')&&!existsSync(join(dir,'map-owner.pem')))throw Error('Run npm run metrics:init on the owner machine first')
   const owner=prepareOwner(dir)
   if(has('public-value'))return console.log(owner.recipient)
   if(has('init')||has('public'))return console.log('MAP_DEMAND_PUBLIC_KEY='+owner.recipient)
   const source=has('local')?'local':'production'
-  if(source==='production'&&!has('offline'))sync(owner,option('project')||process.env.MAP_REPORT_PROJECT||'',option('scope')||process.env.MAP_REPORT_SCOPE||'')
+  const project=option('project')||process.env.MAP_REPORT_PROJECT||'',scope=option('scope')||process.env.MAP_REPORT_SCOPE||''
+  if(option('pin-source')){
+    pinTarget(owner,project,scope,readFileSync(option('pin-source'),'utf8'))
+    return console.log('Destino de producción guardado para '+scope+'/'+project+'.')
+  }
+  if(source==='production'&&!has('offline'))sync(owner,project,scope)
   const report=await makeReport(owner,source)
   console.log(source==='local'?'Pruebas locales':has('offline')?'Producción · archivo sin sincronizar':'Producción · sincronizado')
   if(!report.data.weeks.length)console.log('Aún no hay grupos completos de '+groupSize+' búsquedas.')

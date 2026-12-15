@@ -27,7 +27,18 @@ Al abrir el HTML puedes elegir la semana UTC, la categoría, el orden y el texto
 2. Guarda una copia de seguridad cifrada de la privada en un lugar bajo tu control. Si pierdes esa clave, el alojamiento no puede recuperar los informes antiguos. Si restauras el directorio, recupera la clave junto con los lotes. Conserva los permisos originales.
 3. En el proyecto del contenedor vincula un almacén **privado** de Vercel Blob. Comprueba que suministra `BLOB_READ_WRITE_TOKEN`. Añade `MAP_DEMAND_STORAGE=blob` y `MAP_DEMAND_PUBLIC_KEY` con el valor público del paso 1 al entorno de producción del servidor. Deja `MAP_DEMAND_DIR` sin configurar. Reinicia con ese entorno. La compilación del navegador no necesita credenciales.
 4. Mantén `POST /api/map` y `POST /api/places` en el mismo origen público. El proxy debe transmitir el método, el cuerpo de formulario, `Content-Type`, `Origin`, `DNT` y `Sec-GPC`. Desactiva la captura de cuerpos en diagnósticos de infraestructura. No hay un panel público ni una ruta de escritura independiente.
-5. Ejecuta `npm run metrics` desde el primer equipo. El lector comprueba que la clave pública configurada corresponde a la privada local. Indica el proyecto y el equipo con las variables locales MAP_REPORT_PROJECT y MAP_REPORT_SCOPE o usa `npm run metrics -- --project=mi-proyecto --scope=mi-equipo`. La opción `--dir=/ruta/privada` cambia el directorio del propietario, también durante el alta.
+5. Ejecuta `npm run metrics` desde el primer equipo. Cuando la CLI permite leer la configuración del contenedor, el lector comprueba que el destino es Blob y que la clave pública corresponde a la privada local. Indica el proyecto y el equipo con las variables locales MAP_REPORT_PROJECT y MAP_REPORT_SCOPE o usa `npm run metrics -- --project=mi-proyecto --scope=mi-equipo`. La opción `--dir=/ruta/privada` cambia el directorio del propietario, también durante el alta.
+
+### Si la CLI oculta los valores de producción
+
+Las variables marcadas como sensibles pueden llegar vacías al lector. Puedes mantener esa protección y verificar en local la configuración pública de la entrega. Usa un archivo de confianza fuera del repositorio que contenga exactamente dos líneas, `MAP_DEMAND_STORAGE=blob` y la asignación pública de la entrega, `MAP_DEMAND_PUBLIC_KEY=...`. Nunca incluyas una clave privada ni el token. Con el mismo proyecto y equipo que usarás al sincronizar, ejecuta una sola vez lo siguiente.
+
+```sh
+node usage-report.mjs --pin-source=/ruta/privada/production-public.txt
+npm run metrics
+```
+
+El lector guarda en `production-target.json` el equipo, el proyecto y la huella pública del destinatario. Para sincronizar sigue necesitando el token de lectura del almacén privado que proporciona Vercel. Rechaza otro equipo o proyecto, una clave diferente o cualquier valor visible que contradiga la entrega. Solo descarga el prefijo derivado de la clave local. La comprobación de una entrega guardada no puede verificar si alguien ha cambiado después las variables ocultas. Si no llegan lotes, comprueba el contenedor en ejecución antes de interpretar el informe vacío.
 
 Para desactivar los recuentos elimina `MAP_DEMAND_PUBLIC_KEY` y reinicia el servidor. El buscador sigue funcionando. Una clave mal formada o dos destinos simultáneos también los desactivan. No se envía la clave privada a Vercel. El lector ejecuta el proceso de descarga con `vercel env run` para el proyecto indicado y procesa los lotes en local. Usa solo versiones revisadas de estas herramientas.
 

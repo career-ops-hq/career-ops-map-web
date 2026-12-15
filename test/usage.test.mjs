@@ -10,7 +10,7 @@ import {JSDOM} from 'jsdom'
 import {isResultsRequest,searchDimensions} from '../search-demand.mjs'
 import {searchForm} from '../search-request.mjs'
 import {encryptedCounters,usageCounters,privateSpool,validBlock,demandPrefix,checksum,weekOf} from '../map-insights.mjs'
-import {prepareOwner,decode,download,summarize,makeReport,reportCSV,reportHTML,demoReport} from '../usage-report.mjs'
+import {prepareOwner,pinTarget,readerTarget,decode,download,summarize,makeReport,reportCSV,reportHTML,demoReport} from '../usage-report.mjs'
 
 const params=obj=>new URLSearchParams(obj)
 const terms={roles:['Wellness advisor'],employers:['Example Studio','Labs']}
@@ -178,6 +178,28 @@ test('the archive is private, not in Git, and does not follow replaced files',as
   symlinkSync(target,join(dir,'production.map-report.html'))
   await assert.rejects(makeReport(owner,'production'))
   assert.equal(read(target,'utf8'),'do not replace')
+})
+
+test('when the platform hides configuration, sync needs the reviewed local target and the same key',t=>{
+  const owner=prepareOwner(temp(t)),other=prepareOwner(temp(t))
+  const config='MAP_DEMAND_STORAGE=blob\nMAP_DEMAND_PUBLIC_KEY='+owner.recipient+'\n'
+  const check=(env={},key=owner.recipient,project='site',scope='org')=>
+    readerTarget(owner.base,key,project,scope,{BLOB_READ_WRITE_TOKEN:'fixture',...env})
+  assert.equal(check({MAP_DEMAND_PUBLIC_KEY:owner.recipient,MAP_DEMAND_STORAGE:'blob'}),'live')
+  assert.throws(()=>check(),/do not match/)
+  assert.throws(()=>pinTarget(other,'site','org',config),/do not match/)
+  assert.throws(()=>pinTarget(owner,'site','org',config+'EXTRA=1'),/do not match/)
+  pinTarget(owner,'site','org',config)
+  assert.equal(check(),'pinned')
+  assert.equal(check({MAP_DEMAND_STORAGE:'',MAP_DEMAND_PUBLIC_KEY:''}),'pinned')
+  assert.throws(()=>check({},other.recipient),/do not match/)
+  assert.throws(()=>check({},owner.recipient,'other'),/do not match/)
+  assert.throws(()=>check({},owner.recipient,'site','elsewhere'),/do not match/)
+  for(const env of [{MAP_DEMAND_PUBLIC_KEY:other.recipient},{MAP_DEMAND_STORAGE:'file'},{BLOB_READ_WRITE_TOKEN:''}])
+    assert.throws(()=>check(env),/do not match/)
+  const pin=join(owner.base,'production-target.json')
+  assert.equal(lstatSync(pin).mode&0o777,0o600)
+  assert(!read(pin,'utf8').includes(owner.recipient))
 })
 
 test('a private store sync handles pages, checksums and re-runs without mixing owners',async t=>{
