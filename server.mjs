@@ -16,6 +16,7 @@ import {originMetrics} from './origin-metrics.mjs'
 import {encryptedCounters} from './map-insights.mjs'
 import {isResultsRequest,searchDimensions} from './search-demand.mjs'
 import {searchForm} from './search-request.mjs'
+import {sendAudio} from './media.mjs'
 import links from './public/links.js'
 import {compactFor,searchService} from './search-service.mjs'
 import {cityDB,meta,identities,migrateShare} from './catalog.mjs'
@@ -71,30 +72,6 @@ const submitCompany=!site&&!process.argv.includes('--offline-demo')?
   (await import('./preview-companies.mjs')).companyRelay():null
 const allowedHosts=new Set([listen+':'+port,name+':'+port])
 if(api)allowedHosts.add(new URL(api).host)
-// Media players can start with HEAD, a suffix probe or a bounded byte range. Use
-// inclusive HTTP endpoints and convert once for subarray.
-function sendAudio(req,res,ext,file=read('public/audio/map-ambient-loop.'+ext),cache='private, max-age=86400'){
-  res.setHeader('Content-Type',ext==='webm'?'audio/webm':'audio/mp4')
-  res.setHeader('Accept-Ranges','bytes')
-  res.setHeader('Cache-Control',cache)
-  let start=0,end=file.length-1
-  const range=req.headers.range
-  if(range){
-    const m=/^bytes=(\d*)-(\d*)$/.exec(range)
-    if(m){
-      start=m[1]?Number(m[1]):Math.max(0,file.length-Number(m[2]))
-      if(m[1]&&m[2])end=Math.min(end,Number(m[2]))
-    }
-    if(!m||(!m[1]&&!m[2])||start>end){
-      res.writeHead(416,{'Content-Range':'bytes */'+file.length})
-      return res.end()
-    }
-    res.statusCode=206
-    res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+file.length)
-  }
-  res.setHeader('Content-Length',end-start+1)
-  res.end(req.method==='HEAD'?undefined:file.subarray(start,end+1))
-}
 // Compression runs in Node's zlib pool. Public, content-addressed bytes
 // have a bounded gzip cache. For private responses the compressed copy can
 // live only as long as its original RAM buffer, never in the HTTP cache.
@@ -188,7 +165,8 @@ export async function serveMap(req,res){
       const cache=asset===url.pathname?immutable:publicPage
       if(['m4a','webm'].includes(ext)){
         const media=published.assets.media?.(asset)||published.assets.get(asset)
-        return sendAudio(req,res,ext,media,cache)
+        const hash=asset.match(/^\/map-assets\/([a-f0-9]{24})-/)?.[1]
+        return sendAudio(req,res,ext,media,hash)
       }
       res.setHeader('Cache-Control',cache)
       return await send(req,res,undefined,mime[ext],asset)
@@ -208,7 +186,7 @@ export async function serveMap(req,res){
       return res.end(read('public/flags.png'))
     }
     const audio=/^\/audio\/map-ambient-loop\.(webm|m4a)$/.exec(url.pathname)
-    if(audio)return sendAudio(req,res,audio[1])
+    if(audio)return sendAudio(req,res,audio[1],read('public/audio/map-ambient-loop.'+audio[1]))
     if(url.pathname==='/map-country.json'){
       const country=container?container.country(req):process.env.MAP_PREVIEW_COUNTRY
       if(container)res.setHeader('Cache-Control','private, no-store')

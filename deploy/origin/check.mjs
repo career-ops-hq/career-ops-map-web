@@ -193,9 +193,39 @@ try{
     assert.equal(png.raw.readUInt32BE(16),w)
     assert.equal(png.raw.readUInt32BE(20),h)
   }
-  const audio=[...bundle.assets.keys()].find(path=>path.endsWith('.m4a'))
-  assert.equal(Boolean(audio),config.sound)
-  if(config.sound)assert.equal((await read(audio,206,{range:'bytes=0-63'})).raw.length,64)
+  // Probe the same URL with disjoint ranges and again as a whole. A
+  // cached 206 can otherwise pass a test that only asks for one range.
+  for(const ext of ['webm','m4a']){
+    const audio=[...bundle.assets.keys()].find(path=>path.endsWith('.'+ext))
+    assert.equal(Boolean(audio),config.sound)
+    if(!audio)continue
+    const file=readFileSync('public/audio/map-ambient-loop.'+ext)
+    const n=file.length
+    const tag='"'+createHash('sha256').update(file).digest('hex').slice(0,24)+'"'
+    const verifyHeaders=({h})=>{
+      assert.equal(h['accept-ranges'],'bytes')
+      assert.equal(h['vercel-cdn-cache-control'],'no-store')
+      assert.equal(h['cdn-cache-control'],'no-store')
+      assert.equal(h['cache-control'],'private, max-age=31536000, immutable')
+      assert.equal(h.etag,tag)
+      assert(!h['content-encoding'])
+    }
+    for(const [range,start,end] of [['bytes=0-1',0,1],['bytes=4096-4159',4096,4159],['bytes=-64',n-64,n-1]]){
+      const response=await read(audio,206,{range})
+      verifyHeaders(response)
+      assert.equal(response.h['content-range'],'bytes '+start+'-'+end+'/'+n)
+      assert(response.raw.equals(file.subarray(start,end+1)))
+    }
+    const full=await read(audio)
+    verifyHeaders(full)
+    assert.equal(full.h['content-range'],undefined)
+    assert(full.raw.equals(file))
+    const head=await read(audio,200,{},'HEAD')
+    verifyHeaders(head)
+    assert.equal(Number(head.h['content-length']),n)
+    assert.equal(head.raw.length,0)
+    await read(audio,416,{range:'bytes='+n+'-'})
+  }
   await read('/map',403,{host:'foreign.invalid'})
   await read('/api/map?snapshot=old',410)
   // The staged image deliberately ships without its parent and its row ids.
