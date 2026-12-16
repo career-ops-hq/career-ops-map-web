@@ -31,7 +31,10 @@
   const resize=new ResizeObserver(measure)
   resize.observe(hero);resize.observe(stage)
   addEventListener('resize',measure)
-  measure()
+  // Read alongside the completed chapter layout before the camera paints.
+  // Deep links can already be mid-scroll and need the synchronous path.
+  if(app.classList.contains('firstVisit'))requestAnimationFrame(measure)
+  else measure()
 
   globeFrame=function(w,h,region,t,s){
     if(!region.story||selected())return frameFor(w,h,region,t,s)

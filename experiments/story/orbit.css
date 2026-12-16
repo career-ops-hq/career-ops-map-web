@@ -1,6 +1,32 @@
 /* Opening horizon. The grid row is shared with the sticky atlas. Only the
    opening and its interactive layer span both columns. */
 .orbitJobs,.exploring .orbitJobs{display:none}
+/* The first deck and the full runtime share the same box sizes. Hide only
+   the blank planet until its canvas is positioned, never the heading or form. */
+.orbital.firstVisit .stage{visibility:hidden}
+/* Reserve the chapter boxes for one paint only. Their live content is
+   measured before the story controller reads any scroll destination. */
+.firstVisit.heroPaint :is(#story,#afterStory) .wrap{
+  content-visibility:hidden;contain-intrinsic-block-size:auto 50svh
+}
+/* CSS backgrounds would otherwise fetch the entire sprite for a chapter
+   two screens below the form. Dialogs, shared links and the explorer are live. */
+.orbital.opening:not(.exploring) :is(#city,#career) .countryFlag{background-image:none}
+.daybreak{
+  position:absolute;inset:0 0 auto;height:100svh;pointer-events:none;overflow:hidden;
+  background:
+    radial-gradient(circle var(--size) at 50% var(--limb,200vh),transparent 80%,#ffb04518 96%,#ffa54240 99.3%,#ffde9eab 99.9%,#ffac4921 100.9%,transparent 109%),
+    radial-gradient(circle var(--size) at 50% var(--limb,200vh),transparent 103.7%,#ffc36c40 103.85%,transparent 104%);
+}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.firstVisit) .daybreak{opacity:0;transition:opacity .3s ease-out}
+}
+body.orbital.opening:not(.paused) .hero{animation:none}
+.firstVisit #heroForm[aria-busy=true] button{cursor:progress}
+@media(prefers-reduced-motion:no-preference){
+  .firstVisit #heroForm[aria-busy=true] button svg{animation:waitSearch .7s ease-in-out infinite alternate}
+  @keyframes waitSearch{to{opacity:.42;transform:translateX(4px)}}
+}
 .orbital:not(.exploring) #home{grid-column:1/-1;pointer-events:none}
 .orbital:not(.exploring) #home>.storyPage{
   align-items:flex-start;justify-content:center;text-align:center;

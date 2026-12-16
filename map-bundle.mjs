@@ -1,6 +1,7 @@
 // One immutable artifact per edition, build, origin pair and experience.
 // Never prepare company pages or decode their images on a request path.
 import {DatabaseSync} from 'node:sqlite'
+import {brotliCompressSync,gzipSync} from 'node:zlib'
 import {mkdirSync,readFileSync as read,existsSync,readdirSync,renameSync,statSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
@@ -93,6 +94,15 @@ export function prepareBundle(options={}){
     db.prepare('insert into demand_terms values(?)').run(JSON.stringify(demandVocabulary()))
     const insert=db.prepare('insert into resources values(?,?)')
     for(const [path,bytes] of assets)insert.run(path,bytes)
+    // Compress the three critical immutable resources once at build time.
+    // Keep variants outside the public file list. Asset fingerprints and
+    // static exports always refer to the uncompressed canonical bytes.
+    db.exec('create table compressed(path text primary key, br blob not null, gzip blob not null)')
+    const pack=db.prepare('insert into compressed values (?,?,?)')
+    for(const [path,bytes] of assets){
+      if(/-(?:map\.css|map\.js|openings\.js)$/.test(path))
+        pack.run(path,brotliCompressSync(bytes),gzipSync(bytes,{level:9}))
+    }
     db.prepare('insert into info values(?)').run(JSON.stringify({
       key,version:meta.version,templates,initial,examples:saveExamples(db,popular),preview,revision,hints,css,land,directoryJS,
       cityOrder:cityDB.dictionary().map(p=>p.id),
@@ -127,7 +137,11 @@ export function loadSite(options={}){
   // blob's length needs no decoding. SQLite uses one-based offsets here.
   const length=db.prepare('select length(bytes) as n from resources where path=?')
   const slice=db.prepare('select substr(bytes,?,?) as bytes from resources where path=?')
+  // This bounded set is shared by all requests. Never prefetch the map's
+  // other resources or user-specific responses into the process.
+  const compressed=new Map(db.prepare('select * from compressed').all().map(row=>[row.path,row]))
   const assets={
+    compressed:path=>compressed.get(path),
     size:paths.size,keys:()=>paths.keys(),has:path=>paths.has(path),
     media(path){
       return {

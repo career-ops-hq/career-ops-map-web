@@ -416,6 +416,9 @@ function listMode(which){
   $('#cityFind').hidden=$('#cityList').hidden=view!=='cities'
   $('#cityTab').setAttribute('aria-pressed',String(view==='cities'))
 
+  // A new search may update hundreds of countries while the Jobs tab is
+  // open. Build those rows once, on a visit to Countries for this result.
+  if(countries&&last&&!$('#countryList').hasChildNodes())countryList(last)
   $('#countryList').hidden=!countries
   $('#items').hidden=$('.pages').hidden=view!=='jobs'
   $('#orgPane').classList.toggle('compactCompany',view!=='jobs'||!!state.offset)
@@ -437,8 +440,7 @@ function switchView(tab){
 for(const [id,tab] of [['jobs','jobs'],['country','countries'],['compare','compare'],['discover','discover']])
   $('#'+id+'Tab').onclick=()=>switchView(tab)
 function countryList(data){
-  const list=$('#countryList')
-  list.replaceChildren()
+  const list=document.createDocumentFragment()
   for(const p of [...data.countries,{code:'XX',name:'Country unknown',n:data.unplaced}]){
     if(!p.n)continue
     const btn=node('button','','market')
@@ -449,6 +451,7 @@ function countryList(data){
     list.append(btn)
   }
   if(!data.total)list.append(node('p','No matches. Try fewer words.'))
+  $('#countryList').replaceChildren(list)
 }
 // Preserve the employer's free-form location. Decorate only country names
 // or codes also present in the posting's country metadata.
@@ -459,7 +462,7 @@ function postingLocation(c,place,tag='span'){
   const names=new Map()
   for(const code of (c.geo||'').split(' ').filter(hasFlag)){
     names.set(code,code)
-    names.set(full.countries.find(p=>p.code===code)?.name,code)
+    names.set(marketByCode.get(code)?.name,code)
   }
   for(const part of place.split(/(\s*[,·;|/]\s*)/)){
     if(names.has(part))el.append(flagLabel(node('bdi',''),names.get(part),part))
@@ -561,14 +564,14 @@ async function show(data,center,tab,restore){
   const where=$('#where')
   const counts=new Map(countries.map(p=>[p.code,p.n]))
   const options=[new Option('Worldwide · '+fmt(total),''),new Option('Country unknown · '+fmt(unplaced),'XX')]
-  for(const p of [...full.countries].sort((a,b)=>a.name.localeCompare(b.name))){
+  for(const p of marketsByName){
     const n=counts.get(p.code)||0
     if(n||state.country===p.code)options.push(new Option(flagText(p.code,p.name)+' · '+fmt(n),p.code))
   }
   if(data.city)options.unshift(new Option(flagText(state.country,cityLabel(data.city))+' · '+state.country+(state.radius?' · '+state.radius+' km':''),'city'))
   where.replaceChildren(...options)
   where.value=data.city?'city':state.country
-  countryList(data)
+  $('#countryList').replaceChildren()
   const target=views.includes(tab)?tab:!state.country&&!state.q&&!state.entities&&!state.remote&&!state.week&&!state.offset&&!state.employer&&!state.from&&!state.since?'countries':'jobs'
   companyHeader(state.org?orgCache.get(state.org):null)
   field.placeholder=state.org?'Search jobs at '+state.employer:'Job title, company or place'
@@ -696,12 +699,17 @@ async function load(change={},center=false,{push=true,tab,restore,job,personal}=
     const changed=Object.keys(change).some(k=>k!=='offset'&&s[k]!==state[k])
     const confirmed=selected()&&!restore&&!job&&!s.offset&&(personal??changed)
     const data=await mapData(nearby?{...request,radius:s.radius||'0'}:request,controller.signal,confirmed)
+    // The first result is embedded in the HTML. Separate populating the
+    // explorer from script evaluation on browsers that can yield to input.
+    if(!full&&app.classList.contains('firstVisit')&&globalThis.scheduler?.yield)await scheduler.yield()
     if(controller.signal.aborted)return
     if(!full){
       full=data
+      marketsByName=[...data.countries].sort((a,b)=>a.name.localeCompare(b.name))
+      marketByCode=new Map(data.countries.map(p=>[p.code,p]))
       mapHealth('ready')
       $('#catalog').textContent=fmt(data.countries.length)+' countries and territories'
-      $('#boardCount').textContent=fmt(data.meta.boards)+' employers’ job boards, as of '+date(data.meta.built)
+      $('#boardCount').textContent=fmt(data.meta.boards)+' employers’ job boards'
       // total counts postings. unique counts distinct posting URLs. Both
       // display values below are strings, including the optional M suffix.
       for(const [value,label] of [[postingCount(data.meta.total,true),'job postings'],[fmt(data.meta.boards),'job boards']]){
@@ -806,6 +814,7 @@ function toggle(v){
     cancelWheel()
   }
   paused=v;app.classList.toggle('paused',v);atlas.pause(v);regional.pause(v)
+  if(typeof offerStoryReturn==='function')offerStoryReturn()
   $('#pauseMap use').setAttribute('href',v?'#play':'#pause')
   $('#pauseMap').setAttribute('aria-label',v?'Play motion':'Pause motion')
   drawStory()
@@ -895,7 +904,9 @@ window.addEventListener('popstate',e=>{
   }
   restorePage(e.state)
 })
-let initializing
+// The catalog is immutable for the life of this page. Index its labels
+// once for the location control and the job cards on every subsequent page.
+let initializing,marketsByName,marketByCode
 // Wait for the embedded world result before validating country references in
 // arriving shares, explorer URLs or saved searches.
 window.addEventListener('DOMContentLoaded',async()=>{
@@ -903,7 +914,10 @@ window.addEventListener('DOMContentLoaded',async()=>{
   measureStory();toggle(paused)
   initializing=load({},false,{push:false})
   await initializing
-  if(!full)return
+  if(!full){
+    app.dispatchEvent(new Event('mapunavailable'))
+    return
+  }
   startPersonal()
   if(!selected())await restorePage(history.state)
   if(companySeed&&selected()&&state.org)syncURL()
@@ -912,4 +926,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
     metric('shared_visit')
     if(['linkedin','x','whatsapp'].includes(shareSource))metric('shared_visit_'+shareSource)
   }
+  // Release any intent captured while the engine was in flight only after
+  // the default search has started. A user choice can then supersede it.
+  app.dispatchEvent(new Event('mapready'))
 })

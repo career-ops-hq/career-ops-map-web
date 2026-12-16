@@ -106,8 +106,10 @@ export async function checkDecision({w,d,$,js,wait,layout,type,ready,results,err
   jobs.forEach((job,i)=>{
     assert.equal(job.url,chosen[i].url)
     assert.deepEqual(Object.keys(job),['url'])
-    // The arrow must wrap with the last word of the title.
-    assert.equal(d.querySelectorAll('.chosenLink')[i].textContent,chosen[i].title+'\u00a0↗')
+    // Reuse the vector arrow so iOS never inserts a blue emoji in the title.
+    const link=d.querySelectorAll('.chosenLink')[i]
+    assert.equal(link.textContent,chosen[i].title)
+    assert(link.querySelector('use[href="#out"]'))
   })
   assert.match(clipboard,/1 to 5/)
   assert.match(clipboard,/Pending in data\/pipeline\.md/)

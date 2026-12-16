@@ -240,6 +240,12 @@ test('GPC, DNT and an explicit exclusion keep the results marker off without ext
     }
     const api=w.eval(scripts+'\n;({mapData,readJSON,searchCounts})')
     api.searchCounts.preferenceUI(w.document.getElementById('method'))
+    const explanations=w.document.querySelectorAll('.countsInfo a')
+    assert.equal(explanations.length,2)
+    for(const link of explanations){
+      assert.equal(link.href,'https://github.com/career-ops-hq/career-ops-map-web/blob/main/README.md#privacy-and-data')
+      assert(link.relList.contains('noreferrer'))
+    }
     const box=w.document.querySelector('#method input')
     if(signal==='optOut'||signal==='blockedStorage')box.click()
     assert.equal(w.document.querySelector('#searchPrivacy input').checked,signal!=='enabled')

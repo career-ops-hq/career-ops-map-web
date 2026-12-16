@@ -31,6 +31,10 @@ function selectionExtent(focus,places){
 function selectionMap(places,jobs,select,prior){
   const root=node('section','','selectedMap')
   root.setAttribute('aria-label','Shortlisted locations')
+  // A phone can keep the previous composited bitmap for a frame when
+  // toggling instructions or resizing browser chrome. Measure a separate,
+  // clipped row so its caption never shares the canvas's paint or hit area.
+  const surface=node('div','','selectedSurface')
   const canvas=node('canvas','','selectedGlobe')
   canvas.setAttribute('aria-hidden','true')
   const still=makeEarth(document.createElement('canvas'),null,true)
@@ -50,7 +54,8 @@ function selectionMap(places,jobs,select,prior){
     close=!close
     update(false)
   },'placeZoom')
-  root.append(canvas,zoom,controls)
+  surface.append(canvas,zoom)
+  root.append(surface,controls)
   // Edits can reorder places or remove a city altogether. Prefer the
   // same geographic ID, then its successor, then the last remaining pin.
   let index=places.findIndex(p=>p.id===prior?.id)
@@ -97,7 +102,7 @@ function selectionMap(places,jobs,select,prior){
     if(!raf&&!dead)raf=requestAnimationFrame(redraw)
   }
   function resize(){
-    const w=canvas.clientWidth,h=canvas.clientHeight
+    const w=surface.clientWidth,h=surface.clientHeight
     if(!w||!h||w===width&&h===height)return
     width=w;height=h
     sizeSurface(canvas,Math.min(devicePixelRatio||1,2),{width:w,height:h})
@@ -154,7 +159,7 @@ function selectionMap(places,jobs,select,prior){
   const ro=new ResizeObserver(resize)
   return {root,choose,
     view(){return {id:places[index].id,index,close}},
-    mount(){update(false);ro.observe(canvas);resize();select(places[index],false)},
+    mount(){update(false);ro.observe(surface);resize();select(places[index],false)},
     destroy(){dead=true;ro.disconnect?.();cancelAnimationFrame(raf)}
   }
 }

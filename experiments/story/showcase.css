@@ -266,12 +266,6 @@ body:not(.exploring) .stage .planet .regional{opacity:1}
 /* Programmatic reading positions, outside the tab order. Keep the keyboard
    ring on the actionable elements that follow these headings. */
 #panelTitle:focus,#orgPane h1[tabindex="-1"]:focus,.journey section[tabindex="-1"]:focus{outline:none}
-#panelTitle.agentTitle{display:flex;align-items:center;gap:12px;min-width:0}
-#panelTitle.agentTitle img{
-  box-sizing:border-box;flex:0 0 36px;width:36px;height:36px;object-fit:contain;display:block;
-  margin:0;padding:6px;border:0;background:var(--ink);border-radius:9px
-}
-#panelTitle.agentTitle span{min-width:0;overflow-wrap:anywhere}
 .agentOrbits ellipse+ellipse{stroke:#f6cb803b;stroke-dasharray:3 7}
 .agentMoon{
   display:grid;place-items:center;left:0;top:0;width:44px;height:44px;transition:none;
@@ -328,9 +322,8 @@ body:not(.exploring) .stage .planet .regional{opacity:1}
 .closingStatus span:empty{display:none}
 #close .closingStatus a{margin:0;min-height:44px;display:inline-flex;align-items:center;font-size:inherit}
 .closingSky{
-  position:relative;flex:1 0 auto;min-height:clamp(230px,48svh,920px);pointer-events:none
+  position:relative;flex:1 0 auto;min-height:220px;pointer-events:none
 }
-.closingTools{position:absolute;inset:auto 0 max(28px,calc(14px + env(safe-area-inset-bottom,0px)))}
 #close .closingTools .quiet{pointer-events:auto;background:#130f0bec;box-shadow:0 6px 26px #0006;border-color:#ffc57973}
 #close .closingTools .quiet:hover{background:#302216}
 #close #pauseOrbit{width:48px}
@@ -343,10 +336,8 @@ body:not(.exploring) .stage .planet .regional{opacity:1}
   .closingStatus{font-size:10px;gap:8px}
   #close .closingLinks a{font-size:11px}
   .closingLinks{margin-top:4px;column-gap:12px}
-  .closingSky{min-height:clamp(240px,45svh,465px)}
 }
 @media(max-width:374px){
-  #close .closingActions>*{width:100%;max-width:232px}
   .closingStatus{gap:4px;line-height:1.35}
 }
 
@@ -376,4 +367,84 @@ body:not(.exploring) .stage .planet .regional{opacity:1}
   .closingScene{padding-top:18px}
   #close h2{margin-block:12px;font-size:clamp(34px,6vw,46px)}
   #close .echo{margin:6px auto}
+}
+/* Let the first footer links share the controls' existing strip. The
+   gradient only darkens the lower edge so the animated horizon stays clear. */
+.closingTools{
+  position:absolute;inset:auto 0 0;padding:14px 14px max(16px,env(safe-area-inset-bottom,0px));
+  background:linear-gradient(transparent,#0a0908e8 60%,var(--bg));isolation:isolate
+}
+.closingTools:before{
+  content:"";position:absolute;inset:0 0 auto;height:1px;
+  background:linear-gradient(90deg,transparent 5%,#f8d6984d 50%,transparent 95%)
+}
+#close .insideCue{
+  pointer-events:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:44px;width:210px;color:#ebdfce;font:13px/1.35 var(--mono);text-shadow:0 1px 5px #090706
+}
+#close .insideCue svg{width:16px;height:16px;color:var(--gold)}
+#close .insideCue:hover{color:var(--gold);text-decoration:underline;text-underline-offset:4px}
+#close .insideAbout{display:none}
+#insideTitle:focus{outline:none}
+@media(max-width:720px){
+  .closingTools{gap:9px;padding:10px 6px max(10px,env(safe-area-inset-bottom,0px))}
+  #close .insideGuide,#close .insideCode{display:none}
+  #close .insideAbout{display:inline-flex;width:auto;padding-inline:5px;font-size:12px}
+  #close .closingTools #again{padding-inline:16px}
+}
+@media(max-width:360px){#close .insideAbout span{display:none}}
+@media(max-width:445px),(max-height:510px){
+  /* The catalog date is already on the landing page. Keep all actions in
+     reach instead of wrapping a second metadata line over the horizon. */
+  #close .closingStatus>span{display:none}
+  #close .closingStatus{column-gap:18px;font-size:11px}
+}
+@media(max-width:374px){
+  #close .closingActions>*{font-size:12px;padding-inline:9px}
+  #close .closingLinks a{min-width:0}
+  .closingScene{padding-top:clamp(16px,4svh,32px)}
+  #close h2{margin-block:14px}
+}
+@media(max-height:700px){
+  .closingScene{padding-top:clamp(14px,3.8svh,26px)}
+  #close h2{margin-block:12px}
+  #close .echo{margin:8px auto}
+}
+@media(max-height:510px) and (min-width:480px){
+  /* In landscape, stats and service links fit on one line. The headline
+     and primary action stay centred as each group appears. */
+  .closingScene{padding-top:10px}
+  .closingSky{min-height:clamp(112px,calc(100svh - 240px),220px)}
+  #close .wrap{display:grid;grid-template-columns:auto max-content;align-items:center;justify-content:center;column-gap:15px}
+  #close .wrap>:not(.closingLinks,.closingStatus){grid-column:1/-1;justify-self:center}
+  #close .wrap .closingLinks{margin:0}
+  #close .wrap .closingStatus{flex-wrap:nowrap;white-space:nowrap;column-gap:12px}
+  #close .wrap .closingLinks a{padding:0 8px;font-size:12px}
+  #close h2{font-size:clamp(30px,10svh,44px);max-width:100%;margin:7px auto 10px}
+  #close .echo{margin:6px auto 0}
+  .closingTools{padding-block:7px max(7px,env(safe-area-inset-bottom,0px))}
+}
+@media(min-width:480px) and (max-width:799px) and (max-height:510px){
+  #close .wrap{column-gap:9px}
+  #close .wrap .closingLinks a{
+    flex-direction:column;justify-content:center;gap:1px;
+    min-width:clamp(76px,14vw,102px);padding-inline:3px;font-size:11px
+  }
+  #close .wrap .closingLinks a+a:before{height:27px}
+  #close .wrap .closingStatus{column-gap:10px}
+}
+@media(min-width:480px) and (max-height:340px){
+  .closingScene{padding-top:6px}
+  #close .echo{margin-top:4px}
+  #close h2{margin-block:4px 8px}
+}
+@media(min-width:480px) and (max-width:539px) and (max-height:510px){
+  #close .wrap{width:calc(100% - 24px)}
+  #close .wrap .closingLinks a{min-width:68px;font-size:10px}
+  #close .wrap .closingStatus{font-size:10px;column-gap:6px}
+}
+@media(max-width:479px) and (max-height:510px){
+  .closingScene{padding-top:10px}
+  #close h2{margin-block:6px 10px}
+  .closingSky{min-height:130px}
 }

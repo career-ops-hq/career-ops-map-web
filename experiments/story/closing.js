@@ -49,7 +49,36 @@ function closingWords(progress,age,together=age-closingTiming.alone-closingTimin
   pause.onclick=()=>toggle(!paused)
   const again=$('#again')
   again.className='quiet'
-  tools.append(again,pause)
+  // A small first row signals the end without covering the horizon with
+  // a full footer. Leave the actual notes in normal flow for native scrolling.
+  function insideLink(label,id,cls){
+    const link=node('a','','insideCue '+cls)
+    if(id==='insideTitle'){
+      const about=node('b',label)
+      about.append(node('span',' the map'))
+      link.append(about)
+      link.setAttribute('aria-label','About the map')
+    }else link.textContent=label
+    link.href='#open'
+    const target=document.getElementById(id)
+    link.setAttribute('aria-controls',id)
+    const arrow=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    arrow.setAttribute('aria-hidden','true')
+    arrow.innerHTML='<use href="#down"></use>'
+    link.append(arrow)
+    link.onclick=event=>{
+      // Preserve the browser’s native open-in-a-new-tab gestures.
+      if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button)return
+      event.preventDefault()
+      const summary=target.querySelector('summary')
+      if(summary)target.open=true
+      ;(summary||target).focus({preventScroll:true})
+      $('#open').scrollIntoView({block:'start',behavior:paused||motion.matches?'instant':'smooth'})
+    }
+    return link
+  }
+  tools.append(insideLink('How the map works','mapGuide','insideGuide'),again,pause,
+    insideLink('Code and licenses','mapCode','insideCode'),insideLink('About','insideTitle','insideAbout'))
   sky.append(tools)
 
   let visible=false,width=0,height=0,paint,raf=0,previous,seconds=0
@@ -152,9 +181,10 @@ function closingWords(progress,age,together=age-closingTiming.alone-closingTimin
   function frame(now){
     raf=0
     if(document.hidden||selected()||(traveling?!shot:!visible))return stop()
-    // Scroll paints on its own frames. Keep turning through a pause between
-    // wheel notches, without drawing a second time on the same display tick.
-    if(!previous||now-previous>=(shot?40:32)){
+    // The idle callback can run before the queued camera update. On slower
+    // displays the elapsed-time test alone would draw the old pose and the new
+    // one on every tick. Let the story paint once, then resume idle rotation.
+    if(!(shot&&storyPaintPending())&&(!previous||now-previous>=(shot?40:32))){
       const turn=advance(now)
       if(shot)shot.lon+=turn
       paint(seconds,heading,shot)
@@ -387,9 +417,15 @@ function closingPlanet(earth,w,h,H){
       earth.style.transformOrigin='50% 100%'
       earth.style.transform=dawn===1?'':'scale('+(1+.11*(1-dawn))+')'
     }
-    const project=([x,y,z])=>{
-      const v=x*s+z*c
-      return [cx+radius*(x*c-z*s),cy-radius*(y*ct-v*st),y*st+v*ct]
+    const project=point=>project.into(point,[])
+    // paintSphere supplies reusable storage for the dense grid and land dots.
+    // The sparse routes below still need independent start/end positions.
+    project.into=(point,out)=>{
+      const x=point[0],y=point[1],z=point[2],v=x*s+z*c
+      out[0]=cx+radius*(x*c-z*s)
+      out[1]=cy-radius*(y*ct-v*st)
+      out[2]=y*st+v*ct
+      return out
     }
     const flying=!!shot&&shot.move<1
     // Clear the upper sky only when it can have changed. The cached rim

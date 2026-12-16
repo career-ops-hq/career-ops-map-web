@@ -4,6 +4,23 @@ import {lru} from './lru.mjs'
 import {mkdirSync,readFileSync,readdirSync,statSync,unlinkSync} from 'node:fs'
 import {atomic,digest} from './artifacts.mjs'
 
+// Negotiate compressed bytes for textual responses. Prefer Brotli only
+// when the offline bundle has it and the client explicitly accepts it.
+// A wildcard alone must not trigger Brotli on older proxy stacks.
+export function responseCoding(header='',brotli=false){
+  let br=0,gzip=0,identity=0
+  for(const token of header.split(',')){
+    const [encoding,quality]=token.trim().toLowerCase().split(/\s*;\s*q\s*=\s*/)
+    const q=quality===undefined?1:Number(quality)
+    if(!(q>=0&&q<=1))continue
+    if(encoding==='br'&&brotli)br=q
+    if(encoding==='gzip')gzip=q
+    if(encoding==='identity')identity=q
+  }
+  if(identity>Math.max(br,gzip))return ''
+  return br&&br>=gzip?'br':gzip?'gzip':''
+}
+
 // A token bucket per client. The size cap also covers rotating addresses.
 export function quota(capacity,perMinute){
   const clients=new Map()

@@ -1,7 +1,14 @@
 // One local sheet shared by the UI and the server-rendered social cards.
 // The first ISO letter selects a row, the second a column.
 const flagSheet=typeof Image==='function'?new Image():flagSprite
-if(typeof Image==='function')flagSheet.src='/flags.png'
+function warmFlags(){
+  if(typeof Image==='function'&&!flagSheet.src)flagSheet.src='/flags.png'
+}
+// The opening shows job cards, without country labels. Give the first
+// gesture a head start on fetching flags. Deep links need them immediately.
+if(typeof document!=='undefined'&&document.body?.classList.contains('firstVisit')){
+  window.addEventListener('scroll',warmFlags,{once:true,passive:true})
+}else warmFlags()
 function hasFlag(code){return code!=='XX'&&/^[A-Z]{2}$/.test(code)}
 function flagCell(code){return [code.charCodeAt(1)-65,code.charCodeAt(0)-65]}
 // Use a decorative sprite next to a text name. An unknown market stays readable even
@@ -27,7 +34,12 @@ function flagText(code,text){
 // Canvas positions use the visual center of the flag. Keep the image on the same
 // baseline as the country next to it.
 function drawFlag(ctx,code,x,mid,width){
-  if(!hasFlag(code)||!flagSheet.width)return
+  if(!hasFlag(code))return
+  if(!flagSheet.width){
+    // Invisible cached country labels can be painted on frame zero.
+    if(typeof document==='undefined'||!document.body?.classList.contains('opening'))warmFlags()
+    return
+  }
   const [col,row]=flagCell(code)
   const h=width*.75,y=mid-h/2
   ctx.save()

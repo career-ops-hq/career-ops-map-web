@@ -113,8 +113,26 @@ addEventListener('wheel',easeWheel,{passive:false})
 addEventListener('resize',()=>{if(wheel&&wheel.chapter==null)cancelWheel()})
 for(const name of ['pointerdown','touchstart','keydown','pagehide','popstate','hashchange'])
   addEventListener(name,event=>{if(!event.repeat)cancelWheel()},{capture:true,passive:true})
+// A drag takes over the story camera temporarily. Never count time with a
+// finger down, a dialog open or the page hidden as visitor inactivity.
+const storyInvitation=$('#expandMap')
+let heldPointer,returnTimer
+function offerStoryReturn(){
+  clearTimeout(returnTimer)
+  if(!manual)return
+  const auto=!paused&&!motion.matches
+  $('#resume').hidden=auto
+  if(!auto||heldPointer!=null||dialog.open||document.hidden||selected())return
+  returnTimer=setTimeout(()=>{
+    if(!manual||heldPointer!=null||dialog.open||document.hidden||selected()||paused||motion.matches)return
+    manual.returnAt=performance.now()
+    drawStory()
+  },4200)
+}
 function resetControl(){
+  clearTimeout(returnTimer)
   manual=false
+  storyInvitation.classList.remove('mapReady')
   $('#resume').hidden=true
 }
 function foldStage(yes){
@@ -139,8 +157,9 @@ function stopStory(keepRegion){
   paintedStoryY=undefined
   storyFlight=null
   cancelWheel()
-  manual=false;storyRegion=globeData=null
-  $('#resume').hidden=true
+  resetControl()
+  heldPointer=undefined
+  storyRegion=globeData=null
   planet.style.removeProperty('--chill')
   if(!keepRegion&&!$('.regional').hidden)hideRegional()
   atlas.opening?.reset()
@@ -155,15 +174,29 @@ function takeControl(e){
   storyFlight=null
   manual={y:scrollY,layer:visibleMap()}
   app.classList.remove('opening')
-  $('#resume').hidden=false
+  storyInvitation.classList.add('mapReady')
+  offerStoryReturn()
   if(manual.layer===regional)regional.takeOver()
   drawStory()
 }
 for(const el of [$('#globeCanvas'),$('#cityCanvas')]){
+  el.addEventListener('pointerdown',e=>{
+    if(selected()||!e.isPrimary)return
+    heldPointer=e.pointerId
+    clearTimeout(returnTimer)
+    if(manual?.returnAt!=null)takeControl(e)
+  },{passive:true,capture:true})
   el.addEventListener('mapgesture',takeControl)
   el.addEventListener('keydown',takeControl,true)
   el.addEventListener('pointermove',()=>{if(manual)drawStory()},{passive:true})
 }
+function endMapHold(e){
+  if(heldPointer==null||e.pointerId!=null&&heldPointer!==e.pointerId)return
+  heldPointer=undefined
+  offerStoryReturn()
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture','blur'])
+  addEventListener(type,endMapHold,{passive:true,capture:type!=='blur'})
 $('#resume').onclick=()=>{resetControl();drawStory()}
 
 // Select mapped examples from the actual query. Later product scenes can retain the
@@ -260,6 +293,7 @@ async function updateStory(custom,opts={}){
     if(controller.signal.aborted)return
     if(storyModel){
       choice.value=storyModel.place.code
+      syncCountrySearch()
       restoreRole()
     }
     $('#marketSource').textContent=error.retryAt?'Search is busy. '+error.message:'Map update failed. Please try again.'
@@ -542,11 +576,16 @@ function animateCopy(y){
     section.style.setProperty('--story-ink',1-.7*ease((distance-.3)/.55))
   }
 }
-function releaseCamera(y){
+function releaseCamera(y,now){
   if(!manual)return null
   const distance=Math.abs(y-manual.y)
-  if(distance<=4&&!manual.pose)return null
-  const t=paused?1:ease(distance/Math.max(100,(innerHeight-rail)*.35))
+  const returning=manual.returnAt!=null&&!paused&&!motion.matches
+  if(distance<=4&&!manual.pose&&!returning)return null
+  // Scroll and the hands-off return share one pose and the same shortest
+  // longitude. Scrolling ahead can finish the trip without a second flight.
+  const elapsed=returning?(now-manual.returnAt)/880:0
+  const t=paused||motion.matches?1:ease(Math.max(elapsed,distance/Math.max(100,(innerHeight-rail)*.35)))
+  if(returning&&t<1)drawStory()
   if(t===1){resetControl();return null}
   const p=manual.pose??=manual.layer.snapshot()
   if(!p){resetControl();return null}
@@ -596,11 +635,48 @@ function returnPose(step,frame){
 }
 // Scroll controls the descent from the satellites. Once the neighbourhood
 // fills the view, let the spark spread even when the visitor stops scrolling.
-// Give the local hand-offs their own reading time. The visitor can still
-// scrub straight through to the final globe or skip motion altogether.
-const sharingSettleMs=1050,sharingPassMs=6800,sharingLiftMs=2600
-const sharingDurationMs=sharingSettleMs+sharingPassMs+sharingLiftMs
-let sparkStart,storyFinale
+// The first company travels at reading speed. Each relay then takes less
+// time. Ease back to the original orbit speed *before* the horizon charges,
+// so the wave, portraits and controls keep their own timing.
+const sharingSettleMs=1050,sharingFirstMs=2200,sharingRampMs=2400,sharingBrakeMs=800
+const sharingLiftMs=2600
+const shareStartRate=1.12/6800,shareEndRate=.68/sharingLiftMs
+const shareCharge=2.54,shareCoastMs=sharingFirstMs+sharingRampMs+sharingBrakeMs
+const sharingDurationMs=sharingSettleMs+shareCoastMs+(2.8-shareCharge)/shareEndRate
+// Integrate speed rather than easing phase between stops. The ramp has
+// mean gain 1/3 and the smoothstep slowdown 1/2, fixing the peak speed so
+// both position and velocity meet at the joins even on a dropped frame.
+const sharePeakRate=(shareCharge-1-shareStartRate*(sharingFirstMs+2*sharingRampMs/3)-
+  shareEndRate*sharingBrakeMs/2)/(sharingRampMs/3+sharingBrakeMs/2)
+function shareAt(ms){
+  if(ms<=sharingFirstMs)return 1+Math.max(0,ms)*shareStartRate
+  if(ms>=shareCoastMs)return Math.min(2.8,shareCharge+(ms-shareCoastMs)*shareEndRate)
+  const t=(ms-sharingFirstMs)/sharingRampMs
+  if(t<=1)return 1+ms*shareStartRate+(sharePeakRate-shareStartRate)*sharingRampMs*t*t*t/3
+  const u=(shareCoastMs-ms)/sharingBrakeMs
+  return shareCharge-sharingBrakeMs*(shareEndRate*u+(sharePeakRate-shareEndRate)*u*u*u*(1-u/2))
+}
+let sparkStart,storyFinale,suspendedAt
+// Native dialogs make the background inert. Stop ambient paints, while
+// allowing one-off highlights and changes requested by a job detail panel.
+// Keep this independent of the visitor's pause button and audio preference.
+function syncStoryVisibility(){
+  const blocked=dialog.open||document.hidden
+  if(manual)offerStoryReturn()
+  if(blocked===(suspendedAt!=null))return
+  const now=performance.now()
+  if(blocked)suspendedAt=now
+  else{
+    if(sparkStart!=null)sparkStart+=now-suspendedAt
+    suspendedAt=undefined
+  }
+  atlas.suspend(blocked)
+  regional.suspend(blocked)
+  if(!blocked)drawStory()
+}
+new MutationObserver(syncStoryVisibility).observe(dialog,{attributes:true,attributeFilter:['open']})
+document.addEventListener('visibilitychange',syncStoryVisibility)
+syncStoryVisibility()
 function sharingPhase(s,now,exit=s-5){
   if(s<=4.24){sparkStart=undefined;return 0}
   const arrival=ease((s-4.24)/.7)
@@ -611,11 +687,9 @@ function sharingPhase(s,now,exit=s-5){
   const age=now-sparkStart
   // Keep the revealed globe on the way back until the satellites return.
   if(age>=finish)return 2.8
-  const local=clamp((age-sharingSettleMs)/sharingPassMs)
-  const global=clamp((age-sharingSettleMs-sharingPassMs)/sharingLiftMs)
-  const spread=Math.max(clamp((1.12*local+.68*global)/1.8),ease(exit/.32))
+  const spark=Math.max(shareAt(age-sharingSettleMs),1+1.8*ease(exit/.32))
   if(!manual&&!document.hidden)drawStory()
-  return arrival*(1+1.8*spread)
+  return arrival*spark
 }
 // Secondary copy follows the existing camera. No extra scroll handler or timer.
 // Once an entrance finishes, release the properties so normal reading, links
@@ -651,11 +725,12 @@ function presentScene(scene,spark){
 }
 // Advance the camera, copy and visual effects from one scroll sample. Individual
 // chapters may own a different projection but share the same timeline.
+function storyPaintPending(){return !!raf}
 function drawStory(){
-  if(raf||selected())return
+  if(raf||selected()||suspendedAt!=null)return
   raf=requestAnimationFrame(now=>{
     raf=0
-    if(selected()||!anchors.length)return
+    if(selected()||suspendedAt!=null||!anchors.length)return
     paintedStoryY=scrollY
     animateCopy(paintedStoryY)
     if(!storyModel)return
@@ -663,7 +738,7 @@ function drawStory(){
     stage.style.setProperty('--geography',1-.65*ease(1-Math.abs(s-3)*1.6))
     if(horizon||atlas.opening)stage.style.setProperty('--scene-light',1-ease((s-5.3)/.65))
     if(mapFolded){presentScene(0,0);atlas.opening?.reset();storyFinale?.(0);return}
-    const override=releaseCamera(y)
+    const override=releaseCamera(y,now)
     if(s>.03)app.classList.remove('opening')
     const {world,data,city,pulses}=storyModel
     const target=city||storyModel.place
@@ -716,10 +791,10 @@ function drawStory(){
         $('.regional').hidden=false
         flagLabel($('#countryHome'),storyModel.place.code,target.name)
         $('#coverage').textContent='GeoNames · Natural Earth'
-        regional.set(data,storyModel.place.code,shapes,storyModel.place)
+        regional.set(data,storyModel.place.code,shapes,storyModel.place,storyModel.alternative,marketFlight)
         storyRegion=data
       }
-      regional.scrub(pose,t,transition||marketCamera(now,t),frame)
+      regional.scrub(pose,t,transition||marketCamera(now,t),frame,s>1.92&&s<2.2)
     }else if(returning?.local&&!$('.regional').hidden&&!free){
       // Recede from the real city before handing control to the sphere.
       // Using t=0 keeps its destination identical to the next globe frame.

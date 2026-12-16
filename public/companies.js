@@ -272,7 +272,11 @@ function orgAlternatives(note,data){
 function renderJobRows(cards,grouped=false){
   const box=$('#items')
   const key=c=>c.org||c.company
-  const largest=cards.find(c=>key(c)&&cards.filter(b=>key(b)===key(c)).length>5)
+  // Preserve the first qualifying employer in result order without scanning
+  // the entire page again for every candidate.
+  const totals=new Map()
+  for(const card of cards)totals.set(key(card),(totals.get(key(card))||0)+1)
+  const largest=cards.find(c=>key(c)&&totals.get(key(c))>5)
   const rows=cards.map(c=>cardView(c))
   box.replaceChildren(...rows)
   shortlist.attach(rows,cards)

@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/style.css">
 <!-- site.mjs reads these deferred script tags in order to build the shared
    runtime. Keep classic dependencies before their consumers. -->
-<script defer src="/map-engine.js"></script><script defer src="/flags.js"></script><script defer src="/world.js"></script><script defer src="/earth.js"></script><script defer src="/cities.js"></script><script defer src="/links.js"></script><script defer src="/usage.js"></script><script defer src="/data.js"></script><script defer src="/app.js"></script><script defer src="/panels.js"></script><script defer src="/neighborhood.js"></script><script defer src="/visit.js"></script><script defer src="/personal.js"></script><script defer src="/selection-store.js"></script><script defer src="/selection-map.js"></script><script defer src="/shortlist.js"></script><script defer src="/time-zones.js"></script><script defer src="/markets.js"></script><script defer src="/story.js"></script><script defer src="/companies.js"></script><script defer src="/mobile.js"></script><script defer src="/ambient.js"></script><script defer src="/intake.js"></script>
+<script defer src="/map-engine.js"></script><script defer src="/flags.js"></script><script defer src="/world.js"></script><script defer src="/earth.js"></script><script defer src="/cities.js"></script><script defer src="/links.js"></script><script defer src="/usage.js"></script><script defer src="/data.js"></script><script defer src="/app.js"></script><script defer src="/panels.js"></script><script defer src="/agents.js"></script><script defer src="/neighborhood.js"></script><script defer src="/visit.js"></script><script defer src="/personal.js"></script><script defer src="/selection-store.js"></script><script defer src="/selection-map.js"></script><script defer src="/shortlist.js"></script><script defer src="/time-zones.js"></script><script defer src="/markets.js"></script><script defer src="/story.js"></script><script defer src="/companies.js"></script><script defer src="/mobile.js"></script><script defer src="/ambient.js"></script><script defer src="/intake.js"></script>
 </head>
 <body>
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -190,11 +190,11 @@
 </main>
 <footer id="open" aria-labelledby="insideTitle">
 <div class="insideHead">
-<h2 id="insideTitle">Open. <i>Look inside.</i></h2>
+<h2 id="insideTitle" tabindex="-1">Open. <i>Look inside.</i></h2>
 <p>See where the jobs come from and how the map works.</p>
 </div>
 <div class="insideNotes">
-<details><summary>How the map works</summary>
+<details id="mapGuide"><summary>How the map works</summary>
 <p>The map reads public job boards one request at a time per host. Each card includes the job title, employer, locations, dates and a link to the original posting.</p>
 <p>The server doesn’t distribute the full text of a posting. Check the original for availability.</p>
 </details>
@@ -204,7 +204,7 @@
 <p>When you share a company, the cleaned address can be stored for review. Only submit public links.</p>
 <p>Find my city uses your location only when you ask. Your coordinates stay on this device.</p>
 </details>
-<details><summary>Code and licenses</summary>
+<details id="mapCode"><summary>Code and licenses</summary>
 <p><a href="https://github.com/career-ops-hq/career-ops">career-ops</a>, the map server and the <a href="https://github.com/career-ops-hq/career-ops-map-web">map website</a> use the MIT license.</p>
 <p>The <a href="https://github.com/career-ops-hq/career-ops/tree/main/employers">employer registry</a> lists the job boards behind the map. Its <a href="https://github.com/career-ops-hq/career-ops/blob/main/employers/LICENSE">CC BY 4.0 license</a> covers the registry only.</p>
 </details>
@@ -212,7 +212,7 @@
 <div class="insideLinks">
 <a data-add-board href="https://career-ops.org/docs/introduction/guides/add-your-company">Add a company →</a>
 <a href="https://career-ops.org/docs">Docs ↗</a>
-<a href="https://github.com/career-ops-hq/career-ops-map-web"><svg aria-hidden="true"><use href="#githubMark"/></svg>Map on GitHub ↗</a>
+<a href="https://github.com/career-ops-hq/career-ops"><svg aria-hidden="true"><use href="#githubMark"/></svg>career-ops on GitHub ↗</a>
 <a href="https://github.com/career-ops-hq/career-ops/tree/main/employers">Employer registry ↗</a>
 <a href="/map/companies">Explore companies →</a>
 <a href="#home">Back to top ↑</a>

@@ -132,6 +132,134 @@ async function checkHover(page){
   assert.equal((await paint()).image,before.image)
 }
 
+// Type after the opening gesture, before any screenshot or fill() can
+// change focus. Every keystroke must leave the underlying country intact.
+async function checkCountry(page,tap,tag){
+  const current=page.locator('#countryChoice')
+  await page.evaluate(()=>document.querySelector('#city').scrollIntoView({block:'center',behavior:'instant'}))
+  const sheet=await page.locator('.countryTrigger').isVisible()
+  const trigger=sheet?'.countryTrigger':'#countryInput'
+  const field=page.locator(sheet?'#panel .countryField':'#countryInput')
+  const list=page.locator('#countryResults')
+  const previous=await current.inputValue()
+  await tap(trigger)
+  await list.waitFor()
+  assert(await field.evaluate(e=>document.activeElement===e),tag+' country focus')
+  await page.keyboard.type('reino un')
+  assert.equal(await field.inputValue(),'reino un')
+  assert.equal(await field.getAttribute('aria-activedescendant'),'market-GB')
+  assert.equal(await current.inputValue(),previous)
+  const bounds=await list.evaluate(el=>{
+    const r=el.getBoundingClientRect()
+    return [r.left>=-1,r.right<=innerWidth+1,r.top>=-1,r.bottom<=innerHeight+1,r.height>=40,el.scrollWidth<=el.clientWidth+1]
+  })
+  assert(bounds.every(Boolean),tag+' country list '+bounds)
+  await field.press('Escape')
+  await list.waitFor({state:'detached'})
+  assert.equal(await current.inputValue(),previous)
+  await tap(trigger)
+  await field.fill('xyzxyz')
+  await field.press('Enter')
+  assert.equal(await field.getAttribute('aria-activedescendant'),null)
+  assert.equal(await current.inputValue(),previous)
+  await field.fill('un')
+  await field.press('ArrowDown')
+  const id=await field.getAttribute('aria-activedescendant')
+  assert(id?.startsWith('market-'))
+  await field.press('Enter')
+  await list.waitFor({state:'detached'})
+  assert.equal(await current.inputValue(),id.slice(7))
+  await tap(trigger)
+  await field.fill('España')
+  await tap('#market-ES')
+  await list.waitFor({state:'detached'})
+  assert.equal(await current.inputValue(),'ES')
+  assert.equal(await page.locator('#panel.countryPanel').count(),0)
+}
+
+// Select two local examples without writing to the system clipboard. Opening
+// the instructions used to put the last row in front of the copy button.
+async function checkShortlist(page,tap,tag,width){
+  await page.addInitScript(()=>{
+    if(location.pathname!=='/map')return
+    const jobs=['Data Scientist','Staff Product Manager (Customer Agent Team)'].map((title,i)=>({
+      title,url:'https://example.org/jobs/'+i,company:'Demo '+(i+1),location:'London',geo:'GB',
+      locations:[{id:2643743,name:'London',country:'GB',lat:51.51,lon:-.13}]
+    }))
+    localStorage.setItem('career-ops.map.selection.v1',JSON.stringify({version:1,jobs}))
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedBrief=text}}})
+  })
+  // Make a new document rather than navigating within the current story.
+  await page.goto('about:blank')
+  await page.goto(url+'#explore?view=jobs')
+  await page.locator('body.exploring').waitFor({state:'attached'})
+  if(width<1000){
+    await tap('#moreMap')
+    const bounds=await page.locator('#panel:has(.mapChoices)').evaluate(el=>{
+      const buttons=[...el.querySelectorAll('.mapChoices button')]
+      return [el.scrollWidth<=el.clientWidth+1,buttons.every(b=>b.getBoundingClientRect().height>=44),
+        el.querySelector('.hasJobs small')?.textContent==='2']
+    })
+    assert(bounds.every(Boolean),tag+' map options '+bounds)
+    await tap('.mapChoices .hasJobs')
+  }else await tap('#selectionButton')
+  await page.locator('.chosenJobs li').nth(1).waitFor({state:'attached'})
+  await tap('.comparisonText summary')
+  await tap('.copyComparison')
+  await page.waitForFunction(()=>window.copiedBrief?.includes('https://example.org/jobs/1'))
+  const bounds=await page.locator('.shortlistPanel').evaluate(el=>{
+    const rect=name=>el.querySelector(name).getBoundingClientRect()
+    return [rect('.chosenJobs').bottom<=rect('.takeToCareer').top+1,
+      rect('.takeToCareer').bottom<=rect('.comparisonText').top+1,
+      el.scrollWidth<=el.clientWidth+1]
+  })
+  assert(bounds.every(Boolean),tag+' shortlist overlap '+bounds)
+  // Closing the brief can leave the composited globe at its former size
+  // on iOS. Force the old height and check that the caption owns the hit.
+  await tap('.comparisonText summary')
+  const caption=page.locator('.selectedPlaces')
+  await caption.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+  const clear=await caption.evaluate(async el=>{
+    const canvas=el.parentElement.querySelector('.selectedGlobe')
+    canvas.style.cssText='height:calc(100% + 32px);transform:translateZ(0)'
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    const {left,width,top}=el.getBoundingClientRect()
+    const hit=[.2,.5,.8].every(x=>el.contains(document.elementFromPoint(left+width*x,top+9)))
+    canvas.style.cssText=''
+    return hit
+  })
+  assert(clear,tag+' globe overlaps the location caption')
+  await tap('#dismiss')
+}
+
+// The agent modal can open from the story, mobile menu or job explorer.
+// Each device uses the same content and only one scrollable sheet.
+async function checkAgent(page,tap,tag){
+  await page.evaluate(()=>document.querySelector('.footnote [data-agent]').click())
+  const panel=page.locator('#panel.agentPanel')
+  await panel.waitFor({state:'visible'})
+  const client='.agentChoice[data-client="perplexity"]'
+  await page.locator(client).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+  await tap(client)
+  await page.locator(client+'[aria-pressed=true]').waitFor()
+  assert.equal(await panel.locator('.agentChoice[aria-pressed=true]').count(),1)
+  assert.match(await panel.locator('.agentSetup code').first().textContent(),/mcp\.career-ops\.org\/mcp/)
+  const bounds=await panel.evaluate(el=>{
+    const rect=el.getBoundingClientRect()
+    const close=el.querySelector('#dismiss')
+    const box=close.getBoundingClientRect()
+    return [
+      rect.top>=-1&&rect.bottom<=innerHeight+1,
+      el.scrollWidth<=el.clientWidth+1,
+      close.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)),
+      [...el.querySelectorAll('.agentChoice')].every(button=>button.offsetHeight>=44)
+    ]
+  })
+  assert(bounds.every(Boolean),tag+' agent sheet '+bounds)
+  await tap('#dismiss')
+  await panel.waitFor({state:'hidden'})
+}
+
 async function run(browser,id,width,height,tag,zoom){
   const touch=width<1200
   const context=await browser.newContext({
@@ -148,6 +276,8 @@ async function run(browser,id,width,height,tag,zoom){
     await page.goto(url)
     await page.waitForFunction(()=>document.querySelector('#heroOptions')?.hidden===false)
     await page.evaluate(()=>document.fonts.ready.then(()=>true))
+    // Links inherit text-shadow; native buttons generally do not.
+    assert.equal(await page.locator('#shared .primary').evaluate(el=>getComputedStyle(el).textShadow),'none')
     if(!touch)await checkHover(page)
     const tap=selector=>page.locator(selector)[touch?'tap':'click']()
     await tap('#heroForm input')
@@ -165,6 +295,11 @@ async function run(browser,id,width,height,tag,zoom){
     await inspect(page,tag+'-typed')
     await tap('#dismiss')
     await page.locator('#panel').waitFor({state:'hidden'})
+    await checkCountry(page,tap,tag)
+    if(!zoom){
+      await checkAgent(page,tap,tag)
+      await checkShortlist(page,tap,tag,width)
+    }
     assert.deepEqual(errors,[])
   }finally{await context.close()}
 }

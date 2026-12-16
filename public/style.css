@@ -34,7 +34,9 @@ nav svg{width:14px}
 .quiet:hover,.get:hover{border-color:#ffdc9980;background:#292119}
 /* Keep the highlight in place. Swapping the gradient for a solid on hover
    removes the image before the color has faded in, exposing the dark page. */
-.primary{min-height:46px;color:#190c02;background:linear-gradient(#ffc67b80,#ffc67b00) #f99037;box-shadow:inset 0 1px #fff3,0 2px 20px #f9933615;font-weight:670;padding:0 22px}
+/* A link styled as an action inherits the chapter's dark text shadow.
+   Keep black type crisp on the orange fill just like native buttons. */
+.primary{min-height:46px;color:#190c02;text-shadow:none;background:linear-gradient(#ffc67b80,#ffc67b00) #f99037;box-shadow:inset 0 1px #fff3,0 2px 20px #f9933615;font-weight:670;padding:0 22px}
 .primary:hover:not(:disabled){background-color:#ffb567;color:#190c02}
 .small{width:42px;padding:0;font-size:18px}
 #home{height:100svh;min-height:690px;isolation:isolate;position:relative;display:flex;align-items:center;padding:0 var(--gutter);overflow:clip}
@@ -326,10 +328,54 @@ dd+dt{margin-top:32px}
 #clearCity{color:var(--gold)}
 #cityCanvas{position:absolute;inset:0;display:block;width:100%;height:100%;min-height:0;outline-offset:-4px;cursor:grab;touch-action:none}
 #cityCanvas:active{cursor:grabbing}
+/* Detached regions use the map's own geographic data and click through to
+   the same real jobs. Keep the surrounding empty area available for panning. */
+.islandViews{position:absolute;inset:0;pointer-events:none;opacity:0;visibility:hidden;z-index:1}
+.islandViews.visible{opacity:1;visibility:visible}
+.exploring .islandViews{display:none}
+.islandCard{
+  position:absolute;display:grid;align-content:center;justify-items:center;gap:0;pointer-events:auto;
+  padding:0;border:1px solid #ffc67b68;border-radius:11px;color:#fff4db;overflow:hidden;
+  background:linear-gradient(160deg,#2c2115,#15110df7 74%);line-height:1.2;
+  box-shadow:0 3px 14px #0005;text-shadow:none
+}
+.islandCard canvas{display:block;width:calc(100% - 2px);height:44px}
+.islandCard.quietCoast{background:#161310ef;border-color:#cdb99744;box-shadow:none;color:#ddcfc0;pointer-events:none}
+.islandCard.quietCoast .islandCaption{display:none}
+.islandName,.islandCaption{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;padding-inline:4px;white-space:nowrap;min-width:0}
+.islandName{font-size:13px;font-weight:600;overflow:hidden}
+.islandCaption{font-size:11px;color:var(--gold);line-height:1.4}
+.islandCaption span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.islandCard.featured,.islandCard:focus-visible{border-color:#ffdf9a;background:#382716}
+.islandCities{display:grid;gap:5px}
+.islandCity{
+  min-height:48px;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;
+  color:var(--ink);border:1px solid var(--line);border-radius:11px;font-size:15px;gap:8px;text-align:left
+}
+.islandCity span:last-child{white-space:nowrap;color:var(--gold);font-size:13px}
+@media(hover:hover){
+  button.islandCard:hover,.islandCity:hover{border-color:var(--gold);background:#352717}
+}
+.islandCard.small canvas{height:29px}
+.islandCard.small .islandName{font-size:11px}
+.islandCard.small .islandCaption{font-size:10px}
+.islandCard.compact:not(.quietCoast) canvas{height:19px}
+.islandCard.compact .islandCaption{font-size:10px;gap:2px;line-height:1.2;padding-inline:1px}
+.islandCard.compact .islandName{gap:3px;padding-inline:1px}
+.islandCard.compact.quietCoast canvas{height:28px}
+.islandCard.compact .islandName{font-size:10px}
+.islandCard.compact .islandName span{color:var(--gold)}
+@media(prefers-reduced-motion:no-preference){
+  .islandViews{transition:opacity .2s,visibility 0s .2s}
+  .islandViews.visible{transition-delay:0s}
+  .islandViews:not(.visible) .islandCard{pointer-events:none}
+}
+
 .credits{padding:0 18px;font:10px/1.35 var(--mono);color:#cabda7;justify-content:space-between;gap:8px}
 .credits a{text-decoration:underline;text-underline-offset:2px}
 #method{max-height:55dvh;overflow:auto;line-height:1.55;z-index:5}
 .countsInfo{display:block;margin-top:12px;padding-top:12px;border-top:1px solid #ffffff26}
+.countsInfo a{color:var(--gold);text-decoration:underline;text-underline-offset:.18em}
 .insightsChoice{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 0;color:var(--ink);font:14px/1.5 Inter,sans-serif;cursor:pointer}
 .insightsChoice input{width:18px;height:18px;vertical-align:middle;accent-color:var(--gold)}
 #where{text-overflow:ellipsis}
@@ -496,6 +542,15 @@ dialog::backdrop{background:#050403a6;backdrop-filter:blur(4px)}
 .dialogBar{display:flex;align-items:center;padding:12px 18px 0;position:sticky;top:0;background:#1b1713;z-index:2}
 #dismiss{margin-left:auto;font-size:25px;border-radius:50%;width:40px;height:40px;background:#ffffff0b}
 #panelBack{font-size:14px;color:var(--gold)}
+/* Use one sticky title row for both the first step and its follow-ups.
+   A long job title scrolls with the posting. Search uses its own header. */
+.dialogBar:has(:where(#panelTitle)){
+  min-height:66px;padding:8px 14px 8px 24px;gap:12px;border-bottom:1px solid var(--line)
+}
+.dialogBar #panelTitle{font-size:clamp(21px,2.2vw,26px);min-width:0;line-height:1.15;overflow-wrap:anywhere}
+.dialogBar button{min-width:44px;min-height:44px;flex-shrink:0}
+dialog{scroll-padding-top:72px}
+dialog.compactPanel{margin:auto;max-height:var(--room,90dvh)}
 #contents{padding:10px 32px 32px;overflow-wrap:anywhere}
 dialog h2{font-size:clamp(27px,3vw,38px);letter-spacing:-.045em;line-height:1.08;outline:none}
 dialog p{margin:13px 0}
@@ -508,9 +563,9 @@ dialog code{white-space:pre-wrap;color:var(--ink);font-size:12px;min-width:0}
 /* Intake is one form or its receipt. Keep the public address visible and
    distinguish a saved lead from an employer already present in the catalog. */
 #panel:has(.boardForm){background:radial-gradient(ellipse at 0 0,#45281255,transparent 58%),#15120f;width:min(516px,94vw)}
-#panel:has(.boardForm) .dialogBar{background:transparent;padding:10px 12px 0}
+#panel:has(.boardForm) .dialogBar{background:#1b1713}
 #panel:has(.boardForm) #contents{padding:0 31px 25px}
-#panel:has(.boardForm) h2{display:flex;align-items:center;gap:12px;font-size:clamp(25px,3vw,32px)}
+#panel:has(.boardForm) h2{display:flex;align-items:center;gap:12px;font-size:clamp(21px,2.2vw,26px)}
 #panel:has(.boardForm) h2:before{content:"";width:34px;height:34px;flex:none;background:url(/career-ops.svg) center/contain no-repeat}
 #panel .boardIntro{font-size:15px;line-height:1.55;color:#d4cbbe;margin:17px 0 22px;text-wrap:pretty}
 form.boardForm{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;
@@ -541,10 +596,157 @@ form.boardForm{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0
 #panel .boardReply .primary{width:100%;margin:0 0 6px}
 #panel .boardReply .textLink{margin:0 auto;min-height:44px;font:14px var(--font)}
 @media(max-width:600px){
-  #panel:has(.boardForm){width:100%;margin:auto auto 0;max-height:calc(100dvh - max(10px,env(safe-area-inset-top,0px)))}
+  #panel:has(.boardForm) h2{font-size:19px;gap:8px}
   #panel:has(.boardForm) #contents{padding:0 20px calc(13px + env(safe-area-inset-bottom,0px))}
-  #panel:has(.boardForm) .dialogBar{padding-top:6px;position:static}
+  #panel:has(.boardForm) h2:before{width:26px;height:26px}
   #panel .boardIntro{margin:14px 0}
+}
+/* Connect the visitor's agent in the same dialog as career-ops setup.
+   Keep the example separate from the configuration. Each copy button
+   operates on the value beside it and confirms without moving a row. */
+#panel.agentPanel{
+  width:min(896px,95vw);max-width:100%;max-height:min(92dvh,100%);
+  border-color:#51402e;background:#15120f;overflow-anchor:none
+}
+.agentPanel .dialogBar{background:#181410;padding-inline:24px 14px}
+#panelTitle.agentTitle{display:flex;align-items:center;gap:12px;min-width:0;font:640 21px/1.12 var(--font);letter-spacing:-.04em}
+#panelTitle.agentTitle img{
+  display:block;flex:0 0 36px;width:36px;height:36px;max-width:36px;
+  margin:0;padding:6px;object-fit:contain;background:#fff9ef;border-radius:10px
+}
+#panelTitle.agentTitle img[src="/career-ops.svg"]{background:none;padding:0}
+#panelTitle.agentTitle span{min-width:0;overflow-wrap:anywhere}
+#panel.agentPanel #contents{
+  display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.14fr);padding:0;
+  --pad:clamp(20px,3vw,34px)
+}
+.agentLeft,.agentRight{min-width:0;padding:var(--pad)}
+.agentLeft{
+  background:radial-gradient(ellipse at 87% 29%,#b86f2236,transparent 58%),linear-gradient(154deg,#211b14,#100e0b);
+  border-right:1px solid var(--line);align-content:center
+}
+.agentRight{align-content:center}
+#panel .agentLeft h3{margin:0 0 24px;font:630 clamp(32px,3.8vw,42px)/1.07 var(--font);letter-spacing:-.055em}
+#panel .agentLeft h3 i{display:block;color:var(--gold);font:italic 1.12em/1.08 Serif,serif;letter-spacing:-.025em}
+.agentChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.agentChoice{
+  display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;
+  min-height:80px;padding:8px 3px;border-radius:14px;background:#110e0bc7;color:#e3dacd;border:1px solid var(--line);
+  font:520 12px/1.25 var(--font);letter-spacing:-.01em;overflow-wrap:anywhere;text-align:center
+}
+.agentChoice img,.agentChoice svg{
+  flex:none;display:block;margin:0;width:30px;height:30px;object-fit:contain;
+  background:#fffaf0;border-radius:9px;padding:5px;color:#31271c
+}
+.agentChoice[aria-pressed=true]{
+  background:linear-gradient(145deg,#583916,#342519);
+  border-color:#ffc069;color:#ffe0a6;box-shadow:0 0 15px #fd982c17
+}
+.agentChoice[aria-pressed=true] img{box-shadow:0 0 20px #ffb13e40}
+#panel .agentHint{color:var(--muted);font:13px/1.52 var(--font);margin:18px 0 0;text-wrap:pretty}
+#panel .agentRight h3{
+  display:flex;align-items:center;gap:10px;font:620 23px/1.16 var(--font);
+  letter-spacing:-.04em;margin:0;color:var(--ink)
+}
+#panel .agentRight h3 span{
+  width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none;
+  font:600 13px var(--mono);letter-spacing:0;border:1px solid #fbbe6454;background:#fab85c12;color:var(--gold)
+}
+#panel .agentRight p{margin:9px 0 12px;color:#ddd3c5;font:14px/1.5 var(--font);text-wrap:pretty}
+.agentSetup{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:20px}
+#panel .agentRight .agentCheck{color:var(--muted);font-size:13px;margin:9px 0 0}
+#panel .agentClip{
+  gap:10px;width:100%;min-width:0;justify-items:stretch;grid-template-columns:minmax(0,1fr);
+  margin:0;background:#0b0a09;border:1px solid #6d5537;border-radius:14px;padding:12px 12px 8px;cursor:pointer
+}
+.agentClip code{font:13px/1.48 var(--mono);overflow-wrap:anywhere;user-select:text}
+.agentClip span{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;min-height:44px;
+  background:linear-gradient(#ffb468,#fa9539);color:#281404;font:650 14px var(--font)
+}
+.agentClip span svg{width:16px;height:16px}
+.agentClip.done span{color:#092a1e;background:#a9ead2}
+#panel .agentRight>.agentClip code{font:14px/1.42 var(--font)}
+#panel .agentRight>.agentClip{border-color:var(--line)}
+#panel .agentRight>.agentClip:not(.done) span{color:var(--gold);background:#292016}
+.agentRight summary{width:fit-content;min-height:44px;padding:12px 0;color:var(--gold);font:13px/1.45 var(--font);cursor:pointer}
+.agentRight details:last-child:not([open]){margin-bottom:-10px}
+#panel .agentRight details p{margin-top:0;font-size:13px;color:var(--muted)}
+@media(hover:hover){
+  #panel .agentClip:hover,.agentChoice:hover{border-color:var(--gold)}
+}
+@media(min-width:761px){
+  /* Keeping both columns at the same origin also keeps the selected
+     tile under the pointer while switching clients or reading help. */
+  #panel.agentPanel{height:min(658px,92dvh)}
+  #panel.agentPanel #contents{min-height:calc(100% - 66px)}
+  .agentLeft,.agentRight{align-content:start}
+  .agentLeft{padding-top:clamp(28px,6dvh,60px)}
+}
+@media(max-width:760px) and (min-height:511px),(max-width:619px){
+  #panel.agentPanel{
+    width:min(100%,520px);max-height:calc(100dvh - max(10px,env(safe-area-inset-top,0px)));
+    scroll-padding-top:62px
+  }
+  .agentPanel .dialogBar{padding:4px 10px 4px 16px;min-height:54px}
+  #panelTitle.agentTitle{font-size:18px;gap:9px}
+  #panel.agentPanel #contents{--pad:clamp(14px,4.55vw,22px);grid-template-columns:minmax(0,1fr)}
+  .agentLeft{border-right:0;border-bottom:1px solid var(--line);padding-block:14px 12px}
+  #panel .agentLeft h3{display:none}
+  .agentChoices{gap:5px}
+  .agentChoice{min-height:55px;gap:4px;padding-block:5px;font-size:12px;border-radius:11px}
+  .agentChoice img,.agentChoice svg{width:24px;height:24px;border-radius:7px;padding:4px}
+  #panel .agentHint{font-size:12px;margin-top:10px;line-height:1.4}
+  .agentRight{padding-block:16px calc(13px + env(safe-area-inset-bottom,0px))}
+  #panel .agentRight h3{font-size:20px;gap:8px}
+  #panel .agentRight p{margin:6px 0 10px;font-size:14px;line-height:1.44}
+  #panel .agentRight .agentCheck{font-size:13px;margin-top:8px}
+  #panel .agentClip{padding:10px 10px 7px;gap:8px}
+  .agentClip code{font-size:12px}
+  .agentSetup{margin-bottom:15px;padding-bottom:14px}
+}
+@media(min-width:620px) and (max-height:510px){
+  #panel.agentPanel{--side:max(12px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+    width:min(896px,calc(100% - var(--side)*2));height:calc(100dvh - 16px);max-height:calc(100dvh - 16px)}
+  #panel.agentPanel .dialogBar{padding:4px 12px;min-height:54px}
+  #panel.agentPanel #contents{--pad:15px;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+  .agentLeft,.agentRight{align-content:start;padding-top:14px}
+  #panel .agentLeft h3{display:none}
+  .agentChoices{gap:4px}
+  .agentChoice{min-height:53px;font-size:11px;padding:4px 1px;gap:4px}
+  .agentChoice img,.agentChoice svg{width:24px;height:24px;padding:4px}
+  #panel .agentHint{margin-top:10px;font-size:12px}
+  #panel .agentRight h3{font-size:19px}
+  #panel .agentRight p{margin-block:5px 8px}
+  .agentSetup{margin-bottom:13px;padding-bottom:12px}
+}
+@media(max-width:359px){
+  .agentChoice{font-size:11px;gap:3px;min-height:51px}
+  #panelTitle.agentTitle{font-size:17px}
+}
+
+/* Keep the input and submit button in the visible area as the on-screen
+   keyboard changes height. Preserve the browser's own zoom and offsets. */
+#panel.compactPanel.mobileSearch:has(.boardForm){
+  inset:var(--search-offset) calc(100% - var(--search-left) - var(--search-width))
+    calc(100% - var(--search-offset) - var(--search-height)) var(--search-left);
+  max-width:calc(var(--search-width) - 24px);
+  max-height:calc(var(--search-height) - 20px);height:fit-content;margin:auto
+}
+#panel.compactPanel.compactSearch:has(.boardForm) .boardIntro{display:none}
+#panel.compactPanel.compactSearch:has(.boardForm) #contents{padding:10px 16px 16px}
+#panel.compactPanel.shortSearch:has(.boardForm) :is(.dialogBar,.boardForm){padding-block:0;gap:4px}
+#panel.compactPanel.shortSearch:has(.boardForm) .dialogBar{min-height:44px}
+#panel.compactPanel.shortSearch .boardForm button{margin-top:0}
+@media(min-width:570px){
+  /* A phone keyboard in landscape can leave fewer than 190px. The
+     editable address and the submit control still fit on one row. */
+  #panel.compactPanel.shortSearch .boardForm{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);column-gap:8px}
+  .shortSearch .boardForm :is(label,output,.boardSite){grid-column:1/-1}
+  .shortSearch .boardForm .boardLinkField{grid-row:2;grid-column:1;min-width:0}
+  .shortSearch .boardForm .boardLinkField:has(~.primary[hidden]){grid-column:1/-1}
+  .shortSearch .boardForm .primary{grid-row:2;grid-column:2;padding-inline:8px}
+  .shortSearch .boardForm input{min-width:0}
 }
 dialog .sharePreview{width:100%;margin:16px 0 6px;border-radius:12px;border:1px solid var(--line)}
 dialog .shareCaption{white-space:pre-line;font-size:15px;line-height:1.5;border-left:2px solid var(--gold);padding-left:14px;margin:18px 0}
@@ -582,12 +784,22 @@ dialog li::marker{color:var(--gold)}
   #contents{padding:10px 20px 24px}
 }
 @media(max-width:600px){
-  dialog{width:100%;max-width:100%;max-height:88dvh;border-radius:22px 22px 0 0;margin:auto auto 0}
-  dialog.jobFlow{
-    --job-height:calc(100dvh - max(10px,env(safe-area-inset-top,0px)));
-    height:var(--job-height);max-height:var(--job-height)
+  /* Long tasks keep the top edge fixed even as tabs, examples or search
+     results change. Center short confirmations instead of anchoring a
+     tiny amount of content beneath a large expanse of backdrop. */
+  dialog{
+    --room:calc(100dvh - max(10px,env(safe-area-inset-top,0px)));
+    width:100%;max-width:100%;height:var(--room);max-height:var(--room);
+    border-radius:22px 22px 0 0;margin:auto auto 0;scroll-padding-top:62px
   }
-  dialog.jobFlow #contents{padding-bottom:max(24px,env(safe-area-inset-bottom,0px))}
+  #panel.compactPanel{
+    width:min(452px,calc(100% - 24px));height:fit-content;
+    max-height:calc(var(--room) - max(10px,env(safe-area-inset-bottom,0px)));
+    border-radius:21px;margin:auto
+  }
+  .dialogBar:has(:where(#panelTitle)){min-height:54px;padding:4px 10px 4px 18px;gap:10px}
+  .dialogBar #panelTitle{font-size:19px}
+  #contents{padding:10px 20px max(24px,env(safe-area-inset-bottom,0px))}
   .switch{padding-inline:14px}
   .switch button{font-size:12px}
   :is(#heroForm,#roleForm)>svg{display:none}
@@ -692,7 +904,15 @@ body:not(.exploring) #home:before,body:not(.exploring) #home:after{position:fixe
 .stage .hint{display:none}
 #fold{gap:.26em}
 #fold,.exploring .stage,.exploring #afterStory{display:none}
-.stage:has(#resume:not([hidden])) #expandMap{display:none}
+/* Keep the way into the explorer available during direct manipulation. */
+body:not(.exploring) #expandMap.mapReady{border-color:var(--gold)}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.exploring,.paused) #expandMap.mapReady{animation:inviteMap 1.65s ease-out}
+  @keyframes inviteMap{
+    27%{box-shadow:0 0 0 3px #ffce8154,0 0 26px #ffb34e75}
+    78%{box-shadow:0 0 0 6px #ffce8100,0 0 16px #ffb34e1c}
+  }
+}
 .progress{position:absolute;bottom:0;inset-inline:10%;height:2px;pointer-events:none;background:#ffca7914}
 .progress:before{content:'';display:block;height:100%;transform-origin:left;transform:scaleX(var(--progress,0));background:var(--gold)}
 .stage.cold .progress:before{background:#bddaff}
@@ -921,10 +1141,10 @@ nav a,nav button{min-height:32px}
   position:fixed;z-index:6;right:clamp(16px,3vw,60px);
   bottom:calc(clamp(16px,3svh,32px) + env(safe-area-inset-bottom,0px));
   min-height:50px;padding-inline:22px;border:1px solid #ffdc98;border-radius:32px;
-  color:#201103;background:linear-gradient(115deg,#ffd393,#ff9d47);
+  color:#201103;background:linear-gradient(115deg,#ffdfaad4,#ffdfaa00) #ff9d47;
   box-shadow:0 6px 24px #0009,0 0 0 5px #0a090885;font-size:15px;font-weight:650
 }
-.horizon:not(.exploring) .exploreInvite:hover{background:#ffdfaa}
+.horizon:not(.exploring) .exploreInvite:hover{background-color:#ffdfaa}
 .horizon:not(.exploring) #close{padding-bottom:115px}
 .horizon:not(.exploring) :is(a,button,input):focus-visible{scroll-margin-bottom:100px}
 .horizon .stage .planetTools{min-height:44px}
@@ -1062,7 +1282,95 @@ img.logoInset{--logo-pad:3px}
 .idea:hover,.idea[aria-pressed=true],#locate:hover{color:var(--gold);border-color:#ffcb8377;background:#302317}
 .marketBar{margin:20px 0 6px;max-width:490px}
 #countryChoice{flex:1;min-width:118px;max-width:100%;height:40px;font-size:15px;background:#17140fe0}
-#locate{height:40px;color:var(--gold)}
+/* Keep the selected flag visible at rest. The popup lives outside the sticky
+   chapter so short viewports can put the list above or below the field. */
+.countryPicker,.countryBar{
+  display:flex;align-items:center;position:relative;min-width:0;background:#17140ff5;
+  border:1px solid var(--line);border-radius:12px;color:var(--ink);height:44px
+}
+.countryPicker{flex:1;min-width:min(118px,100%);pointer-events:auto}
+.countryPicker:hover{border-color:#ffcb8366}
+.countryPicker:focus-within,.countryBar:focus-within{border-color:var(--gold);box-shadow:0 0 0 3px #ffcf8812}
+.countryIcon,.countryPicker svg{position:absolute;pointer-events:none}
+.countryIcon{left:13px;display:flex}
+.countryPicker svg{right:13px;color:var(--gold);width:18px;height:18px}
+.countryPicker:has([aria-expanded=true]) .countryIcon{visibility:hidden}
+.countryPicker:has([aria-expanded=true]) svg{left:12px}
+.countryPicker:has([aria-expanded=true]) .countryField{padding-right:10px}
+.countryField,.countryTrigger{
+  padding:0 38px 0 39px;text-overflow:ellipsis;overflow:hidden;text-align:left;white-space:nowrap;
+  font:16px var(--font);width:100%;height:100%;color:inherit;text-shadow:none
+}
+.countryTrigger{display:none}
+.countryMenu{
+  position:fixed;z-index:60;display:flex;flex-direction:column;overflow:hidden;
+  background:#171410;border:1px solid #ffcf8844;box-shadow:0 14px 40px #000b;border-radius:14px
+}
+.countryPrompt{flex:none;padding:12px 15px 7px;color:var(--muted);font:12px/1.5 var(--mono)}
+.countryAnnounce{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.countryList{
+  min-height:0;position:relative;overflow-y:auto;overscroll-behavior:contain;
+  padding:4px 5px 5px;scrollbar-color:#f8d49c55 transparent;scrollbar-width:thin
+}
+.countryOption{
+  display:flex;align-items:center;gap:10px;padding:8px 10px;
+  min-height:46px;color:#f6eee1;font-size:15px;cursor:pointer;border-radius:9px
+}
+.countryLabel{display:flex;align-items:center;gap:9px;min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.countryLabel .countryFlag{margin:0}
+.countryOption[aria-current] .countryLabel:after{content:"✓";font-size:13px;color:var(--gold)}
+.countryJobs{flex:none;margin-left:auto;color:var(--muted);font:12px/1.4 var(--mono)}
+.countryOption kbd{
+  display:none;color:var(--gold);white-space:nowrap;font:11px/1.6 var(--mono);
+  background:#140e0866;box-shadow:0 1px 0 #ffcd8b55;border:1px solid #ffcb834d;padding:1px 5px;border-radius:5px
+}
+.countryOption[aria-selected=true]{color:var(--gold);background:#3a2a19;box-shadow:inset 0 0 0 1px #ffcb8377}
+.countryOption[aria-selected=true] .countryJobs{color:#ffdaa4}
+.countryOption[aria-selected=true] kbd{display:block}
+@media(hover:hover){.countryOption[aria-selected=false]:hover{background:#ffcf8812}}
+.countryEmpty{color:var(--ink);font-size:15px;padding:9px 10px 14px}
+@media(max-width:999px),(pointer:coarse){
+  #countryInput{display:none}
+  .countryTrigger{display:block}
+}
+/* An on-screen keyboard and a panned, translated page can move both edges
+   of the visual viewport. Keep the actions inside that rectangle. */
+#panel.countryPanel{
+  --sheet-w:min(520px,var(--search-width));
+  --sheet-h:min(610px,var(--search-height));
+  position:fixed;margin:0;inset:auto;overflow:hidden;
+  top:calc(var(--search-offset) + (var(--search-height) - var(--sheet-h))/2);
+  left:calc(var(--search-left) + (var(--search-width) - var(--sheet-w))/2);
+  width:var(--sheet-w);height:var(--sheet-h);max-height:none;max-width:none;padding:0;
+  background:#15120f;box-shadow:0 12px 60px #0009
+}
+#panel.countryPanel .dialogBar{position:absolute;right:9px;top:10px;padding:0;background:none}
+#panel.countryPanel #dismiss{width:44px;height:44px}
+#panel.countryPanel #contents{
+  height:100%;display:flex;flex-direction:column;min-height:0;
+  padding:10px 10px max(5px,env(safe-area-inset-bottom))
+}
+#panel.countryPanel #panelTitle{
+  margin:0 48px 12px 8px;display:flex;align-items:center;min-height:44px;
+  font-size:clamp(20px,5vw,25px);line-height:1.16
+}
+.countryBar{flex:none;margin:0 5px}
+.countryBar svg{position:absolute;left:12px;color:var(--gold);pointer-events:none}
+.countryBar input{padding-right:12px}
+.countryPanel .countryMenu{position:static;background:none;border:0;box-shadow:none;border-radius:0;min-height:0;flex:1}
+.countryPanel .countryOption{min-height:50px}
+.countryPanel .countryOption[aria-selected=true] kbd{display:none}
+.countryPanel .countryOption[aria-selected=true]:after{
+  content:"";width:6px;height:6px;flex:none;border:solid currentColor;border-width:1.5px 1.5px 0 0;
+  transform:rotate(45deg);margin-right:3px
+}
+#panel.countryPanel.compactSearch #panelTitle{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#panel.countryPanel.compactSearch .countryBar{margin-right:52px}
+#panel.countryPanel.compactSearch .countryPrompt{display:none}
+#panel.countryPanel.shortSearch .countryOption{min-height:42px}
+@media(max-width:520px){#panel.countryPanel{--sheet-h:var(--search-height);border:0;border-radius:0}}
+@media(max-height:510px){#panel.countryPanel{border-radius:0;border:0}}
+#locate{height:44px;color:var(--gold)}
 #marketSource,.savedRow small{font:12px/1.4 var(--mono);color:var(--muted)}
 #marketSource:empty{display:none}
 #cityText{margin-block:14px;overflow-wrap:anywhere}
@@ -1252,6 +1560,66 @@ body:has(#company-fallback)>:is(header,main,footer){display:none}
 .touchChoices .quiet{justify-content:flex-start;text-align:left;border-radius:14px;padding:10px 14px}
 .touchChoices .quiet span,.touchChoices button[aria-pressed]:after{margin-left:auto;font:13px var(--mono);color:var(--gold)}
 .touchChoices button[aria-pressed=true]:after{content:'✓'}
+/* Compact mobile actions. The close button and title share a row. The
+   reset action lives away from saved work, even at large text sizes. */
+#panel:has(.mapChoices){
+  width:min(440px,100%);max-width:100%;
+  background:linear-gradient(160deg,#211b14,#13110e 53%);scroll-padding-top:62px
+}
+#panel:has(.mapChoices) #dismiss{width:44px;height:44px;background:#28231e}
+#panel:has(.mapChoices) #contents{
+  padding:0 18px calc(10px + env(safe-area-inset-bottom,0px))
+}
+#panel .mapChoices{gap:0;margin:0}
+.mapChoices button{
+  display:flex;gap:13px;align-items:center;text-align:left;min-width:0;
+  width:100%;padding:8px;font-size:15px;line-height:1.32;font-weight:510;
+  color:var(--ink);border-radius:11px;min-height:46px;touch-action:manipulation
+}
+.mapChoices svg{width:19px;height:19px;stroke-width:1.65;color:#dacdbb}
+.optionTiles{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;padding:4px 0 7px}
+.optionTiles button{
+  position:relative;flex-direction:column;justify-content:center;text-align:center;
+  gap:8px;min-height:76px;text-wrap:balance;font-size:13px;border:1px solid #ffdc9d32;
+  background:#ffdfad09;border-radius:15px;padding-inline:4px
+}
+.optionTiles svg{width:21px;height:21px;color:var(--gold)}
+.optionTiles .hasJobs{color:#c1f3df;background:#71edbf0c;border-color:#94fbd437}
+.optionTiles .hasJobs svg{color:#a7edd8}
+.optionTiles small{
+  position:absolute;top:9px;left:calc(50% + 10px);min-width:19px;border-radius:20px;
+  padding:1px 5px;color:#0c1a14;background:#a0efd3;font:600 11px/17px var(--mono)
+}
+.optionTiles .isSaved{color:var(--gold)}
+.optionRows{padding:4px 0 6px}
+.optionRows+.optionRows,.optionFooter{border-top:1px solid var(--line);padding-top:6px}
+.nextOption:after{
+  content:'';margin-left:auto;flex:none;width:7px;height:7px;transform:rotate(45deg);
+  border-top:1.5px solid var(--muted);border-right:1.5px solid var(--muted)
+}
+.optionRows .coreOption{color:var(--gold)}
+.coreOption svg{color:inherit}
+.optionFooter{display:flex;justify-content:space-between;gap:10px}
+.optionFooter button{font-size:13px;gap:7px;color:var(--muted);width:auto}
+.optionFooter svg{width:16px;height:16px}
+.mapChoices button:active{background:#ffcb7618}
+@media (hover:hover) and (pointer:fine){
+  .mapChoices button:hover{background:#ffcb7618}
+}
+@media (max-width:380px){
+  #panel:has(.mapChoices) #contents{padding-inline:12px}
+  .optionFooter{gap:4px}
+  .optionFooter button{padding-inline:3px}
+  .optionTiles{gap:6px}
+}
+@media (max-height:520px) and (min-width:630px){
+  #panel:has(.mapChoices){width:min(720px,94vw);margin:auto;border-radius:20px}
+  #panel .mapChoices{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+  .optionTiles{grid-column:1;grid-row:1}
+  .optionRows{grid-column:2;grid-row:1/3;padding:0}
+  .optionRows+.optionRows{grid-column:1;grid-row:2}
+  .optionFooter{grid-column:1/-1}
+}
 .touchChoices button[aria-pressed=true]{border-color:var(--gold);background:#352715}
 @media(max-width:999px){
   body.exploring{--inTop:env(safe-area-inset-top,0px);--inBottom:env(safe-area-inset-bottom,0px);--nav:52px}
@@ -1565,12 +1933,16 @@ footer#open{
   border-radius:17px;overflow:hidden;border:1px solid var(--line);
   background:radial-gradient(ellipse at 60% 48%,#362614,#100e0c 64%,#0b0908);isolation:isolate
 }
-.selectedGlobe{display:block;width:100%;height:100%;min-height:0;min-width:0;touch-action:manipulation}
+.selectedSurface{position:relative;min-width:0;min-height:0;overflow:hidden;contain:paint}
+.selectedGlobe{
+  position:absolute;inset:0;display:block;width:100%;height:100%;max-height:100%;
+  min-width:0;min-height:0;touch-action:manipulation
+}
 .selectedMap .placeZoom{
   position:absolute;right:6px;top:6px;background:#14120fe8;color:var(--gold);font-size:12px;
   padding-inline:12px;min-height:44px;border:1px solid var(--line);border-radius:30px
 }
-.selectedPlaces{display:flex;align-items:center;gap:4px;justify-content:space-between;
+.selectedPlaces{position:relative;display:flex;align-items:center;gap:4px;justify-content:space-between;
   background:#191610;border-top:1px solid var(--line);padding:4px 7px}
 .selectedPlaces button{color:var(--gold);border-radius:50%;width:44px;min-height:44px;flex-shrink:0;font-size:21px}
 .placeCaption{flex:1;min-width:0;text-align:center;line-height:1.4}
@@ -1620,7 +1992,10 @@ footer#open{
 .chosenMark{background:#ffcc8119;color:var(--gold);position:relative;overflow:hidden;
   width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font:12px var(--mono)}
 .chosenMark img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}
-.chosenLink{display:block;font-size:15px;line-height:1.35;font-weight:580;letter-spacing:-.02em;color:var(--ink)}
+/* Reserve the arrow in the link padding so it stays on the last line even
+   when a translated title fills the entire width. */
+.chosenLink{display:block;padding-inline-end:1.1em;font-size:15px;line-height:1.35;font-weight:580;letter-spacing:-.02em;color:var(--ink)}
+.chosenLink svg{width:.9em;height:.9em;vertical-align:-.08em;margin-inline:.15em -1.05em;color:var(--gold)}
 .chosenInfo>span{display:block;font-size:13px;color:var(--muted);line-height:1.4;margin-top:3px}
 .chosenInfo .missingPlace{margin-block:5px 9px}
 .takeToCareer{margin-top:20px;padding:17px 18px;border:1px solid #ffc16a3b;border-radius:16px;background:linear-gradient(104deg,#ec862016,#fba64003)}
@@ -1652,7 +2027,7 @@ footer#open{
 }
 @media(max-width:680px){
   #panel.shortlistPanel{
-    --room:calc(100dvh - max(8px,env(safe-area-inset-top,0px)));
+    --room:calc(100dvh - max(10px,env(safe-area-inset-top,0px)));
     width:100%;height:var(--room);max-height:var(--room);
     margin:auto auto 0;border-radius:20px 20px 0 0
   }
@@ -1683,13 +2058,18 @@ footer#open{
 /* Let a single review sheet fit its contents. A long selection keeps the
    scrollable list so the chosen location and copy action remain reachable. */
 @media(max-width:680px) and (min-height:621px){
-  /* Fit the job list to the space left by the caption and buttons. Their
-     text may wrap, and the home indicator changes the available height. */
+  /* The minimum belongs to the whole map + gap + list, not just the
+     list. When instructions expand, let the sheet scroll rather than
+     allowing job links to overflow into the copy button's hit area. */
   #panel.shortlistPanel[open]:has(.shortlistGrid:not(.oneJob,.noPlaces)){display:flex;flex-direction:column}
   #panel.shortlistPanel #contents:has(.shortlistGrid:not(.oneJob,.noPlaces)){
-    display:grid;flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(325px,1fr) auto auto auto
+    --map-row:clamp(157px,25dvh,253px);--jobs-row:154px;--rows-gap:10px;
+    display:grid;flex:1;min-height:0;grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto minmax(calc(var(--map-row) + var(--rows-gap) + var(--jobs-row)),1fr) auto auto auto
   }
-  .shortlistGrid:not(.oneJob,.noPlaces){height:auto;grid-template-rows:clamp(157px,25dvh,253px) minmax(154px,1fr)}
+  .shortlistGrid:not(.oneJob,.noPlaces){
+    height:auto;gap:var(--rows-gap);grid-template-rows:var(--map-row) minmax(var(--jobs-row),1fr)
+  }
   #panel.shortlistPanel:has(.oneJob){height:fit-content}
   .shortlistGrid.oneJob:not(.noPlaces){
     grid-template-rows:clamp(182px,30dvh,290px) auto;height:auto

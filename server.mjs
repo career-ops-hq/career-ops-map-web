@@ -11,7 +11,7 @@ import {promisify} from 'node:util'
 import {lru} from './lru.mjs'
 import {site,api,policy,immutable,publicPage} from './site.mjs'
 import {digest} from './artifacts.mjs'
-import {posters,quota,responseCache,workBudget} from './cache.mjs'
+import {posters,quota,responseCache,workBudget,responseCoding} from './cache.mjs'
 import {originMetrics} from './origin-metrics.mjs'
 import {encryptedCounters} from './map-insights.mjs'
 import {isResultsRequest,searchDimensions} from './search-demand.mjs'
@@ -77,17 +77,18 @@ if(api)allowedHosts.add(new URL(api).host)
 // live only as long as its original RAM buffer, never in the HTTP cache.
 const compress=promisify(gzip),zipped=lru(48,6*1024*1024),encoded=new WeakMap()
 const compressing=new Map()
-function acceptsGzip(header=''){
-  return header.split(',').some(token=>{
-    const [encoding,quality]=token.trim().toLowerCase().split(/\s*;\s*q\s*=\s*/)
-    return encoding==='gzip'&&(quality===undefined||Number(quality)>0)
-  })
-}
 async function send(req,res,bytes,type,key){
   res.setHeader('Content-Type',type)
   const text=/^(text|application\/json)/.test(type)
   if(text)res.setHeader('Vary','Accept-Encoding')
-  const gzipOK=text&&acceptsGzip(req.headers['accept-encoding'])
+  const prepared=key&&text&&published.assets.compressed?.(key)
+  const coding=text&&responseCoding(req.headers['accept-encoding'],!!prepared)
+  if(prepared&&coding){
+    res.setHeader('Content-Encoding',coding)
+    res.end(req.method==='HEAD'?undefined:prepared[coding])
+    return
+  }
+  const gzipOK=coding==='gzip'
   // An immutable asset is read only after checking both the completed and
   // in-flight encodings. Dynamic JSON can only reuse the same Buffer object.
   let work=gzipOK&&key&&(zipped.get(key)||compressing.get(key))
@@ -210,7 +211,8 @@ export async function serveMap(req,res){
     async function mapPage(html){
       label?.('page')
       const preview=trial&&url.searchParams.get('camera')!=='horizon'
-      return await send(req,res,preview?html.replace('initial-scale=1"', 'initial-scale=1, viewport-fit=cover"').replace('</head>',
+      return await send(req,res,preview?html.replace('initial-scale=1"', 'initial-scale=1, viewport-fit=cover"')
+        .replace('</title>','</title>'+published.preview.first).replace('</head>',
         published.preview.story+(url.searchParams.get('search')==='classic'?'':published.preview.search)+'</head>'):html,
         'text/html; charset=utf-8')
     }
