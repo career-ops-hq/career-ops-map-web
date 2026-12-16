@@ -13,7 +13,8 @@ Genera un fragmento local con `node deploy/origin/routes.mjs https://ORIGEN-DEL-
 | `/map`, `/map/companies`, `/map/company/:slug`, `/map-sitemap.xml` | `s-maxage=300`, revalidación en segundo plano de 60 s y `CDN-Cache-Control` explícito. Solo portada, directorio y empresas aprobadas se anuncian como indexables |
 | `/map/:role/:area` | Cada búsqueda genera metadatos de su URL. HTML `no-store`, `noindex` |
 | `/map/:role/:area/preview.png`, `/map/:role/:area/story.png` | 1200 × 630 y 1080 × 1920. Si la búsqueda lleva versión, `s-maxage=604800`. Sin versión y en las imágenes de empresa, `s-maxage=300` |
-| `/map-assets/:file` y `/map-icons/:file` | Recursos con huella de contenido por un año, incluidos fuentes, geografía, audio, JS y CSS. Iconos con `s-maxage=604800` |
+| `/map-assets/:file` y `/map-icons/:file` | Recursos con huella de contenido por un año, incluidas las fuentes, geografía, JS y CSS. Iconos con `s-maxage=604800` |
+| `/map-assets/*-map-ambient-loop.webm` y `.m4a` | Caché privada del navegador por un año para la URL con huella. Las cachés compartidas reciben `no-store` en cada salto |
 | `/map-version.json` | `max-age=120, s-maxage=300` |
 | `/map-country.json` | `private, no-store`. Solo usa el país del proxy de confianza para una sugerencia. Devuelve `{}` si falta o no hay datos |
 | `/api/map`, `/api/related`, `/api/places` | Sin caché de reescritura. Las consultas libres y el autocompletado llevan `no-store`. Las relacionadas son privadas durante 600 s. Solo los ejemplos preparados admiten caché HTTP pública |
@@ -21,6 +22,12 @@ Genera un fragmento local con `node deploy/origin/routes.mjs https://ORIGEN-DEL-
 El fragmento cubre las páginas e imágenes con `/map/:path*`. No hay comodín para `/api`. No hace falta reenviar `/api/land`, `/audio`, `/flags.png`, `/map-visual`, `/map-companies` ni archivos de desarrollo. Incorpora el sitemap del mapa al índice de la web sin sustituir el general.
 
 Una [reescritura externa de Vercel](https://vercel.com/docs/routing/rewrites) necesita `x-vercel-enable-rewrite-caching: 1` en la web para aprovechar la [política del origen](https://vercel.com/docs/caching/cache-control-headers). El generador lo limita a las rutas reutilizables. La primera petición en cada caché puede llegar al servidor. Elimina etiquetas antiguas al cambiar de versión y verifica dos GET seguidos de la misma URL en el mismo punto de presencia. Comprueba los indicadores de caché y que el segundo GET no llegue al contenedor. Nunca fuerces caché pública sobre errores, filtros libres o país.
+
+### Verificar la música a través del dominio público
+
+Excluye el WebM y el M4A de la regla de caché de reescritura. Una caché intermedia puede guardar la primera respuesta parcial (206) y servir el mismo fragmento al pedir otra parte o el archivo completo. El reproductor del navegador necesita leer intervalos distintos. `routes.mjs` incluye la excepción y conserva la caché compartida para los demás recursos.
+
+Después del despliegue ejecuta `node deploy/origin/verify-audio.mjs https://career-ops.org` con el dominio que recibe el visitante. La prueba descarga cada grabación completa, comprueba su huella, pide un fragmento del principio, otro del centro y otro del final, y vuelve a comprobar el archivo completo. Si hay una respuesta parcial antigua, revisa las reglas en cada salto, invalida las dos URL afectadas y repite la prueba con las mismas URL. La música es opcional en la demo pública. Esta comprobación se aplica solo a las instalaciones con las dos grabaciones.
 
 ## Preparación privada
 

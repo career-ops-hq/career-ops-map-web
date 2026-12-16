@@ -38,7 +38,7 @@ function copy(root,file,source=file){
 
 // No tests, local scripts, credentials, cost reports, caches or prior editions.
 const modules=`artifacts brand-palette cache catalog companies entity-filters entity-index filters locations
-logos lru map-bundle map-cache map-edition map-experience map-insights role-fields orbit-deck orbit-icons origin-metrics
+logos lru map-bundle map-cache map-edition map-experience map-insights media role-fields orbit-deck orbit-icons origin-metrics
 poster-service poster-worker preview-address recommendations search-columns search-demand search-geography search-ranking search-request
 search-results search-service search-summary search-worker server sharing site single-origin snapshot`
 const sources=['package.json','package-lock.json','public/index.html','public/flags.png','public/flags.webp',
