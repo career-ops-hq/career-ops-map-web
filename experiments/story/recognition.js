@@ -42,7 +42,7 @@ function recognition(){
     :external('Meet the contributors ↗',all,'meetPeople')
   if(storyPeople.length)more.setAttribute('aria-haspopup','dialog')
   builders.append(more)
-  $('#boardCount').after(builders)
+  $('#boardCount').before(builders)
 
   const links=node('div','','closingLinks')
   // Use the same vector star in the header and the credits. A typographic

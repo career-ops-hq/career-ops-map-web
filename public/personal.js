@@ -146,7 +146,7 @@ function followButton(name,org=''){
 // Rebuild the library from the current device state each time it opens. The library
 // stores searches, not copies of a changing job list.
 function openLibrary(){
-  panel(storageOK?'Saved on this device':'Saved for this tab')
+  panel(storageOK?'Saved on this device':'Saved for this tab',null,{compact:true})
   contents.append(node('p',storageOK?'Visit alerts check your filters when you return to a newer catalog. New means first seen by the map and still open.':'Storage unavailable. Changes last only in this tab.'))
   for(const row of device.saved){
     const group=node('section','','savedRow')
@@ -184,7 +184,7 @@ $('#bookmark').onclick=()=>{
   const ctx={filters:stableFilters(state),data:last}
   const row=addSaved(state,searchLabel(state,last),false,state.since?undefined:last.matches)
   if(!row)return
-  panel(storageOK?'Search saved':'Saved for this tab')
+  panel(storageOK?'Search saved':'Saved for this tab',null,{compact:true})
   contents.append(node('p',row.label),alertToggle(row),
     node('p',storageOK?'Check for new matches when you return. No email or account needed.':'Device storage is unavailable. This search will be lost on reload.'),
     action('Rank these jobs with career-ops →',()=>integratedSearch(ctx),'primary'),

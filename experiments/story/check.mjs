@@ -121,6 +121,7 @@ let orbitIntersection,measureOpening
 const planetObservers=[]
 w.ResizeObserver=class{
   constructor(callback){this.callback=callback}
+  disconnect(){if(measureOpening===this.callback)measureOpening=undefined}
   observe(el){if(el.matches('.hero'))measureOpening=this.callback;if(el.matches('.planet'))planetObservers.push(this.callback)}
 }
 w.IntersectionObserver=class{
@@ -177,7 +178,7 @@ const rail=()=>desktop?0:$('.stage').classList.contains('folded')?56:297
 const pageHeight=()=> (desktop?900:724)-rail()
 let areaSize=desktop?[734,738]:[440,342]
 const dims=el=>{
-  if(el.matches('.selectedGlobe'))return desktop?[418,323]:[390,167]
+  if(el.matches('.selectedGlobe,.selectedSurface'))return desktop?[418,323]:[390,167]
   if(process.env.CAMERA_CHECK&&d.body.classList.contains('exploring')&&el.matches('#cityCanvas,#globeCanvas')){
     return desktop?[924,790]:[430,382]
   }
@@ -954,8 +955,10 @@ async function checkScreens(){
   assert.equal(d.querySelectorAll('footer#open details').length,3)
   const repo='https://github.com/career-ops-hq/career-ops'
   assert.equal($('#coreRepo').href,repo)
+  assert.equal($('.insideLinks a:has(svg use[href="#githubMark"])').href,repo)
+  assert($('#mapCode a[href="https://github.com/career-ops-hq/career-ops-map-web"]'))
   assert($('#coreRepo svg use')&&$('#coreRepo .repoStars svg'))
-  for(const href of [repo+'-map-web',repo+'/tree/main/employers']){
+  for(const href of [repo,repo+'/tree/main/employers']){
     assert($('#open .insideLinks a[href="'+href+'"]'))
     assert($('#open details a[href="'+href+'"]'))
   }
@@ -992,7 +995,18 @@ async function checkScreens(){
     verify(right(b('insideLinks'))<=width+1,width+' footer links overflow')
     verify(b('closingSky')[1]>=bottom(b('closingStatus'))-1,width+' closing globe obscures links')
     verify(Math.abs(bottom(b('closingSky'))-bottom(b('close')))<=1,width+' horizon not at bottom')
-    verify(b('closingSky')[3]>=220&&b('closingSky')[2]===width,width+' horizon too small')
+    // On a very short screen a fixed 220px minimum puts the controls
+    // below the fold. Use all remaining height up to that minimum and
+    // reserve a clear arc between the status line and the controls.
+    const sky=b('closingSky'),tools=b('closingTools')
+    const horizonRoom=height-(sky[1]-b('close')[1])
+    const wanted=height>510?220:Math.max(112,Math.min(220,horizonRoom))
+    verify(sky[3]>=wanted-1&&sky[2]===width,width+' horizon too small')
+    verify(tools[1]>=sky[1]+42&&bottom(tools)<=bottom(sky)+1,width+' closing controls cover horizon')
+    const cue=width>720?b('insideCode'):b('insideAbout')
+    verify(cue&&cue[3]>=44&&right(cue)<=width&&cue[0]>=right(b('again')),width+' footer cue clipped')
+    verify((width>720)===!!b('insideGuide'),width+' wrong closing links')
+    if(horizonRoom>=112)verify(bottom(cue)<=b('close')[1]+height+1,width+' footer cue below first screen')
     verify(b('again')[3]>=44&&right(b('again'))<=width,width+' map CTA clipped')
     verify(right(b('matchScore'))<=right(b('matchBoard'))+1,width+' score exceeds shortlist')
     verify(right(b('summaryLinks'))<=right(b('matchBoard'))+1,width+' actions exceed shortlist')
@@ -1244,7 +1258,9 @@ async function checkScreens(){
         assert.equal(d.activeElement,title)
         assert.equal(mark.width,36)
         assert.equal(mark.height,36)
-        const tabs=d.querySelectorAll('#contents .locations button')
+        const tabs=d.querySelectorAll('#contents .agentChoice')
+        assert.equal(tabs.length,9)
+        assert.equal([...tabs].filter(b=>b.getAttribute('aria-pressed')==='true').length,1)
         if(moon.title==='Perplexity'){
           assert.equal(title.textContent,'Connect Perplexity')
           assert.equal(cssFor(title).outlineStyle,'none')
@@ -1257,7 +1273,7 @@ async function checkScreens(){
           assert.equal(title.textContent,'Connect Claude Code')
           tabs[1].click()
           assert.equal(title.textContent,'Connect Codex')
-          tabs[2].click()
+          $('#contents [data-client="perplexity"]').click()
           assert.equal(title.textContent,'Connect Perplexity')
           assert.equal(mark.src,url)
         }

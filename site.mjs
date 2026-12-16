@@ -62,7 +62,7 @@ function releaseSource(source,loader){
   if(!site)return source
   const {transformSync}=createRequire(import.meta.url)('esbuild')
   const result=transformSync(source,{loader,charset:'utf8',target:'esnext',
-    minifyWhitespace:true,minifyIdentifiers:loader==='js',legalComments:'inline'})
+    minifyWhitespace:true,minifySyntax:true,minifyIdentifiers:loader==='js',legalComments:'inline'})
   if(result.warnings.length)throw Error(result.warnings.map(x=>x.text).join('\n'))
   return result.code
 }
@@ -166,7 +166,7 @@ export function prepareSite(){
     .replace('id="jobVolume">Jobs','id="jobVolume">'+jobVolume(meta)+' ·')
     .replace('id="catalog">career-ops Map','id="catalog">'+initial[''].countries.length+' countries and territories')
     .replace('<time id="catalogDay"></time>','<time id="catalogDay" datetime="'+meta.built.slice(0,10)+'">'+day+'</time>')
-    .replace('id="boardCount">Employers’ job boards','id="boardCount">'+meta.boards.toLocaleString('en-US')+' employers’ job boards, as of '+day)
+    .replace('id="boardCount">Employers’ job boards','id="boardCount">'+meta.boards.toLocaleString('en-US')+' employers’ job boards')
     .replace(/<script defer src="(\/[-a-z]+\.js)"><\/script>/g,(_,path)=>{
     scripts.push(read('public'+path,'utf8'))
     return ''
@@ -175,7 +175,8 @@ export function prepareSite(){
   const js=asset('map.js',releaseSource(replacePaths(scripts.join('\n;\n')),'js'))
   // Both downloads can start in parallel. Classic deferred scripts execute
   // in document order, so the edition is available before the app starts.
-  const tags=[...(site?[layers[0].deck]:[]),js].map(src=>'<script defer src="'+src+'"></script>').join('\n')
+  const tags=[...(site?[layers[0].deck]:[]),js].map(src=>
+    '<script defer src="'+src+'"'+(src===js?'':' fetchpriority="high"')+'></script>').join('\n')
   // Direct company entries don't use the example story until the visitor returns to it.
   // Keep the landing self-contained and move the other three examples to immutable assets here.
   const deferred={...config,initial:{'':initial['']},popular:{...config.popular}}
@@ -188,7 +189,9 @@ export function prepareSite(){
   function template(options){
     const json=JSON.stringify(options).replaceAll('<','\\u003c')
     const markup=site?source.replace('initial-scale=1">','initial-scale=1, viewport-fit=cover"><meta name="entity-search" content="1">'):source
-    return replacePaths(markup).replace('</head>',()=>'<script id="map-data" type="application/json">'+json+'</script>\n'+tags+'\n</head>')
+    // Let the browser discover the scripts ahead of the large JSON block.
+    // defer preserves execution order and guarantees the data node is parsed.
+    return replacePaths(markup).replace('</head>',()=>tags+'\n<script id="map-data" type="application/json">'+json+'</script>\n</head>')
   }
   const landing=template(config),profile=template(deferred)
   const icons=landing.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g).join('')

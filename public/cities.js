@@ -98,8 +98,271 @@ function cityFlight(from,to,span){
   }
 }
 
-// Regional camera, land picking and city labels share one set of screen coordinates.
-// Keep the still renderer independent of pointer and DOM controls.
+// A named frame is useful for distant parts of a country and for very small
+// enclaves. These bounds describe geography, not a list of supported markets.
+// Remaining coastlines are grouped by distance below, even with no vacancies.
+// Keep nearby islands such as Mallorca at their true scale on the main map.
+const outlyingAreas={
+  US:[['Alaska',170,-129,50,73],['Hawaii',-180,-153,18,29]],
+  ES:[['Canarias',-19,-13,27,30],['Ceuta',-5.5,-5.2,35.8,36],['Melilla',-3.1,-2.8,35.1,35.4]],
+  PT:[['Açores',-32,-24,36,41],['Madeira',-18,-16,32,34]],
+  JP:[['Okinawa',122,132,24,28.5],['Ogasawara',141,143,25,28]],
+  FM:[['Yap',137,139,8,11],['Chuuk',150,153,6,9],['Kosrae',162,164,5,6]],
+  SH:[['Ascension',-15,-14,-9,-7]],
+  TF:[['Crozet',50,53,-47,-46]],
+  GS:[['S. Sandwich',-28,-25,-60,-56]],
+  NZ:[['Chatham',-177.5,-175,-45,-43],['Subantarctic',163,180,-54,-49],['Tokelau',-173,-170,-11,-8]],
+  CL:[['Rapa Nui',-110,-108,-28,-26]],
+  EC:[['Galápagos',-93,-89,-2,2]],
+  AU:[['Cocos',96,97,-13,-11],['Macquarie',158,160,-56,-53]],
+  NL:[['Bonaire',-69,-68,11,13],['Saba · Statia',-64,-62,17,18]],
+  NO:[['Svalbard',9,35,74,81],['Jan Mayen',-10,-7,70,72]],
+  ZA:[['Prince Edward',37,39,-48,-46]],
+  KI:[['Phoenix',-175,-170,-6,1],['Line Islands',-162,-149,-12,6]],
+  PF:[['Marquesas',-142,-137,-11,-7]],
+  GQ:[['Annobón',5,6,-2,0]]
+}
+function storyParts(code,shapes,cities){
+  const groups=[]
+  const center=s=>[(s.west+s.east)/2,(s.south+s.north)/2]
+  for(const [name,west,east,south,north] of outlyingAreas[code]||[]){
+    const within=(x,y)=>y>=south&&y<=north&&(west<east?x>=west&&x<=east:x>=west||x<=east)
+    const ring=s=>within(...center(s))
+    const places=cities.filter(p=>within(p.lon,p.lat)),rings=shapes.filter(ring)
+    // The global coast omits two enclaves. Their finer administrative rings
+    // are already requested by the province layer, independently of job data.
+    const enclave=code==='ES'&&!rings.length&&name!=='Canarias'
+    if(rings.length||places.length||enclave)groups.push({name,places,rings,enclave})
+    shapes=shapes.filter(s=>!ring(s))
+    cities=cities.filter(p=>!within(p.lon,p.lat))
+  }
+  // Start with the largest land mass. Neighbouring islands form chains, so
+  // distance to ANY connected piece matters. Use a wrapped gap at ±180°.
+  const main=shapes.reduce((a,b)=>a&&a.area>=b.area?a:b,null)
+  if(main&&shapes.length>1){
+    const scale=s=>Math.max(.15,Math.cos((s.north+s.south)*Math.PI/360))
+    const gap=(a,b)=>{
+      const dx=Math.abs((a.west+a.east-b.west-b.east)/2)
+      const lon=Math.max(0,Math.min(dx,360-dx)-(a.east-a.west+b.east-b.west)/2)
+      return Math.hypot(lon*Math.min(scale(a),scale(b)),Math.max(0,a.south-b.north,b.south-a.north))
+    }
+    const reach=Math.max(2.5,Math.max(main.north-main.south,(main.east-main.west)*scale(main))*.36)
+    const remaining=new Set(shapes)
+    function connected(start){
+      const connected=[start]
+      remaining.delete(start)
+      for(const coast of connected)for(const other of remaining){
+        if(gap(coast,other)<=reach){connected.push(other);remaining.delete(other)}
+      }
+      return connected
+    }
+    shapes=connected(main)
+    const clusters=[{rings:shapes,places:[]}]
+    // Keep an archipelago together if its outlying pieces are close to
+    // the core, e.g. Japan, the Philippines or both halves of Fiji.
+    for(const start of remaining){
+      const rings=connected(start)
+      const nearest=Math.min(...rings.map(a=>Math.min(...shapes.map(b=>gap(a,b)))))
+      if(nearest<reach*1.6||groups.length+clusters.length>3)shapes.push(...rings)
+      else clusters.push({rings,places:[]})
+    }
+    if(clusters.length>1){
+      for(const p of cities){
+        const c={west:p.lon,east:p.lon,south:p.lat,north:p.lat}
+        let best=clusters[0],distance=Infinity
+        for(const group of clusters)for(const s of group.rings){
+          const d=gap(s,c)
+          if(d<distance){distance=d;best=group}
+        }
+        best.places.push(p)
+      }
+      cities=clusters[0].places
+      for(const group of clusters.slice(1)){
+        const [x,y]=center(group.rings[0]),[mx,my]=center(main)
+        const dx=(x-mx+540)%360-180
+        group.name=Math.abs(y-my)>Math.abs(dx)?y>my?'North':'South':dx>0?'East':'West'
+        groups.push(group)
+      }
+    }
+  }
+  const baleares=code==='ES'?cities.find(p=>p.lon>=1.15&&p.lon<=4.6&&p.lat>=38.5&&p.lat<=40.2):null
+  return {shapes,cities,groups,baleares}
+}
+
+// Fit what the orthographic projection actually draws. A longitude/latitude
+// rectangle alone loses the corners of high-latitude and very wide markets.
+// Keep the country in view while the pin picks out the featured city.
+function storyCountryCamera(shapes,bounds,cities,width,height,unit,initial,reserve=0){
+  // Include all connected coastlines, including those just outside the
+  // initial camera estimate. The remote groups already have their own views.
+  const parts=shapes
+  if(!parts.length)return initial
+  let {x,y,z}=initial
+  const point=[],v=[]
+  let left,right,top,bottom
+  function include(p){
+    if(!(p[2]>0))return
+    left=Math.min(left,p[0]);right=Math.max(right,p[0])
+    top=Math.min(top,p[1]);bottom=Math.max(bottom,p[1])
+  }
+  // Recenter in screen space, including the curvature at the coasts. The
+  // country pose is cached and only recomputed for a new market or layout.
+  for(let step=0;step<4;step++){
+    const project=globeProjection(x,y,1,0,0)
+    left=top=Infinity;right=bottom=-Infinity
+    for(const {xyz} of parts)for(let i=0;i<xyz.length;i+=3){
+      v[0]=xyz[i];v[1]=xyz[i+1];v[2]=xyz[i+2]
+      include(project.into(v,point))
+    }
+    for(const city of cities)include(project.at(city.lon,city.lat))
+    if(!Number.isFinite(left))return initial
+    const u=(left+right)/2
+    const spanX=right-left,spanY=bottom-top
+    z=Math.max(1.38,Math.min(initial.z*1.28,width*.88/(spanX*unit),(height-reserve)*.82/(spanY*unit)))
+    // If a row of island maps needs space, shift the geographical center
+    // south. All dots, rings, labels and hit tests keep a single projection.
+    const d=(top+bottom)/2+reserve/(2*z*unit)
+    if(step===3||Math.hypot(u,d)<.00001)break
+    const center=project.inverse(u,d)
+    if(!center)break
+    ;[x,y]=center
+  }
+  return {x,y,z}
+}
+// Reserve the smallest space that keeps the island cards off the mainland
+// pins. First try the lower corners at the full natural scale. This work runs
+// on a country or viewport change, never during the animation loop.
+function storyOverview(parts,bounds,width,height,unit,initial){
+  const {shapes,cities,groups}=parts
+  const fit=reserve=>storyCountryCamera(shapes,bounds,cities,width,height,unit,initial,reserve)
+  const pose=fit(0)
+  if(!groups.length||width<240||height<104)return {pose,boxes:[]}
+  const compact=height<165,small=width<570||height<340
+  const gap=compact?4:small?7:13
+  const w=compact?Math.min(78,Math.round(width*.21)):Math.min(small?106:146,Math.floor((width-4*gap)/3))
+  const h=compact?48:small?62:86
+  const boxes=groups.map((group,i)=>({
+    group,x:Math.round(gap+(width-2*gap-w)*(compact?i%2:i/Math.max(1,groups.length-1))),
+    y:compact&&i>1?gap:Math.round(height-h-gap),width:w,height:h
+  }))
+  // Short landscape and small phone maps have spare room at the sides.
+  // Never halve the mainland to create a dedicated row in those views.
+  if(compact)return {pose,boxes}
+  for(const space of [0,(h+gap)*.55,h+gap]){
+    const target=space?fit(space):pose
+    const project=globeProjection(target.x,target.y,target.z*unit,width/2,height/2)
+    if(space===h+gap)return {pose:target,boxes}
+    const covered=([x,y,z],pad)=>z>0&&boxes.some(b=>x>b.x-pad&&x<b.x+w+pad&&y>b.y-pad)
+    if(cities.some(p=>covered(project.at(p.lon,p.lat),14)))continue
+    // Empty space is a geographic decision as well. A search with no pins
+    // must not let a panel cover the southern tip of Spain or the US coast.
+    const point=[],v=[]
+    if(!shapes.some(({xyz})=>{
+      for(let i=0;i<xyz.length;i+=3){
+        v[0]=xyz[i];v[1]=xyz[i+1];v[2]=xyz[i+2]
+        if(covered(project.into(v,point),6))return true
+      }
+      return false
+    }))return {pose:target,boxes}
+  }
+}
+
+// Miniature maps are snapshots of the very same coastline data. Rasterize
+// once per layout. Small enclaves absent from the source get a pin at the
+// recorded coordinate, never an invented outline or an enlarged country.
+function islandMap(group,width,height,selected,outline){
+  const view=node('canvas','')
+  view.setAttribute('aria-hidden','true')
+  view.dataset.height=height
+  const ratio=Math.min(2,devicePixelRatio||1)
+  view.width=Math.ceil(width*ratio);view.height=Math.ceil(height*ratio)
+  const g=view.getContext('2d')
+  g.scale(ratio,ratio)
+  const {places}=group
+  const rings=group.enclave?outline?.(group.name)||[]:group.rings
+  const first=rings[0]
+  if(!first&&!places.length)return view
+  const lon=first?(first.west+first.east)/2:places[0].lon
+  const lat=first?(first.south+first.north)/2:places[0].lat
+  const proj=globeProjection(lon,lat,1,0,0)
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity
+  function include(x,y){
+    const p=proj.at(x,y)
+    left=Math.min(left,p[0]);right=Math.max(right,p[0])
+    top=Math.min(top,p[1]);bottom=Math.max(bottom,p[1])
+    return p
+  }
+  const points=places.map(p=>include(p.lon,p.lat))
+  const paths=rings.map(({xy})=>{
+    const ring=[]
+    for(let i=0;i<xy.length;i+=2)ring.push(include(xy[i]/1000,xy[i+1]/1000))
+    return ring
+  })
+  const scale=Math.min((width-14)/Math.max(.0005,right-left),(height-8)/Math.max(.0005,bottom-top))
+  const X=x=>width/2+(x-(right+left)/2)*scale
+  const Y=y=>height/2+(y-(bottom+top)/2)*scale
+  g.fillStyle=places.length?'#ffcb8333':'#d6c6b224'
+  g.strokeStyle=places.length?'#ffcc81ea':'#d6c6b2ba';g.lineWidth=1
+  for(const ring of paths){
+    g.beginPath()
+    for(const [x,y] of ring)g.lineTo(X(x),Y(y))
+    g.closePath();g.fill();g.stroke()
+  }
+  for(let i=points.length-1;i>=0;i--){
+    const [x,y]=points[i],main=!i||places[i]===selected
+    for(const r of main?[7,4,2]:[1.4]){
+      g.fillStyle=r>2?'#ffb25144':main?'#fff5ce':'#ffce87'
+      g.beginPath();g.arc(X(x),Y(y),r,0,2*Math.PI);g.fill()
+    }
+  }
+  return view
+}
+function islandButton(box,active,other,pick,outline){
+  const {x,y,width,height,group}=box
+  const {places,name}=group,one=places.length===1
+  const selected=places.find(p=>p.id===active?.id)
+  const named=one?places[0]:selected||places.find(p=>p.id===other?.id)
+  const description=named?named.name+' · '+jobCountText(named.n):fmt(places.length)+' cities'
+  // An unlit outline is part of the country, not a result or a disabled
+  // control. It never steals focus from the map or invents a local job count.
+  const button=places.length?action('',()=>{
+    if(one)return pick(places[0])
+    panel(name,null,{compact:true})
+    const list=node('div','','islandCities')
+    for(const city of places){
+      const row=action('',()=>{dismissPanel();pick(city)},'islandCity')
+      row.append(node('span',city.name),node('span',jobCountText(city.n)+' →'))
+      list.append(row)
+    }
+    contents.append(list)
+  },'islandCard'):node('div','','islandCard quietCoast')
+  const title=!places.length?name+' · No cities with matching jobs':
+    one?name+' · '+description:'Explore '+fmt(places.length)+' cities in '+name+(named?' · '+description:'')
+  if(!places.length)button.setAttribute('role','img')
+  button.setAttribute('aria-label',title)
+  button.title=title
+  if(selected)button.classList.add('featured')
+  Object.assign(button.style,{left:x+'px',top:y+'px',width:width+'px',height:height+'px'})
+  const compact=height<60
+  button.classList.toggle('compact',compact)
+  button.classList.toggle('small',height<=65)
+  const size=compact?(places.length?19:28):height<=65?29:44
+  const caption=node('span','','islandCaption')
+  if(one){
+    // Use a short local label for narrow maps, but keep the canonical name
+    // in the accessible text and open the exact city id in the explorer.
+    const short=places[0].name.replace(/^Las Palmas de Gran Canaria$/,'Las Palmas')
+    if(short!==name)caption.append(node('span',short))
+    if(!compact||short===name)caption.append(node('span',short===name?jobCountText(places[0].n):'· '+mapNumber(places[0].n)))
+  }else if(places.length)caption.append(node('span',fmt(places.length)+' cities ›'))
+
+  const label=node('span',name,'islandName')
+  if(compact&&one&&places[0].name!==name)label.append(node('span',mapNumber(places[0].n)))
+  button.append(label,islandMap(group,width-4,size,selected,outline),caption)
+  return button
+}
+
+
 function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   const g=canvas.getContext('2d'),layer=document.createElement('canvas')
   const textWidth=mapTextWidths(g)
@@ -111,12 +374,35 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rad=Math.PI/180
   const ease=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
   const delta=a=>((a%360)+540)%360-180
-  let W,H,unit,base,active=null,hover=0,country,cities=[],land,sourceLand,project
-  let frame=0,dirty=true,stopped=still||reduced.matches,marks=[],boxes=[],drag,shown=false
+  let W,H,unit,base,active=null,alternative,hover=0,country,cities=[],land,sourceLand,project
+  let frame=0,dirty=true,suspended=false,stopped=still||reduced.matches,marks=[],boxes=[],drag,shown=false
   let highlights=[],framing=null,scrubbing=false,worldFrame=null,storyFocus=null,savedMarks
   let camera,flight,projectionFade,leaving,top=0,bottom=0,opacity=1,departing=false,safeLeft=0
   let markets,candidate,settle,crossing=null,intentZoom=1,canZoom=false
   let visible=[],previous,blend=1
+  // Detail cards belong only to the settled country chapter. While flying
+  // or panning, a screen-fixed pin would look like a different location.
+  let parts,insets,layout,shownLayout=null,renderedLayout
+  function showInsets(show){
+    const next=show&&layout?.length?layout:null
+    if(next===shownLayout)return
+    shownLayout=next
+    layoutMarks=null;dirty=true
+    if(!next){
+      if(insets){insets.inert=true;insets.classList.remove('visible')}
+      return
+    }
+    if(!insets){
+      insets=node('div','','islandViews')
+      canvas.parentElement.append(insets)
+    }
+    if(renderedLayout!==next){
+      insets.replaceChildren(...next.map(box=>islandButton(box,active,alternative,pick,provinces?.outline)))
+      renderedLayout=next
+    }
+    insets.inert=false
+    insets.classList.add('visible')
+  }
   let vicinity=null,areaDrawn=false,provinces
   const under=(x,y)=>countryAt(visible,project.inverse(x,y))
   function clearHint(){
@@ -274,10 +560,12 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   // A country under the cursor is a preview until a deliberate click or zoom
   // confirms the crossing. Do not fetch a new search on hover.
   function consider(point){
-    if(scrubbing||!neighbor||!shown||leaving||departing||crossing||areaDrawn&&!point)return
+    // A story pan is for looking around. A country under the crosshair
+    // must not suggest a filter change until the explorer owns the map.
+    if(scrubbing||storyCanvas(canvas)||!neighbor||!shown||leaving||departing||crossing||areaDrawn&&!point)return
     clearHint()
     settle=setTimeout(()=>{
-      if(!shown||drag||flight||leaving||departing||crossing||opacity<.65)return
+      if(!shown||scrubbing||storyCanvas(canvas)||drag||flight||leaving||departing||crossing||opacity<.65)return
       const x=point?.x??W/2,y=point?.y??(H+top-bottom)/2
       const code=point?under(x,y):centeredCountry(under,country.code,x,y,W,H-top-bottom)
       const entry=markets.get(code)
@@ -305,6 +593,8 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   // Compose the target bounds from the current market, city, comparison or radius
   // mode. Exclude distant outlying land when fitting the main view.
   function home(group=framing){
+    const overview=!still&&!group&&storyCanvas(canvas)
+    if(overview&&storyFocus){base=storyFocus.z;return storyFocus}
     const shapes=land.filter(s=>s.code===country.code).sort((a,b)=>b.area-a.area)
     let main=shapes[0]
     if(!main){
@@ -326,6 +616,13 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const fac=Math.max(.24,Math.cos(y*rad))
     base=Math.max(1.65,Math.min(W*.84/(fac*Math.max(.1,east-west)),(H-top-bottom)*.76/Math.max(.1,north-south))/(unit*rad))
     const focus={x,y,z:base}
+    if(overview){
+      parts??=storyParts(country.code,shapes,cities)
+      const {pose,boxes}=storyOverview(parts,[west,east,south,north],W,H-top-bottom,unit,focus)
+      layout=boxes
+      base=pose.z
+      return storyFocus=pose
+    }
     if(vicinity)return vicinity.focus(W,H,top,bottom,unit,base)
     if(active){
       const rx=delta(active.lon-x),ry=active.lat-y
@@ -418,6 +715,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     sizeSurface(canvas,ratio,{width:W,height:H})
     sizeSurface(layer,background.wide?Math.min(ratio,1.5):ratio,background)
     const focus=home()
+    if(shownLayout&&layout&&storyCanvas(canvas))showInsets(true)
     if(keepCamera&&camera&&oldUnit){
       // The toolbar or sheet can resize during selection. Start the new
       // flight at the current projected scale, not at its destination.
@@ -478,12 +776,12 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     for(const s of visible)outline(s,r,cx,cy,clip)
     b.fillStyle='#171615';b.fill()
     b.strokeStyle=wide?'#ffdba245':'#ffdba22b';b.lineWidth=.8;b.stroke()
-    function emphasize(code,alpha,preview=false){
+    function emphasize(code,alpha,preview=false,regions=provinces){
       if(alpha<=0)return
       b.save();b.globalAlpha=alpha
       b.beginPath()
       for(const s of visible)if(s.code===code)outline(s,r,cx,cy,clip)
-      b.fillStyle=preview?'#ffbc542e':provinces?'#211a12':'#291d11';b.fill()
+      b.fillStyle=preview?'#ffbc542e':regions?'#211a12':'#291d11';b.fill()
       b.strokeStyle=preview?'#ffca78c9':'#e79f51b5';b.lineWidth=1.15;b.stroke()
       if(!preview){
         b.clip()
@@ -493,17 +791,17 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
           b.fillStyle=texture
           b.fillRect(left,upper,extent,tall)
         }else{
-          b.fillStyle=provinces?'#ffcb7531':'#ffcb7542'
+          b.fillStyle=regions?'#ffcb7531':'#ffcb7542'
           for(let y=Math.ceil(upper/gap)*gap;y<upper+tall;y+=gap)
             for(let x=Math.ceil(left/gap)*gap;x<W;x+=gap)b.fillRect(x,y,1.3,1.3)
         }
         // Use the country clip so higher-resolution provincial edges never
         // extend into the sea or into a neighbouring country's territory.
-        if(code===country.code)provinces?.paint(b,project,r,cx,cy,radius)
+        if(code===country.code||previous?.trip)regions?.paint(b,project,r,cx,cy,radius)
       }
       b.restore()
     }
-    if(previous)emphasize(previous.code,1-blend)
+    if(previous)emphasize(previous.code,1-blend,false,previous.provinces)
     emphasize(country.code,blend)
     if(previous?.preview)emphasize(country.code,1-blend,true)
     if(litNeighbor&&!crossing)emphasize(litNeighbor,1,true)
@@ -531,7 +829,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     b.lineWidth=wide?.8:.6;b.strokeStyle=wide?'#ffdeab2e':'#ffeed81c';b.stroke()
     b.restore()
     if(previous)previous.marks=paintCities(previous.cities,1-blend)
-    marks=paintCities(cities,blend)
+    // Once framed, each place is actionable in exactly one view. Return
+    // all locations to the geographical projection on pan or exploration.
+    marks=paintCities(shownLayout?parts.cities:cities,blend)
     if(vicinity&&!leaving){
       const tags=vicinity.paint(b,project,r,marks,flight?.progress??1,!!flight?.path)
       if(tags){
@@ -543,12 +843,36 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     // Both zoom levels share this background. Resolve higher priority
     // labels once, then fill only the remaining space with region names.
     // Reuse the backing surface as city pulses animate in the foreground.
-    if(provinces?.ready&&!previous&&!leaving&&opacity>.55){
-      if(!areaDrawn)prepareLabels(marks,active,camera.z>base*.42)
+    const outgoing=previous?.trip&&blend<.35?previous:null
+    const regions=outgoing?outgoing.provinces:provinces
+    const captionAlpha=previous?.trip?(outgoing?1-ease(blend/.35):ease((blend-.45)/.55)):previous?0:1
+    if(regions?.ready&&captionAlpha>0&&!leaving&&opacity>.55){
+      const dots=outgoing?outgoing.marks:marks
+      if(!areaDrawn)prepareLabels(dots,outgoing?outgoing.active:active,camera.z>(outgoing?outgoing.base:base)*.42)
       const bounds={left:safeLeft,top,right:W-(phone()&&H>=248?55:6),
         floor:H-(safeLeft?90:bottom)-(vicinity?56:0),narrow:W<550}
-      const reserved=areaDrawn?vicinity.occupied:boxes.concat(neighborBoxes)
-      provinces.names(b,project,r,bounds,reserved,marks)
+      const reserved=areaDrawn?vicinity.occupied:boxes.concat(neighborBoxes,shownLayout||[])
+      b.globalAlpha=captionAlpha
+      // Keep the near archipelago on the main projection. A quiet caption
+      // identifies the islands when there is no corresponding city marker.
+      if(shownLayout&&country.code==='ES'&&!parts.baleares){
+        const [x,y]=project.at(2.94,39.6)
+        b.save()
+        b.font='500 '+(bounds.narrow?10:11)+'px Inter, sans-serif'
+        b.textAlign='center';b.textBaseline='middle'
+        b.fillStyle='#edd8b7b8'
+        const width=b.measureText('BALEARES').width+8
+        for(const dy of [1,-1]){
+          const box={x:clamp(x-width*.5,bounds.left,bounds.right-width),y:y+dy*r*rad*.98+(dy>0?4:-18),width,height:14}
+          if(box.y<bounds.top||box.y+14>bounds.floor||!labelFits(box,reserved)||dots.some(m=>containsPoint(box,m.x,m.y,6)))continue
+          b.fillText('BALEARES',box.x+width/2,box.y+7)
+          reserved.push(box)
+          break
+        }
+        b.restore()
+      }
+      regions.names(b,project,r,bounds,reserved,dots)
+      b.globalAlpha=1
     }
   }
   function paintCities(cities,alpha){
@@ -604,19 +928,19 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   }
   // Keep the side of an existing label during a drag whenever it fits.
   // Pointer hover can borrow spare space but never reranks the layout.
-  function placeCity(m,selected,marks,temporary=false,grid,prior){
+  function placeCity(m,selected,marks,temporary=false,grid,prior,keepClear){
     const small=W<550
     const title=m.name.length>26?m.name.slice(0,24)+'…':m.name
     const count=mapNumber(m.n)
     const font='560 '+(small?11:14)+'px Inter, sans-serif',mono=(small?10:12)+'px Mono, monospace'
     // Identify each country in comparisons, and the focal city in the story.
-    const icon=(framing||m.id===active?.id)&&hasFlag(m.country)?(small?12:16):0
+    const icon=(framing||selected)&&hasFlag(m.country)?(small?12:16):0
     const inset=icon?icon+6:0
     const text=textWidth(font,title)+inset
     const width=text+textWidth(mono,count)+(small?22:31),height=phone()?32:small?24:32
     const metrics={m,small,title,count,font,mono,icon,inset,text},bounds=mapEdges()
     if(temporary){
-      const box=hoverBox(m,width,height,bounds,boxes.concat(neighborBoxes),marks)
+      const box=hoverBox(m,width,height,bounds,boxes.concat(neighborBoxes,shownLayout||[]),marks)
       return box&&{...box,...metrics}
     }
     const pad=small?10:17
@@ -630,8 +954,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       if(x<bounds.left||x+width>bounds.right||y<bounds.top||y+height>bounds.bottom||(x<m.x&&x+width>m.x&&y<m.y&&y+height>m.y))continue
       if(!selected&&grid.covers(x,y,width,height))continue
       const box={x,y,width,height,slot,...metrics}
+      if(keepClear&&containsPoint(box,keepClear.x,keepClear.y,7))continue
       const leader=box.leader=labelLeader(m.x,m.y,box,7,boxes)
-      if(!leader)continue
+      if(!leader||shownLayout&&!labelFits(box,shownLayout,leader))continue
       boxes.push(box);return box
     }
   }
@@ -658,7 +983,12 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     // the handoff, even if a drag interrupts the camera movement.
     if(previous){
       previous.start??=now
-      blend=stopped?1:ease((now-previous.start)/620)
+      // In the story the first frame after the country picker closes
+      // still belongs to the origin. Crossfade in flight, then allow time
+      // to read the incoming labels as the camera lands.
+      const trip=previous.trip
+      const t=trip?.path?((now-trip.start)/trip.path.ms-.055)/.66:(now-previous.start)/620
+      blend=stopped?1:ease(t)
       if(blend===1)previous=null
       dirty=true
     }
@@ -695,7 +1025,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       drawLabels(marks,active,base,ease((blend-.35)/.65),now)
     }
     g.globalAlpha=1
-    if((!stopped&&!phone()&&!areaDrawn)||flight||projectionFade||previous||lighting)request()
+    if((!stopped&&!suspended&&!phone()&&!areaDrawn)||flight||projectionFade||previous||lighting)request()
   }
   // Build the persistent collision layout when marker geometry changes. Pointer
   // movement can update the temporary label without a full layout pass.
@@ -712,14 +1042,27 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         // Charge the actual box plus breathing room. A narrow split sheet,
         // a widescreen explorer and the story have different room for type.
         let space=(bounds.right-bounds.left)*(bounds.bottom-bounds.top)*(story?.095:W<550?.18:.14)
-        function tryLabel(p){
-          const box=placeCity(p,p===selected,marks,false,grid,prior.get(p.id))
+        const other=marks===previous?.marks?previous.alternative:alternative
+        const second=story&&other&&marks.find(m=>m.id===other.id)
+        function tryLabel(p,required=false){
+          let box=placeCity(p,p===selected,marks,false,grid,prior.get(p.id),p===selected?second:null)
+          if(!box&&required){
+            // In a dense cluster the normal grid can reject all short leaders.
+            // Search farther out without covering another label.
+            box=placeCity(p,p===selected,marks,true)
+            if(box)boxes.push(box)
+          }
           if(box)space-=(box.width+16)*(box.height+12)
         }
-        if(selected)tryLabel(selected)
+        if(selected)tryLabel(selected,!!second)
+        if(second&&second!==selected)tryLabel(second,true)
+        if(shownLayout&&parts.baleares){
+          const island=marks.find(m=>m.id===parts.baleares.id)
+          if(island&&island!==selected&&island!==second)tryLabel(island,true)
+        }
         for(const p of grid.candidates){
           if(space<0)break
-          if(p===selected||boxes.some(({m})=>Math.hypot(p.x-m.x,p.y-m.y)<(W<550?30:39)))continue
+          if(p===selected||p===second||boxes.some(({m})=>Math.hypot(p.x-m.x,p.y-m.y)<(W<550?30:39)))continue
           tryLabel(p)
         }
       }
@@ -730,7 +1073,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     g.globalAlpha=opacity*alpha*ease((camera.z/base-.42)/.55)
     prepareLabels(marks,active,g.globalAlpha)
     if(!g.globalAlpha)return
-    for(const p of highlights){
+    for(const p of marks===previous?.marks?previous.highlights||[]:highlights){
       const [x,y,z]=project.at(p.lon,p.lat)
       if(z<=0)continue
       halo(g,x,y,24,.75);dot(g,x,y,4,'#fff5cd')
@@ -762,6 +1105,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     return boxes.find(t=>containsPoint(t,x,y))?.m
   }
   function hit(x,y){
+    if(previous?.trip&&blend<.55)return
     const target=directHit(x,y)
     if(target)return target
     let best,d=14
@@ -809,6 +1153,8 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   // A hidden canvas should have no outstanding animation or neighbor controls. Keep
   // the decoded geography for returning to this view.
   function hide(){
+    showInsets(false);parts=layout=storyFocus=renderedLayout=null
+    insets?.replaceChildren()
     vicinity?.hide();vicinity=null;areaDrawn=false
     provinces?.clear()
     clearHint();crossing=null;previous=null;blend=1
@@ -899,10 +1245,11 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       dirty=true;request();consider()
     },
     // The scroll position drives the same camera as enter, drag and pinch.
-    scrub(from,t,override,frame){
+    scrub(from,t,override,frame,settled=false){
       const unchanged=scrubbing&&worldFrame===frame&&!flight
       worldFrame=frame
-      scrubbing=true;flight=null;previous=null;blend=1
+      scrubbing=true;flight=null
+      if(!override||!previous?.trip){previous=null;blend=1}
       const to=storyFocus??=home()
       let next={x:from.x+delta(to.x-from.x)*ease(t*1.35),y:from.y+(to.y-from.y)*ease(t*1.35),
         z:from.z*Math.pow(to.z/from.z,ease(t))}
@@ -912,15 +1259,20 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         const ratio=(1-ease(t))*frame.startRadius/(frame.radius*next.z)
         next.y=to.y+Math.asin(clamp(Math.sin((from.y-to.y)*rad)*ratio,-1,1))/rad
       }
+      // A completed country flight returns the exact destination on its
+      // last frame and schedules no further paint until the next gesture.
+      const target=next
       if(override)next=override(next)
-      if(unchanged&&camera.x===next.x&&camera.y===next.y&&camera.z===next.z)return
+      showInsets(settled&&next===target)
+      if(unchanged&&!dirty&&!previous&&camera.x===next.x&&camera.y===next.y&&camera.z===next.z)return
       camera=next
       highlights=active?[active]:[];dirty=true;request()
     },
-    takeOver(){scrubbing=false;dirty=true;request();consider()},
+    takeOver(){showInsets(false);clearHint();scrubbing=false;previous=null;blend=1;dirty=true;request()},
     // On the way back keep the projected land and the actual last pose.
     // Drop explorer-only hit targets before moving the canvas into the story.
     releaseTools(){
+      showInsets(false);layout=parts=null
       vicinity?.hide();vicinity=null;areaDrawn=false
       clearHint();clearLinks();crossing=previous=drag=leaving=null
       flight=projectionFade=framing=storyFocus=null
@@ -931,7 +1283,8 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     saved(ids){savedMarks=ids.size?ids:null;request()},
     // Classify the change before starting a new flight. A radius update within the
     // same city must preserve the visitor’s current sheet mode.
-    set(data,cc,shapes,reference){
+    set(data,cc,shapes,reference,other,trip){
+      showInsets(false);parts=layout=null
       const adjacent=shown&&crossing?.code===cc?crossing:null
       clearHint();crossing=null
       sample=null;clearLinks()
@@ -940,20 +1293,40 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       const same=country?.code===cc&&shown&&!leaving&&framing?.[1]?.id===frame?.[1]?.id
       const interrupted=scrubbing&&(opacity<1||camera.z<base*.995)
       framing=frame;highlights=data.comparison||[];scrubbing=false;worldFrame=storyFocus=null
-      const next=data.vicinity&&!framing&&data.city?neighbor?.vicinity:null
+      const next=data.vicinity&&!framing&&data.city&&!storyCanvas(canvas)?neighbor?.vicinity:null
       const movingCity=same&&vicinity&&next&&active?.id!==data.city.id
       const refocus=interrupted||data.entityArea||!same||active?.id!==data.city?.id||vicinity?.radius!==(next?data.vicinity.radius:undefined)
       if(vicinity&&!next)vicinity.hide()
       vicinity=next
       vicinity?.set(data)
+      // Keep the outgoing geometry (already loaded) with its own city data
+      // until the camera leaves it. A fast retarget keeps whichever market
+      // was still dominant, rather than flashing the intermediate one.
+      const retain=trip&&previous?.trip&&blend<.5
+      previous=!same&&shown&&!leaving&&!stopped?{
+        code:country.code,cities,active,base,alternative,preview:adjacent?.preview,
+        ...(trip?{trip,provinces,highlights}:{}),
+        ...(retain?{...previous,trip}:{}),
+      }:null
+      if(previous?.trip)provinces=null
+      blend=previous?0:1
+      alternative=other
       // The optional experience registers after the base map is constructed.
       // Only a selected country may request its own administrative geometry.
       if(neighbor?.boundaries){
-        provinces??=neighbor.boundaries.layer(()=>{dirty=true;request()})
+        provinces??=neighbor.boundaries.layer(()=>{
+          // Small enclaves arrive with the country's province file. Refresh
+          // only their bitmaps, preserving focus and all the hit targets.
+          if(shownLayout)for(const [i,box] of shownLayout.entries()){
+            if(!box.group.enclave)continue
+            const canvas=insets.children[i].querySelector('canvas')
+            const selected=box.group.places.find(p=>p.id===active?.id)
+            canvas.replaceWith(islandMap(box.group,box.width-4,Number(canvas.dataset.height),selected,provinces.outline))
+          }
+          dirty=true;request()
+        })
         provinces.select(data.comparison?null:cc,data)
       }
-      previous=!same&&shown&&!leaving&&!stopped?{code:country.code,cities,active,base,preview:adjacent?.preview}:null
-      blend=previous?0:1
       // The market boundaries used for hover must also govern picking,
       // clipping and the fitted view after the visitor opens that market.
       if(shapes!==sourceLand){
@@ -1016,6 +1389,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     },
     highlight(id){hover=id||0;request()},
     reset(){travel(home(),440,'focus')},
+    suspend(v){suspended=v;if(!v)request()},
     zoom,pause(v){stopped=v;request()}
   }
 }

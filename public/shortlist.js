@@ -7,11 +7,11 @@ const shortlist=(()=>{
   const box=$('#items'),shortcut=$('#selectionButton'),more=$('#moreMap')
   let rows=[],bar,detailControl,review,closeMap
 
-  function mark(){
+  function mark(id='shortlist-mark'){
     const ns='http://www.w3.org/2000/svg'
     const svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use')
     svg.setAttribute('aria-hidden','true')
-    use.setAttribute('href','#shortlist-mark')
+    use.setAttribute('href','#'+id)
     svg.append(use)
     return svg
   }
@@ -286,17 +286,18 @@ const shortlist=(()=>{
     }
     for(const [i,job] of jobs.entries()){
       const row=node('li','')
-      const mark=node('span',job.company.slice(0,2).toUpperCase(),'chosenMark')
+      const brand=node('span',job.company.slice(0,2).toUpperCase(),'chosenMark')
       if(job.logo){
         const icon=node('img','')
         icon.src=job.logo
         icon.alt=''
         icon.onerror=()=>icon.remove()
-        mark.append(icon)
+        brand.append(icon)
       }
-      mark.setAttribute('aria-hidden','true')
+      brand.setAttribute('aria-hidden','true')
       const info=node('div','','chosenInfo')
-      const link=external(job.title+'\u00a0↗',job.url,'chosenLink')
+      const link=external(job.title,job.url,'chosenLink')
+      link.append(mark('out'))
       link.onclick=()=>metric('original_posting_intent')
       const company=node('span',job.company,'chosenEmployer')
       if(!single&&map){
@@ -319,7 +320,7 @@ const shortlist=(()=>{
         show(back,false,i)
       },'removeChosen')
       remove.setAttribute('aria-label','Remove '+job.title+' at '+job.company)
-      row.append(mark,info,remove)
+      row.append(brand,info,remove)
       list.append(row)
       entry.remove=remove
       entries.push(entry)

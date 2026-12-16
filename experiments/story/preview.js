@@ -11,7 +11,13 @@
   const rate=new URLSearchParams(location.search).get('fps')==='1'?frameMeter():null
   const heroText=$('#heroForm .primary').firstChild
   const roleText=$('#roleForm .primary').firstChild
-  const originalText=heroText.data,originalRoleText=roleText.data
+  const originalText=heroText.parentNode.dataset.fullLabel||heroText.data,originalRoleText=roleText.data
+  // A device can rotate between the first paint and the deferred app.
+  if(!mobile.matches&&app.classList.contains('firstVisit')){
+    heroText.data=originalText
+    app.classList.remove('sceneTrial')
+    $('#story').before(stage)
+  }
   const tools=node('div','','sceneTools')
   const dock=node('div','','sceneDock')
   const menu=action('',openOptions,'quiet')
@@ -47,7 +53,7 @@
     const box=node('div','','touchChoices')
     const run=fn=>()=>{dialog.close();fn()}
     if(stacked.matches)box.append(action(mapFolded?'Show map':'Hide map',run(()=>fold.click())))
-    if(!resume.hidden)box.append(action('Reset view',run(()=>resume.click())))
+    if(manual)box.append(action('Reset view',run(()=>resume.click())))
     box.append(action('Search from your AI agent ↗',run(()=>$('nav [data-agent]').click())))
     box.append(action('Get career-ops 2.0 →',()=>$('#coreSetup').click(),'primary'))
     const title=node('h3','Chapters')
@@ -268,7 +274,9 @@
       if(mapFolded)foldStage(false)
       placeStage()
     }else return
-    measureStory()
+    // On a cold visit the deferred scripts are still assembling the hero.
+    // app.js measures the finished DOM before the first frame.
+    if(!app.classList.contains('firstVisit'))measureStory()
     updateAction()
   }
   mobile.addEventListener('change',configure)

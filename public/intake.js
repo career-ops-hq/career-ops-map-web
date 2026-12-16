@@ -91,7 +91,7 @@
   }
   const guide='https://career-ops.org/docs/introduction/guides/add-your-company'
   function openIntake(){
-    panel('Add a company')
+    panel('Add a company',null,{compact:true,editable:true})
     const form=node('form','','boardForm'),url=node('input','')
     url.type='text';url.inputMode='url';url.id='boardLink';url.autocomplete='off'
     url.enterKeyHint='send'

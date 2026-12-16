@@ -4,8 +4,16 @@
 #coreRepo>svg{width:17px;height:17px}
 .repoStars{display:inline-flex;align-items:center;gap:4px;font:12px/1 var(--mono);color:var(--gold)}
 .repoStars svg{width:13px;height:13px;fill:currentColor;stroke-width:1}
-#shared #boardCount{margin-bottom:6px}
-.builders{display:flex;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+#shared #boardCount{margin:8px 0 16px;font-size:12px}
+.builders{display:flex;align-items:center;gap:2px;margin:6px 0 0;flex-wrap:wrap}
+.builders .portrait img,.builders .portrait .initial{width:39px;height:39px}
+@media(prefers-reduced-motion:no-preference){
+  /* Reserve the final layout. Keyboard focus can reveal the group early. */
+  .orbital:not(.paused) #story #shared.awaitShare:not(:focus-within) .wrap>:is(.builders,#boardCount,.primary,.storyBridge){
+    opacity:0;pointer-events:none
+  }
+  .orbital #shared.awaitShare:not(:focus-within) .builders *{pointer-events:none}
+}
 .portrait,.personLink{display:flex;align-items:center}
 .portrait{position:relative;justify-content:center;width:44px;height:44px;border-radius:50%}
 .portrait img,.personLink img,.initial{width:36px;height:36px;border-radius:50%;box-shadow:0 0 0 1px #ffda9944}
@@ -15,7 +23,7 @@
   content:attr(data-name);position:absolute;z-index:1;bottom:100%;left:0;padding:5px 8px;color:var(--gold);
   border-radius:6px;background:#1a130e;font:12px var(--mono);white-space:nowrap
 }
-.meetPeople{margin-left:10px;font:13px var(--mono);color:var(--gold);min-height:44px}
+.meetPeople{margin-left:8px;font:550 14px var(--mono);color:var(--gold);min-height:44px}
 .meetPeople:hover{text-decoration:underline}
 .peopleGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(204px,100%),1fr));gap:4px 12px;margin:18px 0}
 .personLink{min-height:58px;gap:12px;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}

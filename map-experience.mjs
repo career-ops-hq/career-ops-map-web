@@ -59,7 +59,7 @@ export function storySources(published,{release=false}={}){
   // id open a different job. The private comparison remains self-contained.
   const deck=release?published.asset('openings.js','const mapOpenings='+JSON.stringify({
     version:meta.version,storyExtra:extra,openingJobs:jobs
-  })+';'):null
+  })+';\n'+file('first-visit.js')):null
   const declarations=release?
     'const storyIcons='+JSON.stringify(icons)+',storyPeople='+JSON.stringify(people)+';\n'+
     'const {storyExtra={},openingJobs=[]}=typeof mapOpenings!=="undefined"&&mapOpenings.version===mapConfig.version?mapOpenings:{};':
@@ -88,6 +88,7 @@ export function previewTags(published,classic){
     const js=published.asset(name+'.js',files.js)
     return '<link rel="stylesheet" href="'+css+'"><script defer src="'+js+'"></script>'
   }
-  return {story:tags('story-trial',storySources(published)),
+  const boot=published.asset('first-visit.js',read('experiments/story/first-visit.js'))
+  return {first:'<script defer src="'+boot+'"></script>',story:tags('story-trial',storySources(published)),
     search:classic?'':'<meta name="entity-search" content="1">'+tags('search',searchSources(published))}
 }

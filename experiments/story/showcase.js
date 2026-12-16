@@ -76,6 +76,17 @@ const showStoryScene=(()=>{
     }
     showCareerSetup({saved,preview,active,handoff,back,explain:!fromDashboard})
   }
+  // A lazy image several screens away may still load on a small phone.
+  // Wait until the journey approaches the country chapter. Keep initials
+  // visible in the meantime, even if a logo request fails.
+  let pendingBadges=false
+  function warmBadges(){
+    pendingBadges=false
+    for(const img of document.querySelectorAll('#career [data-match-src]')){
+      img.src=img.dataset.matchSrc
+      delete img.dataset.matchSrc
+    }
+  }
   function badge(card){
     const initials=(card.company||'?').trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join('').toUpperCase()
     const badge=node('span',initials||'?','matchLogo')
@@ -85,7 +96,8 @@ const showStoryScene=(()=>{
       img.loading='lazy';img.decoding='async'
       img.onload=()=>badge.replaceChildren(img)
       img.onerror=()=>badge.textContent=initials||'?'
-      img.src=card.logo
+      if(scene<1.35){img.dataset.matchSrc=card.logo;pendingBadges=true}
+      else img.src=card.logo
       badge.append(img)
     }
     return badge
@@ -366,11 +378,11 @@ const showStoryScene=(()=>{
     if(amount&&routeFrame&&model?.city&&rows.length&&!selected())layoutRoutes(routeFrame,x,y,z,offset)
   }
   const scrub=regional.scrub
-  regional.scrub=(from,t,override,frame)=>{
+  regional.scrub=(from,t,override,frame,settled)=>{
     if(scene<=2.1||t<=.5||!frame||!model?.city||!rows.some(r=>r.point)){
       routeFrame=null
       routes.hidden=true
-      return scrub(from,t,override,frame)
+      return scrub(from,t,override,frame,settled)
     }
     // Use the same framing on each approach, with room for the score pins.
     const target=framing(frame),enter=ease((scene-2.1)/.75)*ease((t-.5)/.5)
@@ -394,35 +406,15 @@ const showStoryScene=(()=>{
     routes.hidden=false
   }
 
-  const agents=[
-    ['OpenAI · Codex','openai',1],['Anthropic · Claude','anthropic',0],
-    ['Grok','grok'],['Google Antigravity','antigravity-color'],
-    ['Cursor','cursor'],['Gemini','gemini-color'],
-    ['GitHub Copilot','githubcopilot'],['Perplexity','perplexity-color']
-  ]
+  // Preserve orbital positions independently of the order in the client picker.
+  const agents=['codex','claude','grok','agy','cursor','gemini','copilot','perplexity']
   const tracks=svg('svg',{'aria-hidden':'true'})
   const ellipse=svg('ellipse'),inner=svg('ellipse'),lowTrack=svg('rect')
   tracks.append(ellipse,inner,lowTrack)
   orbits.append(tracks)
-  const satellites=agents.map(([name,icon,tab=2])=>{
-    const button=action('',()=>{
-      agentPanel()
-      const tabs=contents.querySelectorAll('.locations button')
-      const heading=$('#panelTitle')
-      heading.classList.add('agentTitle')
-      const mark=node('img','')
-      mark.alt='';mark.width=mark.height=36
-      tabs.forEach((item,index)=>item.addEventListener('click',()=>{
-        const brand=['claude-color','openai',tab===2?icon:null][index]
-        if(!brand){
-          heading.textContent='Connect another agent'
-          return
-        }
-        mark.src=storyIcons[brand]
-        heading.replaceChildren(mark,node('span','Connect '+(index===2?name:item.textContent)))
-      }))
-      tabs[tab].click()
-    },'agentMoon')
+  const satellites=agents.map(key=>{
+    const client=mapAgents[key],name=client.moon||client.name,icon=client.orbit||client.logo
+    const button=action('',()=>agentPanel(key),'agentMoon')
     button.title=name
     button.setAttribute('aria-label','MCP setup · '+name)
     const img=node('img','')
@@ -556,6 +548,7 @@ const showStoryScene=(()=>{
   return (frame,s)=>{
     const was=scene
     scene=s
+    if(pendingBadges&&s>=1.35&&s<4.2)warmBadges()
     if(s>=2.5&&s<3.65&&!selected()&&!mapFolded)warmAgents()
     if(selected()||mapFolded||s<=2.1||s>=4.5){
       if(amount||!orbits.hidden||!routes.hidden)hide()

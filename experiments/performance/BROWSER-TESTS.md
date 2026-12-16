@@ -15,7 +15,15 @@ With the demo still running, open a second terminal in the same folder and run
 
 ```sh
 node experiments/performance/browser-matrix.mjs 3211
+node experiments/performance/first-visit.mjs 3211
 ```
+
+The first-visit test holds the map bundle on the browser side so that the
+timing is reproducible even over loopback. It checks an early double Enter
+with Spanish role and city text, an edit that cancels a queued search, a
+suggested role, the filters button, rotation, and a failed bundle download.
+A passing test proves that those interactions survived the delay. It does
+not measure real connection speed or device frame rate.
 
 To collect screenshots or use a local Chrome install, set the relevant variables.
 For example, the following command runs the Chrome checks with screenshots.
@@ -44,6 +52,10 @@ button remain usable after the viewport changes.
   height can change the dimensions reported on one physical model.
 - The translation fixture expands common labels locally. It exercises inline
   wrappers and longer Spanish text without sending a page to a provider.
+- In chapter three, a click or tap must focus the searchable country field.
+  Keyboard navigation changes the suggested country. Only a click, tap
+  or Enter should move the map. The tests exercise Spanish input, dismissal,
+  empty results, arrow navigation and a second destination.
 - The keyboard test replays viewport changes, including horizontal and
   vertical offsets, on an isolated page. Chromium also pans a zoomed page
   through its native compositor. A 464 pixel layout at 125% zoom leaves

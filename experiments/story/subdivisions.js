@@ -142,6 +142,7 @@ const cityBoundaries=(()=>{
     }
     return {clear,select,step,
       get ready(){return !!area},
+      outline(name){return area?.shapes.find(shape=>shape.label[0]===name)?.rings},
       paint(g,project,r,cx,cy,angle){
         if(!area||!strength)return
         g.save()

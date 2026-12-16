@@ -5,7 +5,7 @@
   // The corners switch between the split and map-only layouts. Recentring
   // is a separate operation and must not discard the user's current zoom.
   const fit=$('#fitMap'),more=$('#moreMap'),symbol=fit.querySelector('use')
-  const oldMore=more.onclick,oldSync=syncMobile,oldSheet=setSheet,oldFit=fit.onclick
+  const oldSync=syncMobile,oldSheet=setSheet,oldFit=fit.onclick
   const shrink=document.createElementNS('http://www.w3.org/2000/svg','symbol')
   shrink.id='restoreSplit'
   shrink.setAttribute('viewBox','0 0 24 24')
@@ -26,21 +26,7 @@
   }
   syncMobile=()=>{oldSync();reflect()}
   fit.onclick=()=>setSheet(sheetState()==='map'?'split':'map')
-  more.onclick=event=>{
-    oldMore(event)
-    const box=contents.querySelector('.touchChoices')
-    const share=$('#save'),sound=$('#soundMini')
-    const send=action(share.textContent.trim(),()=>{dialog.close();share.click()})
-    send.disabled=share.disabled
-    const audio=action(sound.dataset.state==='off'?'Turn sound on':'Turn sound off',()=>{
-      dialog.close()
-      sound.click()
-    })
-    box.prepend(send,action('Recenter map',()=>{
-      dialog.close()
-      oldFit()
-    }),...sound.hidden?[]:[audio])
-  }
+  more.onclick=()=>openMapOptions(oldFit)
   reflect()
 
   // Reserve only the floating control footprint during label placement.

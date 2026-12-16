@@ -54,9 +54,15 @@ On the hosted map, visitors can submit a public company website, careers page or
 
 ## Privacy and data
 
-Selection and saved-search preferences use browser storage. A share link exposes the filters you choose to share. Dynamic searches and place suggestions use a form POST. The server needs search filters to serve the request.
+Your shortlist, saved searches and followed companies live in this browser. Sharing a search exposes the filters you include in the link. To return results and place suggestions, the server processes your filters in a POST request.
 
-Weekly demand summaries are disabled by default. If configured, the server counts recognized catalog categories in groups of five, separately for searches with and without results. These summaries omit typed queries, IP addresses, visitor IDs and selected jobs. The browser offers an exclusion setting and the server honors DNT and GPC. The offline reader and its synthetic example are public code. Actual reports and decryption keys remain with the operator.
+Hosts can enable weekly search counts. They are off by default in a new installation. For eligible searches the [classifier](search-demand.mjs) recognizes categories such as a role or an employer. The [counter](map-insights.mjs) saves each category separately, in batches of five searches per week, with separate totals for searches with and without results. These counts exclude the text you typed, IP addresses, visitor IDs, precise coordinates and shortlisted jobs. You can [exclude your searches](public/usage.js) under **Search privacy and this device**. The server also honors Do Not Track and Global Privacy Control.
+
+### What people look for and where employers are hiring
+
+We plan to publish findings from these counts alongside trends in public job postings. For example, we could show which roles people often search for and where the map needs better coverage. A search without results can point to a gap in our catalog. Five searches can come from one person, and an open posting does not tell us who got hired.
+
+We’ll share aggregate findings with the community. The underlying reports and decryption keys stay private. You can inspect [how the counts work](MEDICION-MAPA.md) and try the [offline reader](usage-report.mjs) with synthetic data.
 
 ## License and credits
 

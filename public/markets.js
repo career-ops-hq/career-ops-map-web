@@ -2,16 +2,265 @@
 // Country and profession controls for the story. Keep the example isolated from the
 // visitor’s own filters and the full explorer state.
 const marketNames=new Intl.DisplayNames('en',{type:'region'})
-const countryName=cc=>cc==='XX'?'Unknown country':cc?marketNames.of(cc):'Worldwide'
+// Sort and render the same labels in several places. Translate a region
+// once per page instead of calling Intl for every sort comparison.
+const regionLabels=new Map([['XX','Unknown country']])
+function countryName(cc){
+  if(!cc)return 'Worldwide'
+  if(!regionLabels.has(cc))regionLabels.set(cc,marketNames.of(cc))
+  return regionLabels.get(cc)
+}
 let marketIndex,marketFlight,locationRun=0,storyChoice
 const choice=$('#countryChoice')
-for(const code of mapConfig.codes.slice().sort((a,b)=>countryName(a).localeCompare(countryName(b))))
-  choice.add(new Option(flagText(code,countryName(code)),code))
+choice.append(...mapConfig.codes.slice().sort((a,b)=>countryName(a).localeCompare(countryName(b)))
+  .map(code=>new Option(flagText(code,countryName(code)),code)))
 choice.onchange=()=>{
   locationRun++
   $('#locate').disabled=false
   updateStory(undefined,{cc:choice.value,chosen:true})
 }
+
+// Build this small dictionary only when the country field is first opened.
+// Counts are attached per opening so a new role never shows a previous total.
+function countryDictionary(codes,labels,names,normalize){
+  return codes.map(code=>{
+    const name=labels[0].of(code)
+    const keys=new Set(names({type:'country',name}))
+    for(const language of labels)keys.add(normalize(language.of(code)))
+    return {code,name,keys:[...keys].filter(Boolean)}
+  })
+}
+function filterCountries(countries,query,selectedCode){
+  const rank=item=>{
+    if(!query)return item.code===selectedCode?0:1
+    if(item.code.toLowerCase()===query||item.keys.includes(query))return 0
+    if(item.keys.some(k=>k.startsWith(query)))return 1
+    if(item.keys.some(k=>k.includes(' '+query)))return 2
+    return query.length>=3&&item.keys.some(k=>k.includes(query))?3:-1
+  }
+  // Prefer a complete country name or ISO code to a partial match in a
+  // bigger market. Use job volume only to break ties of equal quality.
+  return countries.map(item=>({...item,rank:rank(item)})).filter(item=>item.rank>=0)
+    .sort((a,b)=>a.rank-b.rank||b.n-a.n||a.name.localeCompare(b.name))
+}
+
+// Keep the original country control as the source for programmatic changes.
+// Search only edits a draft. Click or Enter is the single point of commitment.
+function installCountrySearch(){
+  const shell=node('div','','countryPicker')
+  const flag=node('span','','countryIcon')
+  const touch=action('',()=>open(true),'countryTrigger')
+  touch.setAttribute('aria-haspopup','dialog')
+  const desktop=field()
+  desktop.id='countryInput'
+  const lens=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  lens.setAttribute('aria-hidden','true')
+  lens.innerHTML='<use href="#lens"></use>'
+  shell.append(flag,desktop,touch,lens)
+  choice.after(shell)
+  choice.hidden=true
+
+  let dictionary,session
+  function field(){
+    const input=node('input','','countryField')
+    input.type='text'
+    input.placeholder='Search countries'
+    input.spellcheck=false
+    input.autocomplete='off'
+    input.enterKeyHint='go'
+    input.maxLength=80
+    input.setAttribute('aria-label','Country or territory')
+    input.setAttribute('role','combobox')
+    input.setAttribute('aria-autocomplete','list')
+    input.setAttribute('aria-expanded','false')
+    input.setAttribute('aria-haspopup','listbox')
+    return input
+  }
+  function sync(){
+    const code=choice.value
+    const name=countryName(code)
+    flagLabel(flag,code,'')
+    touch.textContent=name
+    touch.setAttribute('aria-label','Change country, '+name)
+    if(!session)desktop.value=name
+    else session.refresh()
+  }
+  function open(sheet){
+    if(session||dialog.open)return
+    const normalize=typeof EntitySearch==='undefined'?
+      text=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().trim():EntitySearch.norm
+    if(!dictionary){
+      const languages=new Set(['en','es',navigator.language||'en'])
+      const labels=Array.from(languages,language=>new Intl.DisplayNames(language,{type:'region'}))
+      const names=typeof EntitySearch==='undefined'?()=>[]:EntitySearch.names
+      dictionary=countryDictionary(mapConfig.codes,labels,names,normalize)
+    }
+    const input=sheet?field():desktop
+    const menu=node('div','','countryMenu')
+    const summary=node('div','','countryPrompt')
+    const list=node('div','','countryList')
+    const live=node('span','','countryAnnounce')
+    list.id='countryResults'
+    list.setAttribute('role','listbox')
+    list.setAttribute('aria-label','Countries and territories')
+    live.setAttribute('role','status')
+    menu.append(summary,list,live)
+    let stopFit,items=[],cursor=-1,rows=[],counts,fillTimer
+    const events=new AbortController()
+    const listen=(el,name,fn,opts={})=>el?.addEventListener(name,fn,{...opts,signal:events.signal})
+    const mine=session={refresh}
+    if(sheet){
+      dialog.classList.add('countryPanel')
+      panel('Choose a country',null,{inBody:true})
+      const bar=node('div','','countryBar')
+      bar.append(lens.cloneNode(true),input)
+      contents.append(bar,menu)
+      stopFit=trackSearchViewport()
+      listen(dialog,'close',close)
+    }else{
+      document.body.append(menu)
+      // The sticky story page clips overflow. Place the popup in viewport
+      // coordinates instead and keep wheel gestures inside the result list.
+      const bounds=shell.getBoundingClientRect()
+      const above=bounds.top-18,below=innerHeight-bounds.bottom-18
+      const up=below<255&&above>below
+      const width=Math.min(innerWidth-24,Math.max(344,bounds.width))
+      menu.style.width=width+'px'
+      menu.style.left=Math.max(12,Math.min(bounds.left,innerWidth-width-12))+'px'
+      menu.style[up?'bottom':'top']=(up?innerHeight-bounds.top+6:bounds.bottom+6)+'px'
+      menu.style.maxHeight=Math.min(362,up?above:below)+'px'
+      listen(menu,'wheel',e=>e.stopPropagation(),{passive:true})
+      listen(menu,'mousedown',e=>e.preventDefault())
+      listen(document,'pointerdown',e=>{
+        if(!menu.contains(e.target)&&!shell.contains(e.target))close()
+      },{capture:true})
+      listen(window,'scroll',close,{passive:true})
+      listen(window,'resize',close)
+      listen(input,'blur',close)
+    }
+    function close(){
+      if(session!==mine)return
+      events.abort()
+      clearTimeout(fillTimer)
+      session=null
+      menu.remove()
+      input.setAttribute('aria-expanded','false')
+      input.removeAttribute('aria-controls')
+      input.removeAttribute('aria-activedescendant')
+      if(sheet){
+        stopFit(true)
+        dialog.classList.remove('countryPanel')
+        if(dialog.open)dialog.close()
+      }
+      sync()
+    }
+    function choose(i){
+      if(session!==mine||!items[i])return
+      const code=items[i].code
+      close()
+      if(code===choice.value&&storyChoice?.cc===code&&storyModel?.place.code===code&&!$('#locate').disabled)return
+      choice.value=code
+      sync()
+      choice.dispatchEvent(new Event('change',{bubbles:true}))
+    }
+    function point(i){
+      if(!items.length)return
+      rows[cursor]?.setAttribute('aria-selected','false')
+      cursor=Math.max(0,Math.min(i,items.length-1))
+      if(!rows[cursor])appendRows()
+      const row=rows[cursor]
+      row.setAttribute('aria-selected','true')
+      input.setAttribute('aria-activedescendant',row.id)
+      // Scroll only the popup. scrollIntoView could move the story camera.
+      const y=row.offsetTop
+      if(y<list.scrollTop)list.scrollTop=y
+      else if(y+row.offsetHeight>list.scrollTop+list.clientHeight)
+        list.scrollTop=y+row.offsetHeight-list.clientHeight
+    }
+    // Keep the first tap and clearing the input cheap on slower phones.
+    // Complete the list after typing settles, or as soon as the visitor
+    // starts to scroll. All candidates participate in ranking from the start.
+    function appendRows(limit=items.length){
+      if(rows.length>=limit)return
+      const fragment=document.createDocumentFragment()
+      for(let i=rows.length;i<limit;i++){
+        const {name,code,n}=items[i]
+        const row=node('div','','countryOption')
+        row.id='market-'+code
+        row.dataset.index=i
+        row.setAttribute('role','option')
+        row.setAttribute('aria-selected','false')
+        row.setAttribute('aria-posinset',i+1)
+        row.setAttribute('aria-setsize',items.length)
+        if(code===choice.value)row.setAttribute('aria-current','true')
+        const label=flagLabel(node('span','','countryLabel'),code,name)
+        const jobs=node('span',jobCountText(n),'countryJobs')
+        const key=node('kbd','Enter ↵')
+        key.setAttribute('aria-hidden','true')
+        row.append(label,jobs,key)
+        rows.push(row)
+        fragment.append(row)
+      }
+      list.append(fragment)
+    }
+    function render(){
+      const query=normalize(input.value)
+      items=filterCountries(counts,query,choice.value)
+      const total=items.length
+      summary.textContent=total?(query?'Matching countries':'Countries by job count'):'No country found'
+      live.textContent=total===1?'1 match':fmt(total)+' matches'
+      input.removeAttribute('aria-activedescendant')
+      cursor=-1
+      clearTimeout(fillTimer)
+      rows=[]
+      list.replaceChildren()
+      if(!total){
+        list.append(node('div','Try a country name or two-letter code.','countryEmpty'))
+        return
+      }
+      appendRows(Math.min(24,total))
+      if(rows.length<total)fillTimer=setTimeout(appendRows,240)
+      list.scrollTop=0
+      point(0)
+    }
+    function refresh(){
+      const totals=new Map(storyModel?.world.countries.map(p=>[p.code,p.n]))
+      counts=dictionary.map(e=>({...e,n:totals.get(e.code)||0}))
+      render()
+    }
+    listen(list,'scroll',()=>{if(list.scrollTop>0)appendRows()},{passive:true})
+    listen(list,'click',e=>{
+      const row=e.target.closest('[role=option]')
+      if(row)choose(Number(row.dataset.index))
+    })
+    listen(input,'input',render)
+    listen(input,'keydown',e=>{
+      if(e.isComposing||e.keyCode===229)return
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return}
+      if(e.key==='Enter'){e.preventDefault();choose(cursor);return}
+      if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return
+      e.preventDefault()
+      point(cursor+(e.key==='ArrowDown'?1:-1))
+    })
+    input.value=''
+    input.setAttribute('aria-expanded','true')
+    input.setAttribute('aria-controls',list.id)
+    refresh()
+    input.focus({preventScroll:true})
+  }
+  desktop.onfocus=desktop.onclick=()=>open(false)
+  desktop.onkeydown=e=>{
+    if(session||e.ctrlKey||e.altKey||e.metaKey||e.isComposing)return
+    if(e.key.length===1||['Enter','Backspace','ArrowDown','ArrowUp'].includes(e.key)){
+      if(e.key.length!==1)e.preventDefault()
+      open(false)
+    }
+  }
+  sync()
+  return sync
+}
+const syncCountrySearch=installCountrySearch()
+
 const professionGroups=mapConfig.professions||[]
 const roleChoices=professionGroups.flatMap(group=>group.roles)
 // The same small line drawing identifies a field in the strip and the picker.
@@ -208,35 +457,37 @@ async function localExample(world,global,example,opts,get,signal){
   }
   if(opts.point)source=city?'Nearest city with matches · location stays on device':'Located on this device'
   const localChoice=!!city&&(!!opts.point||String(city.id)===wanted)
-  return {place,city:city||null,local,data,widen,source,localChoice,titles:market?.titles||[]}
+  return {place,city:city||null,local,data,widen,source,localChoice,titles:market?.titles||[],
+    ...cityAlternative(city,cities,localChoice)}
+}
+
+// The line of copy and the second label on the map must refer to the same
+// city. Prefer a nearby option after an explicit choice and volume elsewhere.
+function cityAlternative(city,cities,localChoice){
+  if(!city)return {}
+  const other=cities.find(p=>p.id!==city.id)
+  if(!other)return {}
+  if(!localChoice)return {alternative:other}
+  let nearest=Infinity,alternative=other
+  for(const p of cities){
+    if(p.id===city.id)continue
+    const d=distanceTo(city,p)
+    if(d<nearest){nearest=d;alternative=p}
+  }
+  const distance=12742*Math.asin(Math.sqrt(Math.min(1,nearest)))
+  return distance<=100?{alternative,km:Math.round(distance)}:{alternative:other}
 }
 
 // The CTA opens the selected city. Lead with its count and name the wider
 // market separately. Jobs can list more than one city, so never add the counts.
 function cityInsight(caption,model){
-  const {place,city,filters,data,localChoice}=model
+  const {place,city,filters,data,alternative,km}=model
   const role=filters.scope==='title'&&filters.q?.length<=30?filters.q:''
   const label=role?fmt(city.n)+' '+role+(city.n===1?' job':' jobs'):jobCountText(city.n)
   caption.append(node('strong',label+' in '+cityLabel(city)))
   const context=node('span','','cityContext')
   context.append(fmt(data.countryCount)+' across ',flagLabel(node('bdi',''),place.code,place.name))
-  const cities=data.local.places
-  const other=cities.find(p=>p.id!==city.id)
-  if(other){
-    // With an explicit city, prefer an alternative in reach of our radius
-    // controls. A country example instead shows another large hiring city.
-    let alternative=other,km
-    if(localChoice){
-      let nearest=Infinity
-      for(const p of cities){
-        if(p.id===city.id)continue
-        const d=distanceTo(city,p)
-        if(d<nearest){nearest=d;alternative=p}
-      }
-      const distance=12742*Math.asin(Math.sqrt(Math.min(1,nearest)))
-      if(distance<=100)km=Math.round(distance)
-      else alternative=other
-    }
+  if(alternative){
     context.append(' · '+fmt(alternative.n)+' in '+cityLabel(alternative))
     if(km){
       context.append(' ('+fmt(km)+' km)')
@@ -252,6 +503,7 @@ function cityCopy(model){
   const {place,city,filters,world,global,data,source,widen,titles,ctx}=model
   const cc=place.code,count=data.countryCount
   choice.value=cc
+  syncCountrySearch()
   const places=data.local.places
   const detail=city?fmt(places.length)+(places.length===1?' city':' cities')+' with postings':''
   $('#marketSource').textContent=[source,detail].filter(Boolean).join(' · ')

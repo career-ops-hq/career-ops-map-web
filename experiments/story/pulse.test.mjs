@@ -152,3 +152,27 @@ test('interruption during the charge prevents a late flash',t=>{
   fire(2.8,true)
   assert($('.sharePulse'))
 })
+
+test('wave reveals the nearest contributors first, followed by the count and invitation',t=>{
+  const {w,$,shots,fire}=fixture(t)
+  const crew=w.document.createElement('div')
+  crew.className='builders'
+  crew.innerHTML='<a class="portrait"></a><a class="portrait"></a><a class="portrait"></a><button class="meetPeople"></button>'
+  $('#boardCount').before(crew)
+  const faces=[...crew.querySelectorAll('a')]
+  // One hidden face and two visible faces. The globe is to their right.
+  faces.forEach((face,i)=>face.getBoundingClientRect=()=>({left:110+44*i,top:460,width:i===2?0:44,height:44}))
+  fire(1.4,true)
+  assert($('#shared.awaitShare'))
+  fire(2.78,true)
+  assert(!$('#shared.awaitShare'))
+  const sequence=[faces[1],faces[0],$('.meetPeople'),$('#boardCount'),$('#shared [data-add-board]')]
+  const times=sequence.map(el=>shots.find(a=>a.el===el).options.delay)
+  assert(times.every((ms,i)=>!i||ms>times[i-1]))
+  assert(!shots.some(a=>a.el===faces[2]))
+  assert.deepEqual([...crew.querySelectorAll('a')],faces)
+  fire(0,false)
+  assert(shots.every(a=>a.cancelled))
+  fire(1.5,false)
+  assert(!$('#shared.awaitShare'))
+})

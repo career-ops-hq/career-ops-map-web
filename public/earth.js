@@ -352,7 +352,7 @@ function makeEarth(canvas, select, still=false) {
   let gridForLabels=labelGrid(1)
   let opening,background,region,frameView,returning=false,alignment=0,scene=0,spark=0
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
-  let w,h,r,cx,cy,dpr,dirty=true,paused=still||motion.matches
+  let w,h,r,cx,cy,dpr,dirty=true,suspended=false,paused=still||motion.matches
   let lon=-19,lat=25,zoom=1,goal=null,active='',over='',press=null
   const flat=()=>!still&&innerWidth<1000&&document.body.classList.contains('exploring')
   const defaultWorld={x:4,y:18,z:1.75,auto:true}
@@ -1011,9 +1011,11 @@ function makeEarth(canvas, select, still=false) {
       boxes=[];layoutDots=tip=tipTarget=null
     }
     ctx.globalAlpha=1
-    if((!world&&!paused&&(light>0||animateSearch))||goal||unfold)start()
+    if((!world&&!paused&&!suspended&&(light>0||animateSearch))||goal||unfold)start()
   }
-  function start(){if(!covered&&!controlled&&!still&&!frame&&visible&&!document.hidden)frame=requestAnimationFrame(render)}
+  // A visibility notification can precede the initial measurement. size()
+  // schedules the first paint once a projection with a radius exists.
+  function start(){if(frameView&&!covered&&!controlled&&!still&&!frame&&visible&&!document.hidden)frame=requestAnimationFrame(render)}
   // Picking must be a read of the visible frame. A hover should never change the
   // projection, selection or ranking used by the base labels.
   function at(x,y){
@@ -1113,7 +1115,15 @@ function makeEarth(canvas, select, still=false) {
   new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)start();else{cancelAnimationFrame(frame);frame=0}}).observe(canvas)
   document.addEventListener('visibilitychange',start)
   }
-  size()
+  // The opening deck and mobile controls are installed by deferred scripts.
+  // Wait for their final geometry instead of measuring a provisional canvas,
+  // repainting it, and immediately resizing it again before first paint.
+  let preparing=!still&&document.body?.classList.contains('firstVisit')&&storyCanvas(canvas)
+  if(preparing)window.addEventListener('DOMContentLoaded',()=>{
+    preparing=false
+    size()
+  },{once:true})
+  else size()
   return {
     paintOrbit,
     // Once the full-height projection covers the stage, only it needs
@@ -1136,7 +1146,7 @@ function makeEarth(canvas, select, still=false) {
     },
     get opening(){return opening},
     refreshFrame(){frameView=null;compose(alignment,scene,spark)},
-    set opening(value){opening=value;size()},
+    set opening(value){opening=value;if(!preparing)size()},
     compose,
     flat,
     // Layout can switch from the split explorer to the full-width story
@@ -1258,6 +1268,7 @@ function makeEarth(canvas, select, still=false) {
       canvas.inert=false;canvas.style.visibility=base.style.visibility=''
       start()
     },
+    suspend(v){suspended=v;if(!v){prev=0;start()}},
     pause(v){paused=v;start()}
   }
 }

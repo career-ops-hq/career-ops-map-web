@@ -83,7 +83,7 @@ function chooseTouchPoint(x,y,label,marks,land,choose){
     return true
   }
   const countries=!!near[0].p.code
-  panel(countries?'Choose a country':'Choose a city')
+  panel(countries?'Choose a country':'Choose a city',null,{compact:true})
   const box=node('div','','touchChoices')
   for(const {p} of near){
     const b=action('',()=>{dialog.close();choose(p)})
@@ -193,26 +193,77 @@ $('#openFilters').onclick=()=>{
   },'primary'))
   contents.append(box)
 }
-// Group secondary actions in one menu to leave the canvas and primary navigation
-// accessible on narrow screens.
-$('#moreMap').onclick=()=>{
-  panel('Map options')
-  const box=node('div','','touchChoices')
-  function item(label,target){
-    const el=$(target),b=action(label,()=>{dialog.close();el.click()})
-    b.disabled=el.disabled;box.append(b)
+// The menu reuses the real explorer actions. Build it on demand so the
+// labels, sound and selection count describe this search, even on return
+// from another sheet. Keep the primary toolbar free of duplicate controls.
+function openMapOptions(recenter){
+  panel('Map options',null,{compact:true})
+  const box=node('div','','touchChoices mapChoices')
+  const paths={
+    share:'M12 16V3m-5 5 5-5 5 5M6 11H4v10h16V11h-2',
+    save:'M18 5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16l6-4 6 4Z',
+    saved:'M5 12l5 5L20 6',
+    center:'M12 2v4m0 12v4M2 12h4m12 0h4M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0M10 12a2 2 0 1 1 4 0 2 2 0 1 1-4 0',
+    sound:'M3 9h4l5-4v14l-5-4H3ZM16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12',
+    muted:'M3 9h4l5-4v14l-5-4H3ZM16 10l5 5m0-5-5 5',
+    reset:'M3 5v5h5m-5 0a9 9 0 1 1 2 8',
+    agent:'M10 4l2.2 6.8L19 13l-6.8 2.2L10 22l-2.2-6.8L1 13l6.8-2.2ZM19 2v6m-3-3h6',
+    info:'M3 12a9 9 0 1 1 18 0 9 9 0 1 1-18 0M12 11v5m0-9v.5'
   }
-  item(findSaved(state)?'Remove from saved':'Save this search','#bookmark')
-  if(shortlist.active)box.append(action('My shortlist · '+shortlist.count,()=>shortlist.show(()=>$('#moreMap').click())))
-  item('Saved searches','#library')
-  item('Reset search','#reset')
-  item(paused?'Play motion':'Pause motion','#pauseMap')
-  item('Search and evaluate in career-ops 2.0 →','.footnote [data-integrated]')
-  item('Search from your AI agent ↗','.footnote [data-agent]')
-  box.append(action('About these numbers',()=>{
-    panel('About these numbers',()=>$('#moreMap').click())
+  function group(label,kind='optionRows'){
+    const el=node('div','',kind)
+    el.setAttribute('role','group')
+    el.setAttribute('aria-label',label)
+    box.append(el)
+    return el
+  }
+  function item(parent,name,label,doIt,style=''){
+    const el=typeof doIt==='string'?$(doIt):null
+    const button=action('',el?()=>{dialog.close();el.click()}:doIt,style)
+    if(el)button.disabled=el.disabled
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg')
+    svg.setAttribute('aria-hidden','true')
+    if(paths[name]){
+      svg.setAttribute('viewBox','0 0 24 24')
+      const path=document.createElementNS(ns,'path')
+      path.setAttribute('d',paths[name])
+      svg.append(path)
+    }else{
+      const use=document.createElementNS(ns,'use')
+      use.setAttribute('href','#'+name)
+      svg.append(use)
+    }
+    button.append(svg,node('span',label))
+    parent.append(button)
+    return button
+  }
+  const quick=group('This search','optionTiles')
+  item(quick,'share',$('#save').textContent.trim(),'#save')
+  const saved=findSaved(state)
+  item(quick,saved?'saved':'save',saved?'Unsave':'Save search','#bookmark',saved?'isSaved':'')
+  if(shortlist.active){
+    const show=item(quick,'briefcase','My shortlist',()=>shortlist.show(()=>$('#moreMap').click()),'hasJobs')
+    show.append(node('small',String(shortlist.count)))
+  }
+  const map=group('Map and saved searches')
+  item(map,'rows','Saved searches','#library','nextOption')
+  item(map,'center','Recenter map',()=>{dialog.close();recenter()})
+  const sound=$('#soundMini')
+  if(!sound.hidden){
+    const off=sound.dataset.state==='off'
+    item(map,off?'muted':'sound',off?'Turn sound on':'Turn sound off','#soundMini')
+  }
+  item(map,paused?'play':'pause',paused?'Play motion':'Pause motion','#pauseMap')
+  const career=group('Next steps')
+  item(career,'briefcase','Evaluate jobs in career-ops','.footnote [data-integrated]','coreOption nextOption')
+  item(career,'agent','Search from your AI agent','.footnote [data-agent]','nextOption')
+  const bottom=group('Help and reset','optionFooter')
+  item(bottom,'info','About these numbers',()=>{
+    panel('About these numbers',()=>$('#moreMap').click(),{compact:true})
     contents.append(node('p',$('#method').firstChild?.textContent||''))
     searchCounts.preferenceUI(contents)
-  },'textLink'))
+  })
+  item(bottom,'reset','Reset search','#reset')
   contents.append(box)
 }
+$('#moreMap').onclick=()=>openMapOptions(()=>visibleMap().reset())

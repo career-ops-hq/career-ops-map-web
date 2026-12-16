@@ -62,15 +62,56 @@ function returnToStep(render,selector){
     dialog.scrollTop=top
   }
 }
-function panel(title,back,job){
-  // Back can move from setup to a previous step without closing the dialog.
-  // Remove its toolbar title first to keep aria-labelledby unambiguous.
-  if(dialog.classList.contains('setupPanel')){
-    dialog.querySelector('.dialogBar #panelTitle')?.remove()
-    dialog.classList.remove('setupPanel')
+// Search, company intake and country selection share the available screen while
+// a keyboard, address bar or pinch gesture changes the visual viewport.
+function trackSearchViewport(){
+  const viewport=window.visualViewport
+  // Zoom, input focus and the keyboard can pan the visible part of a phone
+  // independently of the layout viewport. Follow both axes without cancelling
+  // zoom or scrolling the page underneath the dialog.
+  let fitFrame=0
+  function fit(){
+    fitFrame=0
+    const width=viewport?.width||innerWidth,height=viewport?.height||innerHeight
+    const left=Math.max(0,viewport?.offsetLeft||0),top=Math.max(0,viewport?.offsetTop||0)
+    dialog.classList.toggle('mobileSearch',width<1000)
+    dialog.classList.toggle('compactSearch',height<510)
+    dialog.classList.toggle('shortSearch',height<305)
+    dialog.style.setProperty('--search-width',width+'px')
+    dialog.style.setProperty('--search-height',height+'px')
+    dialog.style.setProperty('--search-left',left+'px')
+    dialog.style.setProperty('--search-offset',top+'px')
   }
+  function scheduleFit(){
+    if(!fitFrame)fitFrame=requestAnimationFrame(fit)
+  }
+  fit()
+  viewport?.addEventListener('resize',scheduleFit)
+  viewport?.addEventListener('scroll',scheduleFit)
+  window.addEventListener('resize',scheduleFit)
+  return current=>{
+    viewport?.removeEventListener('resize',scheduleFit)
+    viewport?.removeEventListener('scroll',scheduleFit)
+    window.removeEventListener('resize',scheduleFit)
+    if(fitFrame)cancelAnimationFrame(fitFrame)
+    if(!current)return
+    dialog.classList.remove('mobileSearch','compactSearch','shortSearch')
+    for(const key of ['width','height','left','offset'])dialog.style.removeProperty('--search-'+key)
+  }
+}
+// Every step uses the same native dialog. Long tasks keep their toolbar
+// in place, including after Back. A short confirmation can use the space
+// around it. Search and job headers have their own focus and logo slots.
+let stopFormFit
+function panel(title,back,{job,compact=false,inBody=false,editable=false}={}){
+  // A step can replace a form without closing the native dialog first.
+  stopFormFit?.(true)
+  stopFormFit=editable?trackSearchViewport():null
   if(dialog.classList.contains('shortlistPanel'))shortlist.teardown()
+  dialog.querySelector('.dialogBar #panelTitle')?.remove()
+  dialog.classList.remove('setupPanel','agentPanel')
   const followup=dialog.open&&!!back&&dialog.classList.contains('jobFlow')
+  dialog.classList.toggle('compactPanel',!!compact&&!followup)
   dialog.classList.toggle('jobFlow',!!job||followup)
   dialog.querySelector('.brandMark')?.remove()
   dialog.classList.toggle('jobPanel',!!job)
@@ -80,7 +121,9 @@ function panel(title,back,job){
   if(job?.brand?.mark||job?.logo)$('#dismiss').before(jobMark(job))
   const h=node('h2',title)
   h.id='panelTitle';h.tabIndex=-1
-  contents.replaceChildren(h)
+  contents.replaceChildren()
+  if(job||inBody)contents.append(h)
+  else $('#dismiss').before(h)
   $('#notice').textContent=''
   $('#panelBack').hidden=!back
   $('#panelBack').onclick=back||null
@@ -103,6 +146,8 @@ dialog.addEventListener('click',e=>{
 })
 dialog.addEventListener('close',()=>{
   if(dialog.open)return
+  stopFormFit?.(true)
+  stopFormFit=null
   if(overlayStep){
     overlayStep=false
     const {detail,related,...under}=history.state||{}
@@ -139,7 +184,7 @@ function detail(c,context,record=true,previous,restoreId){
   }
   const ctx=context||{data:last,filters:state,tab:view}
   const back=()=>detail(c,ctx,false,previous)
-  panel(c.title,previous?.back,c)
+  panel(c.title,previous?.back,{job:c})
   if(dialog.open){
     atlas.locations([])
     regional.lights(last?.comparison||[])
@@ -279,33 +324,6 @@ function integratedSearch(requested){
 }
 for(const button of document.querySelectorAll('[data-integrated]'))button.onclick=integratedSearch
 
-// The setup instructions vary by client. The endpoint and current search remain
-// common so switching tabs cannot silently change the example.
-function agentPanel(){
-  panel('Connect your AI agent')
-  const url='https://mcp.career-ops.org/mcp'
-  const setup=[
-    ['Claude Code','Run in your terminal.','claude mcp add --transport http career-ops-map '+url,'Type /mcp and check that career-ops-map is connected.'],
-    ['Codex','Add to ~/.codex/config.toml.','[mcp_servers.career-ops-map]\nurl = "'+url+'"','Run codex mcp list to check the entry.'],
-    ['Other agents','Add a remote HTTP MCP server in your agent’s settings.',url,'Check the server status in settings.']
-  ]
-  const tabs=node('div','','locations'),body=node('div','')
-  function choose(i){
-    const [,how,config,check]=setup[i]
-    Array.from(tabs.children).forEach((el,j)=>el.setAttribute('aria-pressed',String(i===j)))
-    body.replaceChildren(node('p',how),snippet('Copy configuration',config,'mcp_config_copied'),node('p',check+' Ask your agent to run search_postings and confirm it returns original posting links.'))
-  }
-  setup.forEach(([label],i)=>tabs.append(action(label,()=>choose(i))))
-  choose(0)
-  contents.append(node('p','career-ops 2.0 has this search built in. To search from another agent, connect it to the same MCP server. No account or key required.'),tabs,body)
-  const local=!selected()&&storyModel&&currentChapter>=4?storyModel.ctx:null
-  const query=currentSearch(local)
-  contents.append(node('h3',local?'Continue this search':'Try a search'),snippet('Copy current search','Use the career-ops Map to '+query.replace(/^./,s=>s.toLowerCase())+'. Include the original posting links.'),
-    node('p','Try “Which companies are hiring designers in Toronto?” or “Show me remote engineering roles in Germany.”'),
-    node('h3','Privacy'),node('p','The MCP server receives search filters and your network address. Leave personal information out of searches. Your AI provider sees the conversation. Results may differ if the catalog has been updated.'))
-}
-for(const button of document.querySelectorAll('[data-agent]'))button.onclick=agentPanel
-
 function shareCaption({data,filters},job){
   const {city,countries,comparison,matches,meta}=data
   const area=city?city.name+', '+city.country+(+filters.radius?' · '+filters.radius+' km':''):countries.find(c=>c.code===filters.country)?.name||filters.country||'Worldwide'
@@ -330,7 +348,7 @@ function sharePanel(ctx={data:last,filters:state,tab:view},job,back){
   const url=new URL(path,location.origin)
   const text=ctx.company?ctx.company.name+' · '+orgLine(ctx.company)+' · career-ops Map':shareCaption(ctx,job)
   const social=socialLinks(url,text)
-  panel(ctx.company?'Share '+ctx.company.name:job?'Share this job':ctx.data.comparison?'Share comparison':'Share map',back)
+  panel(ctx.company?'Share '+ctx.company.name:job?'Share this job':ctx.data.comparison?'Share comparison':'Share map',back,{compact:true})
   const channels=node('div','','shareChannels')
   for(const [key,label] of [['linkedin','LinkedIn'],['x','X (Twitter)'],['whatsapp','WhatsApp']]){
     const a=external(label,social.channels[key],'quiet')

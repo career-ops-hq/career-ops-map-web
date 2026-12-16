@@ -385,7 +385,7 @@
     let localCounts=null,typed,typingTimer,typingRequest,fix,shardRequest,menu,target,fragment,submitting
     const mine=session={}
     const active=()=>session===mine&&dialog.open&&dialog.classList.contains('entityDialog')
-    panel('Search the map')
+    panel('Search the map',null,{inBody:true})
     dialog.classList.add('entityDialog')
     const input=node('input','','entityInput'),rail=node('div','','entityRail')
     const bar=node('div','','entityBar'),box=node('div','','entityList'),foot=node('div','','entityFoot')
@@ -426,44 +426,17 @@
     const mapButton=action('Show my map →',()=>commit(),'primary entityMap')
     foot.append(status,keep,submit,mapButton)
     contents.append(rail,bar,heading,box,mode,customize,foot,announce)
-    const viewport=window.visualViewport
-    // Zoom, input focus and the keyboard can pan the visible part of a phone
-    // independently of the layout viewport. Follow both axes without cancelling
-    // zoom or scrolling the page underneath the dialog.
-    let fitFrame=0
-    function fit(){
-      fitFrame=0
-      const width=viewport?.width||innerWidth,height=viewport?.height||innerHeight
-      const left=Math.max(0,viewport?.offsetLeft||0),top=Math.max(0,viewport?.offsetTop||0)
-      dialog.classList.toggle('mobileSearch',width<1000)
-      dialog.classList.toggle('compactSearch',height<510)
-      dialog.classList.toggle('shortSearch',height<305)
-      dialog.style.setProperty('--search-width',width+'px')
-      dialog.style.setProperty('--search-height',height+'px')
-      dialog.style.setProperty('--search-left',left+'px')
-      dialog.style.setProperty('--search-offset',top+'px')
-    }
-    function scheduleFit(){
-      if(!fitFrame)fitFrame=requestAnimationFrame(fit)
-    }
-    fit()
-    viewport?.addEventListener('resize',scheduleFit)
-    viewport?.addEventListener('scroll',scheduleFit)
-    window.addEventListener('resize',scheduleFit)
+    const stopFit=trackSearchViewport()
     // Release all session listeners, timers and reads on close. A stale close event
     // must not reset a replacement session.
     function dispose(){
-      viewport?.removeEventListener('resize',scheduleFit)
-      viewport?.removeEventListener('scroll',scheduleFit)
-      window.removeEventListener('resize',scheduleFit)
-      if(fitFrame)cancelAnimationFrame(fitFrame)
+      stopFit(session===mine)
       request?.abort()
       shardRequest?.abort()
       cancelSubmit()
       stopTyping()
       if(session===mine){
-        dialog.classList.remove('entityDialog','mobileSearch','compactSearch','shortSearch')
-        for(const key of ['width','height','left','offset'])dialog.style.removeProperty('--search-'+key)
+        dialog.classList.remove('entityDialog')
         session=null
         visibleMap().highlight('')
       }

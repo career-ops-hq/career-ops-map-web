@@ -81,6 +81,15 @@ function createSharePulse(){
     const end=Math.max(radius+1,far*1.14)
     const duration=W<600?510:590
     const boxes=words.map(word=>word.getBoundingClientRect())
+    // Read the visible portraits only at release. The crest reaches the
+    // rightmost person first on a wide screen and spreads from the middle
+    // on a phone. Keep contribution order and keyboard order unchanged.
+    const crew=Array.from(section.querySelectorAll('.builders .portrait'),el=>{
+      const r=el.getBoundingClientRect()
+      const d=Math.hypot(r.left+r.width/2-x,r.top+r.height/2-y)
+      return r.width&&r.height?{el,d}:null
+    }).filter(Boolean).sort((a,b)=>a.d-b.d)
+    const label=section.querySelector('.meetPeople')
     // The expanding crest starts at exactly the last projected position.
     // Leave some warmth on the limb while the faster crest moves away.
     const wave=ring.animate(discharge.map(([offset,t,opacity])=>({
@@ -117,9 +126,38 @@ function createSharePulse(){
         if(delay+640>finish){last=highlight;finish=delay+640}
       }
     }
+    if(label&&!section.matches(':focus-within')){
+      // A small gap makes individual faces legible even when the wave
+      // reaches several at once. Reserve their final layout throughout.
+      let at=-80
+      const reveal=(el,delay,portrait=false)=>{
+        if(!el)return
+        const duration=portrait?450:360
+        const frames=portrait?[
+          {opacity:0,visibility:'hidden',transform:'scale(.72)'},
+          {opacity:1,visibility:'visible',transform:'scale(1.09)',offset:.57},
+          {opacity:1,visibility:'visible',transform:'scale(1)'}
+        ]:[{opacity:0,visibility:'hidden'},{opacity:1,visibility:'visible'}]
+        const effect=el.animate(frames,{delay,duration,easing:'ease-out',fill:'backwards'})
+        animations.push(effect)
+        if(delay+duration>finish){last=effect;finish=delay+duration}
+      }
+      for(const {el,d} of crew){
+        at=Math.max(at+80,duration*pulseArrival((d-radius)/(end-radius)))
+        reveal(el,at,true)
+      }
+      reveal(label,at+200)
+      reveal(section.querySelector('#boardCount'),at+590)
+      reveal(section.querySelector('[data-add-board]'),at+770)
+      reveal(section.querySelector('.storyBridge'),at+840)
+    }
     last.onfinish=clear
   }
   return (spark,active,frame)=>{
+    // On a direct skip, manual control or reduced motion the actions are
+    // available immediately. Never make a link depend on a timer firing.
+    const waiting=!!spark&&spark<releaseSpark&&active&&!interrupted&&!lit
+    section.classList.toggle('awaitShare',!!waiting)
     if(!spark||spark<=1){
       clear()
       interrupted=false

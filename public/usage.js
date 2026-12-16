@@ -32,6 +32,14 @@ const searchCounts=(()=>{
     const note=document.createElement('span')
     note.className='countsInfo'
     note.textContent='To improve job coverage, the map can count searches by category, results and response time. Only weekly groups of five or more are saved. These statistics exclude typed text, IP addresses and visitor IDs.'
+    // Link to the public explanation beside every copy of the setting.
+    // The destination is static. Never send the search or the current URL.
+    const details=document.createElement('a')
+    details.href='https://github.com/career-ops-hq/career-ops-map-web/blob/main/README.md#privacy-and-data'
+    details.target='_blank'
+    details.rel='noopener noreferrer'
+    details.textContent='How we count searches · GitHub ↗'
+    note.append(' ',details)
     const label=document.createElement('label')
     label.className='insightsChoice'
     const box=document.createElement('input')
