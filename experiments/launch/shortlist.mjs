@@ -139,6 +139,50 @@ export async function checkShortlist({w,d,$,js,wait,layout,desktop,canvases,out,
   assert(!js('shortlist.active'))
   assert(!$('.pickBar'))
   assert(!w.location.href.includes(encodeURIComponent(first.url)))
+  // Three links can cover eight distinct places. A shared city can match
+  // all three, and a country-only posting must never invent a city there.
+  const london={id:2643743,name:'London',country:'GB',lat:51.5,lon:-.13}
+  const berlin={id:2950159,name:'Berlin',country:'DE',lat:52.52,lon:13.4}
+  const dublin={id:2964574,name:'Dublin',country:'IE',lat:53.35,lon:-6.26}
+  const jobs=[[london,berlin,dublin],[dublin],[dublin]].map((locations,i)=>({
+    url:'https://example.org/position/'+i,company:'Employer '+i,title:'Role '+i,
+    geo:i===2?'BG DE ES GB IE PL':'',locations
+  }))
+  const replaceJobs=jobs=>anotherTab(JSON.stringify({version:1,jobs}))
+  const numbers=()=>[...d.querySelectorAll('.chosenJobs .inPlace .jobNumber')].map(e=>Number(e.textContent))
+  replaceJobs(jobs)
+  $('.reviewSelection').click()
+  assert.match($('.chosenSummary').textContent,/3 jobs saved · 8 locations/)
+  assert.equal($('.placeCaption small').textContent,'Location 1 of 8 · Job 1')
+  assert.deepEqual(numbers(),[1])
+  assert.equal($('.moreJobPlaces').textContent,'+5 countries')
+  assert.equal($('.chosenJobs li').querySelectorAll('.locatePick').length,3)
+  const brief=$('.comparisonText pre').textContent
+  assert.deepEqual(JSON.parse(brief.split('\n\n').at(-1)),jobs.map(({url})=>({url})))
+  $('.placeNext').click()
+  assert.equal($('.placeCaption strong').textContent,'Berlin, DE')
+  $('.placeNext').click()
+  assert.deepEqual(numbers(),[1,2,3])
+  assert.equal($('.placeCaption small').textContent,'Location 3 of 8 · All 3 jobs')
+  assert.equal(d.querySelectorAll('.locatePick[aria-current="location"]').length,3)
+  $('.moreJobPlaces').click()
+  assert.equal(d.querySelectorAll('.otherPlaces .locatePick').length,5)
+  $('.otherPlaces .locatePick:nth-child(3)').click()
+  assert.equal($('.placeCaption strong').textContent,'Spain · Country only')
+  assert.deepEqual(numbers(),[3])
+  $('.moreJobPlaces').click()
+  assert.equal($('.locatePick[aria-current]').textContent,'Spain')
+  assert.equal($('.comparisonText pre').textContent,brief)
+  assert.equal($('.copyComparison').textContent,'Copy all 3 jobs for career-ops')
+  $('.removeChosen').click()
+  assert.deepEqual(numbers(),[2])
+  assert.equal($('.placeCaption strong').textContent,'Spain · Country only')
+  replaceJobs([jobs[1],{...jobs[0],locations:[]}])
+  assert.match($('.comparePrivacy').textContent,/1 job has no mapped location/)
+  assert.deepEqual(numbers(),[1])
+  assert.equal($('.copyComparison').textContent,'Copy all 2 jobs for career-ops')
+  anotherTab(null)
+  await ready()
   assert.deepEqual(errors,[])
   console.log('Verified',screen,'review map and list, original links, restore, cross-tab clearing, layouts:',metrics.length)
 }

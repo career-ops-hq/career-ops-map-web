@@ -318,7 +318,7 @@ function backToStory(){
     }catch{document.documentElement.classList.remove('storyReturn')}
   }
   change()
-  const surface=scrollY>=anchors[lastChapter]?$('#afterStory'):$('.journey')
+  const surface=reachedChapter(scrollY,lastChapter)?$('#afterStory'):$('.journey')
   if(!surface.animate)return done()
   task.fade=surface.animate([{opacity:.4},{opacity:1}],{duration:270,easing:'ease-out'})
   task.fade.finished.then(done,done)

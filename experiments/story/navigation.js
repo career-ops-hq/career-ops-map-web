@@ -1,49 +1,7 @@
 'use strict'
-// Customize the base chapter navigator on smaller viewports. Keep gesture
-// interruption, resize handling and map-only controls in one place.
+// The story controls use the same chapter navigator at every width.
+// Only the mobile explorer needs additional controls.
 ;(()=>{
-  const phone=matchMedia('(max-width: 999px)')
-  const originalTravel=goToChapter
-  let trip
-  function stop(){
-    if(trip)cancelAnimationFrame(trip.frame)
-    trip=null
-  }
-  // An iOS toolbar resize or a fractional scroll offset is not an interruption.
-  // Keep the destination chapter and resolve its current anchor on each frame.
-  // A new gesture, on the other hand, must immediately hand control back.
-  for(const type of ['touchstart','pointerdown','wheel','keydown','hashchange','popstate','pagehide'])
-    addEventListener(type,stop,{capture:true,passive:true})
-  phone.addEventListener('change',stop)
-  function advance(now){
-    if(!trip||selected()||dialog.open)return stop()
-    const {index,from,focus,start,duration}=trip
-    const t=paused||motion.matches?1:clamp((now-start)/duration)
-    if(t===1){
-      stop()
-      measureStory()
-      scrollTo(0,anchors[index])
-      arrive(index,focus)
-    }else{
-      scrollTo(0,blend(from,anchors[index],chapterEase(t)))
-      trip.frame=requestAnimationFrame(advance)
-    }
-  }
-  goToChapter=function(index,focus=false,settling=false){
-    stop()
-    if(!phone.matches||settling||paused||motion.matches)return originalTravel(index,focus,settling)
-    if(!chapters[index]||selected()||dialog.open)return
-    cancelWheel()
-    guided=true
-    app.classList.remove('opening')
-    measureStory()
-    const distance=Math.abs(anchors[index]-scrollY)
-    if(distance<2)return originalTravel(index,focus)
-    trip={index,focus,from:scrollY,start:performance.now(),
-      duration:chapterDuration(index,distance/Math.max(1,innerHeight-rail),true),
-      frame:requestAnimationFrame(advance)}
-  }
-
   // The corners switch between the split and map-only layouts. Recentring
   // is a separate operation and must not discard the user's current zoom.
   const fit=$('#fitMap'),more=$('#moreMap'),symbol=fit.querySelector('use')

@@ -152,6 +152,76 @@ const shortlist=(()=>{
     return actions
   }
 
+  // A location is a view of the shortlist, never a filter on the handoff.
+  // Show short lists directly. Longer postings can span 128 cities, so
+  // create the extra buttons only when this job's disclosure is opened.
+  function locationButtons(info,job,points,index,choose,expanded,reveal){
+    const group=node('div','','jobPlaces')
+    group.setAttribute('role','group')
+    group.setAttribute('aria-label','Locations for '+job.title+' at '+job.company)
+    let current=null,more,rest
+    function label(b,p){
+      flagLabel(b,p.country,p.name)
+      b.title='Show '+p.name+(p.market?' (country only)':', '+p.country)+' on map'
+      b.setAttribute('aria-label',b.title)
+    }
+    function button(point){
+      const b=action('',()=>choose(point),'locatePick')
+      label(b,point)
+      return b
+    }
+    let primary=points[0]
+    const first=action('',()=>choose(primary),'locatePick')
+    label(first,primary)
+    group.append(first)
+    const others=points.slice(1)
+    const extra=()=>others.map(button)
+    if(points.length<=3)group.append(...extra())
+    else{
+      rest=node('div','','otherPlaces')
+      rest.id='job-places-'+index
+      more=action('',()=>{
+        expanded=!expanded
+        update()
+        if(expanded)reveal()
+      },'moreJobPlaces')
+      more.setAttribute('aria-controls',rest.id)
+      group.append(more,rest)
+    }
+    function update(){
+      // Keep the map's active place visible even in a collapsed card.
+      const shown=rest&&!expanded&&current?current:points[0]
+      if(primary!==shown){
+        primary=shown
+        label(first,primary)
+      }
+      if(rest){
+        if(expanded&&!rest.childElementCount)rest.append(...extra())
+        rest.hidden=!expanded
+        more.setAttribute('aria-expanded',String(expanded))
+        const countries=points.every(p=>p===primary||p.market)
+        more.textContent=expanded?'Show less':'+'+others.length+(countries?' countries':' more')
+        more.title=expanded?'Show fewer locations':'Show all '+points.length+' locations'
+      }
+      const buttons=group.querySelectorAll('.locatePick')
+      for(const [i,b] of buttons.entries()){
+        if(current===(i?points[i]:primary)&&(!i||!rest?.hidden))b.setAttribute('aria-current','location')
+        else b.removeAttribute('aria-current')
+      }
+    }
+    info.append(group)
+    update()
+    return {
+      get expanded(){return expanded},
+      locate(place){
+        const next=place.jobs.has(job)?place:null
+        if(next===current)return
+        current=next
+        update()
+      }
+    }
+  }
+
   function teardown(){
     closeMap?.()
     closeMap=null
@@ -162,11 +232,11 @@ const shortlist=(()=>{
   }
   // All steps reuse the existing modal. Closing returns to exactly the same
   // map pose, page and filters. No history entry encodes the selected links.
-  function show(back,record=true,focusIndex){
+  function show(back,record=true,focusIndex,restore){
     if(!chosen.size)return back?back():dismissPanel()
     // Capture before panel() tears down the old canvas. An edit should not
     // teleport the visitor to the first job or the top of a long list.
-    const previous=review?.snapshot()
+    const previous=review?.snapshot()||restore
     const jobs=[...chosen.values()]
     const {places,unmapped}=selectionPlaces(jobs,full?.countries||[])
     if(record)metric('comparison_viewed')
@@ -178,7 +248,7 @@ const shortlist=(()=>{
     heading.focus({preventScroll:true})
     const intro=node('div','','chosenSummary')
     const count=jobs.length+(jobs.length===1?' job':' jobs')
-    const summary=node('span',count+(places.length?' · '+places.length+(places.length===1?' location':' locations'):''))
+    const summary=node('span',count+(store.persistent?' saved':'')+(places.length?' · '+places.length+(places.length===1?' location':' locations'):''))
     const clear=action('Clear all',()=>{
       if(!window.confirm('Clear your shortlist ('+count+')?'))return
       store.clear()
@@ -192,27 +262,27 @@ const shortlist=(()=>{
     intro.append(summary)
     if(!single)intro.append(clear)
     const list=node('ol','','chosenJobs')
-    const map=places.length?selectionMap(places,selectPlace,previous?.view):null
-    review={back,snapshot:()=>({view:map?.view(),list:list.scrollTop,panel:dialog.scrollTop})}
-    if(map)closeMap=map.destroy
+    const map=places.length?selectionMap(places,jobs,selectPlace,previous?.view):null
     const entries=[]
+    review={back,snapshot:()=>({view:map?.view(),list:list.scrollTop,panel:dialog.scrollTop,
+      expanded:new Set(entries.filter(e=>e.controls?.expanded).map(e=>e.job.url))})}
+    if(map)closeMap=map.destroy
+    // Scroll only the inner job list. A document-level scroll would move
+    // the map out of reach when the keyboard or a phone toolbar is open.
+    function reveal(first,last=first){
+      const top=first.offsetTop,bottom=last.offsetTop+last.offsetHeight
+      if(top<list.scrollTop)list.scrollTop=top
+      else if(bottom>list.scrollTop+list.clientHeight)list.scrollTop=Math.min(top,bottom-list.clientHeight)
+    }
     function selectPlace(place,scroll){
-      let first
-      for(const entry of entries){
-        const {job,row,locate,points}=entry
+      let first,last
+      for(const {job,row,controls} of entries){
         const here=place.jobs.has(job)
         row.classList.toggle('inPlace',here)
-        if(here)first??=row
-        if(locate){
-          const current=here?place:points[0],others=points.length-1
-          entry.next=here?points[(points.indexOf(place)+1)%points.length]:current
-          const suffix=others?' +'+others:''
-          flagLabel(locate,current.country,current.name+(current.market?' · Country only':'')+suffix)
-          locate.title=(others&&here?'Next location · ':'Locate ')+entry.next.name+' · '+job.title
-          locate.setAttribute('aria-pressed',String(here))
-        }
+        if(here){first??=row;last=row}
+        controls?.locate(place)
       }
-      if(scroll&&first)list.scrollTop=first.offsetTop-list.offsetTop
+      if(scroll&&first)reveal(first,last)
     }
     for(const [i,job] of jobs.entries()){
       const row=node('li','')
@@ -226,19 +296,23 @@ const shortlist=(()=>{
       }
       mark.setAttribute('aria-hidden','true')
       const info=node('div','','chosenInfo')
-      const link=external(job.title+' ↗',job.url,'chosenLink')
+      const link=external(job.title+'\u00a0↗',job.url,'chosenLink')
       link.onclick=()=>metric('original_posting_intent')
       const company=node('span',job.company,'chosenEmployer')
+      if(!single&&map){
+        const ordinal=node('span',String(i+1),'jobNumber')
+        ordinal.setAttribute('aria-hidden','true')
+        row.setAttribute('aria-label','Job '+(i+1)+' · '+job.company)
+        company.prepend(ordinal)
+      }
       const when=[job.remote?'Remote':'',job.posted?'Posted '+date(job.posted):''].filter(Boolean).join(' · ')
       info.append(company,link)
       if(when)info.append(node('span',when,'chosenWhen'))
       const points=places.filter(p=>p.jobs.has(job))
-      const entry={job,row,points}
+      const entry={job,row}
       if(points.length){
-        // A multi-city posting keeps one row and one URL. Its location
-        // control moves through just the places attached to that posting.
-        entry.locate=action('',()=>map.choose(places.indexOf(entry.next)),'locatePick')
-        info.append(entry.locate)
+        entry.controls=locationButtons(info,job,points,i+1,p=>map.choose(places.indexOf(p)),
+          previous?.expanded.has(job.url)??false,()=>reveal(row))
       }else info.append(node('span',job.location||'Location not mapped','missingPlace'))
       const remove=action('×',()=>{
         toggle(job)
@@ -265,7 +339,8 @@ const shortlist=(()=>{
       'Paste into your AI agent in career-ops. It checks for closed jobs and duplicates. You choose what to score.','shortlistHelp')
     status.setAttribute('role','status')
     caption.append(node('strong',single?'Review this job in career-ops':'Compare these jobs in career-ops'),status)
-    const take=action('Copy for career-ops',async()=>{
+    const copyLabel=single?'Copy for career-ops':'Copy all '+count+' for career-ops'
+    const take=action(copyLabel,async()=>{
       if(await copy(text,{quiet:true})&&take.isConnected){
         metric('comparison_copied')
         take.textContent='Copied ✓'
@@ -276,7 +351,7 @@ const shortlist=(()=>{
     icon.setAttribute('aria-hidden','true')
     icon.innerHTML='<use href="#copy"/>'
     take.prepend(icon)
-    take.setAttribute('aria-label','Copy '+count+' for career-ops')
+    take.setAttribute('aria-label',single?'Copy 1 job for career-ops':copyLabel)
     const text=selectionBrief(jobs)
     const preview=node('details','','comparisonText')
     const label=node('summary','Preview instructions')
@@ -285,8 +360,10 @@ const shortlist=(()=>{
     // Keep a regular guide link on the standalone explorer. The story edition
     // can open setup in this same dialog and return to the exact shortlist.
     const install=typeof showCareerSetup==='function'
-      ?action('Get career-ops 2.0 →',()=>showCareerSetup({saved:jobs,
-          back:returnToStep(()=>show(back,false),'.shortlistOptions .textLink')}),'textLink')
+      ?action('Get career-ops 2.0 →',()=>{
+        const restore=review.snapshot()
+        showCareerSetup({saved:jobs,back:returnToStep(()=>show(back,false,undefined,restore),'.shortlistOptions .textLink')})
+      },'textLink')
       :external('Get career-ops 2.0 ↗',github,'textLink')
     if(install.tagName==='A')install.onclick=()=>metric('github_install_intent')
     else install.setAttribute('aria-haspopup','dialog')
@@ -296,7 +373,7 @@ const shortlist=(()=>{
     contents.append(intro,overview,foot,more)
     const notes=[store.persistent?'Saved in this browser.':'Storage unavailable. Changes are only in this tab.']
     if(unmapped)notes.push(unmapped+(unmapped===1?' job has':' jobs have')+' no mapped location.')
-    if(jobs.length>1&&places.length>1)notes.push('A job can appear in several locations.')
+    if(places.some(p=>p.market))notes.push('Country markers mean the posting doesn’t specify a city there.')
     contents.append(node('p',notes.join(' '),'comparePrivacy'))
     map?.mount()
     if(previous){

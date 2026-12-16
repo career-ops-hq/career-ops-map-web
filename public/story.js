@@ -31,20 +31,28 @@ function chapterEase(t){
 // Ease a wheel notch over several frames. Repeated notches add distance
 // to the current destination. Reversing immediately discards the old tail.
 function advanceWheel(now){
-  if(!wheel||paused||selected()||dialog.open||Math.abs(scrollY-wheel.position)>1)return cancelWheel()
-  const t=clamp((now-wheel.start)/wheel.duration)
+  if(!wheel||selected()||dialog.open)return cancelWheel()
   const flight=wheel.chapter!=null
-  if(flight)wheel.to=(wheel.toEnd?ends:anchors)[wheel.chapter]
+  // iPad Safari can report an older scroll offset for a frame. A chapter
+  // has an explicit destination. Only real input should interrupt it.
+  // Keep the drift guard for ordinary mouse wheel smoothing.
+  if(!flight&&(paused||motion.matches||Math.abs(scrollY-wheel.position)>1))return cancelWheel()
+  const t=paused||motion.matches?1:clamp((now-wheel.start)/wheel.duration)
+  if(flight){
+    if(t===1)measureStory()
+    wheel.to=(wheel.toEnd?ends:anchors)[wheel.chapter]
+  }
   const {from,to,duration,slope}=wheel
   const y=blend(from,to,flight?chapterEase(t):ease(t)+slope*t*(1-t)**2)
   if(!flight)wheel.speed=(to-from)/duration*(1-t)*(6*t+slope*(1-3*t))
   wheel.last=now
   window.scrollTo(0,y)
   wheel.position=scrollY
-  if(t===1||scrollY===wheel.to){
+  if(t===1||(!flight&&scrollY===wheel.to)){
     const finished=wheel
     wheel=null
     if(flight)arrive(finished.chapter,finished.focus)
+    else scheduleSettle()
   }
   else wheel.id=requestAnimationFrame(advanceWheel)
 }
@@ -54,18 +62,18 @@ function easeWheel(event){
   // Keep fine trackpad deltas, pinch, browser shortcuts and nested scroll
   // surfaces native. The explorer has its own zoom and list interactions.
   if(paused||motion.matches||selected()||dialog.open||event.defaultPrevented||
-    event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||!deltaY||Math.abs(deltaX)>1||
+    event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||!deltaY||Math.abs(deltaX)>Math.abs(deltaY)||
     event.target.closest?.('dialog,select,textarea,[contenteditable]'))return cancelWheel()
   // Once a trackpad gesture starts, keep its faster integer deltas in
   // the same native scroll stream until the gesture has gone quiet.
   const now=performance.now()
-  if(!event.cancelable||!deltaMode&&(now<fineUntil||!Number.isInteger(deltaY)||Math.abs(deltaY)<32)){
+  if(!event.cancelable||Math.abs(deltaX)>1||!deltaMode&&(now<fineUntil||!Number.isInteger(deltaY)||Math.abs(deltaY)<32)){
     fineUntil=now+150
     if(wheel)cancelWheel()
     // A small mouse step looks like a trackpad delta. Leave page scrolling
     // native and soften just the camera over the next few frames.
     nativeMotion??={y:scrollY,time:now}
-    scrollIntent=Math.sign(deltaY)
+    scrollGesture(deltaY)
     return
   }
   const max=document.documentElement.scrollHeight-innerHeight
@@ -80,7 +88,7 @@ function easeWheel(event){
   clearTimeout(settleTimer)
   nativeMotion=null
   event.preventDefault()
-  scrollIntent=Math.sign(deltaY)
+  scrollGesture(deltaY)
   const duration=Math.min(360,210+Math.abs(to-scrollY)*.38)
   // Carry velocity across notches. Bounding the tangent keeps this
   // cubic monotonic, even when the last step reaches the page edge.
@@ -100,7 +108,10 @@ function cameraScroll(now){
   return nativeMotion.y
 }
 addEventListener('wheel',easeWheel,{passive:false})
-for(const name of ['pointerdown','touchstart','keydown','resize','pagehide','popstate','hashchange'])
+// The address bar can collapse during an arrow tap. measureStory will
+// update the destination for the next frame, without cancelling the trip.
+addEventListener('resize',()=>{if(wheel&&wheel.chapter==null)cancelWheel()})
+for(const name of ['pointerdown','touchstart','keydown','pagehide','popstate','hashchange'])
   addEventListener(name,event=>{if(!event.repeat)cancelWheel()},{capture:true,passive:true})
 function resetControl(){
   manual=false
@@ -125,6 +136,7 @@ function foldStage(yes){
 }
 fold.onclick=()=>foldStage(!mapFolded)
 function stopStory(keepRegion){
+  paintedStoryY=undefined
   storyFlight=null
   cancelWheel()
   manual=false;storyRegion=globeData=null
@@ -214,7 +226,7 @@ async function updateStory(custom,opts={}){
     const pulses=example?mapConfig.pulses||[]:ready||[]
     if(focus&&!pulses.some(p=>p.id===city.id))pulses.push(city)
     if(!$('.regional').hidden&&storyModel?.place.code!==place.code)
-      marketFlight={start:performance.now(),from:regional.snapshot()}
+      marketFlight={from:regional.snapshot()}
     const inPlace=refresh&&currentChapter===1&&!!globeData
     if(!inPlace)resetControl()
     storyModel={...market,world,global,focus,example,filters:local,pulses,ctx,custom:!example}
@@ -323,12 +335,22 @@ roleForm.onsubmit=e=>{
 }
 // Read layout at chapter boundaries and after a size change. The scroll loop uses
 // these cached offsets instead of forcing a new layout per frame.
+let storyWidth,paintedStoryY
 function measureStory(){
   if(selected())return
   if(mapFolded&&getComputedStyle(fold).display==='none'){
     foldStage(false)
     return
   }
+  // Rotation can resize every preceding chapter. The browser may
+  // already have moved scrollY by the time resize fires. For a width
+  // change use the position we actually painted. A toolbar or safe-area
+  // update alone must never snap a reader mid-scroll or move an input.
+  const origin=anchors[currentChapter]
+  const parked=currentChapter>0&&!dialog.open&&touchY==null&&!wheel&&
+    (Math.abs(scrollY-origin)<=1||storyWidth!==innerWidth&&Math.abs(paintedStoryY-origin)<=1)&&
+    !document.activeElement?.matches('input,textarea,select,[contenteditable]')
+  storyWidth=innerWidth
   // Only the outer section determines the start. Read the height of
   // the sticky page, whose top changes while the browser pins it.
   rail=getComputedStyle(stage).position==='sticky'&&getComputedStyle($('.journey')).display==='block'?stage.offsetHeight:0
@@ -343,11 +365,16 @@ function measureStory(){
     return start
   })
   anchors.push($('#open').getBoundingClientRect().top+scrollY)
+  if(parked&&Math.abs(scrollY-anchors[currentChapter])>1)window.scrollTo(0,anchors[currentChapter])
   drawStory()
 }
+// Safari can round scrollTo down to an integer even when layout reports
+// fractional offsets. Use the same one-pixel tolerance as measureStory,
+// so a completed trip leaves transition mode and unlocks the final links.
+function reachedChapter(y,index){return y>=anchors[index]-1}
 function chapterPosition(y){
   for(let i=0;i<chapters.length;i++){
-    if(y<anchors[i+1])return i+clamp((y-ends[i])/Math.max(1,anchors[i+1]-ends[i]))
+    if(!reachedChapter(y,i+1))return i+clamp((y-ends[i])/Math.max(1,anchors[i+1]-ends[i]))
   }
   return chapters.length
 }
@@ -389,15 +416,15 @@ function chapterDuration(index,screens,phone=false){
     atlas.opening.begin()
     return Math.max(normal,1820)
   }
-  const boundary=Math.min(index,currentChapter,scrollY<anchors[lastChapter]?lastChapter-1:lastChapter)
+  const boundary=Math.min(index,currentChapter,reachedChapter(scrollY,lastChapter)?lastChapter:lastChapter-1)
   const beat=[1320,1280,1250,1550,1800,3200][boundary]||1100
   return Math.max(normal,beat*Math.min(1,Math.sqrt(screens)))
 }
 function goToChapter(index,focus=false,settling=false){
   if(index<0||index>lastChapter||selected()||dialog.open)return
   cancelWheel()
-  if(!anchors.length)measureStory()
-  guided=true
+  measureStory()
+  if(!settling)guided=true
   app.classList.remove('opening')
   const toEnd=settling&&scrollY>ends[index]
   const to=toEnd?ends[index]:anchors[index],distance=Math.abs(to-scrollY)
@@ -410,11 +437,11 @@ function goToChapter(index,focus=false,settling=false){
   // Finish an interrupted horizon pass at the speed of the remaining
   // camera journey. The short chapter snap would rush through the zoom.
   let duration
-  if(!settling)duration=chapterDuration(index,screens)
+  if(!settling)duration=chapterDuration(index,screens,app.classList.contains('sceneTrial'))
   else if(atlas.opening&&Math.min(index,chapterPosition(scrollY))>=lastChapter-1){
     const progress=chapterPosition(scrollY)
-    duration=Math.max(420,chapterDuration(index,1)*Math.abs(index-progress))
-  }else duration=360+screens*240
+    duration=Math.min(1100,Math.max(300,chapterDuration(index,1)*Math.abs(index-progress)))
+  }else duration=Math.min(460,180+screens*430)
   wheel={position:scrollY,from:scrollY,to,toEnd,chapter:index,focus,start:performance.now(),duration}
   wheel.id=requestAnimationFrame(advanceWheel)
 }
@@ -442,35 +469,62 @@ addEventListener('keydown',event=>{
   event.preventDefault()
   if(!event.repeat)stepChapter(direction)
 })
-// Only finish a half-turn in the guided tour, after deliberate scroll
-// input has stopped. Tiny steps, selections and ordinary reading stay free.
+// The reader owns the scroll. Track an actual gesture separately from
+// scroll events generated by focus, restored history or our own animation.
+let gestureFrom=0,touchFrom=0
+function scrollGesture(delta,from=scrollY){
+  const direction=Math.sign(delta)
+  if(direction!==scrollIntent)gestureFrom=from
+  scrollIntent=direction
+}
 addEventListener('touchstart',event=>{
+  touchFrom=scrollY
   touchY=event.touches.length===1?event.touches[0].clientY:null
 },{passive:true})
+addEventListener('touchcancel',()=>{touchY=null},{passive:true})
 addEventListener('touchend',event=>{
   if(touchY==null)return
   const delta=touchY-event.changedTouches[0].clientY
   touchY=null
   if(Math.abs(delta)<12)return
-  scrollIntent=Math.sign(delta)
+  scrollGesture(delta,touchFrom)
   scheduleSettle()
 },{passive:true})
+
+// Only bridge the gap between two reading positions. A long report has
+// separate entry and exit offsets. Never move within its readable range.
+function landingChapter(y,direction,from){
+  const pos=chapterPosition(y),i=Math.floor(pos),part=pos-i
+  if(!part||i>=lastChapter||direction*(y-from)<2)return
+  const next=direction>0?i+1:i
+  const distance=direction>0?anchors[next]-y:y-ends[next]
+  if(distance<=1)return
+  if((direction>0?part:1-part)>=.4)return next
+  // A fast swipe can coast just past a heading. Correct only a small
+  // overrun after crossing it, never pull a new gesture back to its start.
+  const passed=direction>0?i:i+1
+  const edge=anchors[passed]
+  if(ends[passed]===edge&&direction*(edge-from)>90&&
+    Math.abs(y-edge)<Math.min(64,(anchors[i+1]-ends[i])*.1))return passed
+}
 function scheduleSettle(){
-  if(!guided||!scrollIntent||paused||motion.matches||dialog.open||selected())return
+  if(!scrollIntent||wheel||touchY!=null)return
   clearTimeout(settleTimer)
+  // Restart on each momentum frame. A new gesture cancels the timer, or
+  // interrupts the short landing animation if it has already started.
   settleTimer=setTimeout(()=>{
-    const forward=scrollIntent>0
+    const direction=scrollIntent
     scrollIntent=0
-    const pos=chapterPosition(scrollY)
-    if(wheel||dialog.open||selected()||pos>=lastChapter||!window.getSelection()?.isCollapsed)return
-    const fraction=pos%1
-    const traveled=forward?fraction:1-fraction
-    if(traveled>.36&&traveled<.96)goToChapter(forward?Math.ceil(pos):Math.floor(pos),false,true)
-  },240)
+    if(!direction||wheel||paused||motion.matches||document.hidden||selected()||
+      dialog.open||!window.getSelection()?.isCollapsed||
+      document.activeElement?.matches('input,textarea,select,[contenteditable]'))return
+    const target=landingChapter(scrollY,direction,gestureFrom)
+    if(target!=null)goToChapter(target,false,true)
+  },110)
 }
 function animateCopy(y){
   const pos=chapterPosition(y),i=Math.floor(pos),t=pos-i
-  const pastStory=y>=anchors[lastChapter]
+  const pastStory=pos>=lastChapter
   if(storySteps.hidden!==pastStory)storySteps.hidden=pastStory
   showChapter(Math.min(lastChapter,Math.round(pos)))
   stage.style.setProperty('--progress',Math.min(1,(1+pos)/chapters.length))
@@ -506,7 +560,7 @@ function releaseCamera(y){
 function resumeStoryFlight({bounds,pose,regional:local}){
   atlas.syncFrame()
   const rect=$('#globeCanvas').getBoundingClientRect()
-  if(!(rect.width&&rect.height)||scrollY>=anchors[lastChapter]){
+  if(!(rect.width&&rect.height)||reachedChapter(scrollY,lastChapter)){
     if(local)hideRegional()
     return
   }
@@ -602,7 +656,8 @@ function drawStory(){
   raf=requestAnimationFrame(now=>{
     raf=0
     if(selected()||!anchors.length)return
-    animateCopy(scrollY)
+    paintedStoryY=scrollY
+    animateCopy(paintedStoryY)
     if(!storyModel)return
     const y=cameraScroll(now),s=sceneAt(y)
     stage.style.setProperty('--geography',1-.65*ease(1-Math.abs(s-3)*1.6))

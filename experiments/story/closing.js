@@ -1,13 +1,18 @@
 'use strict'
-// Scroll sets the furthest beat the visitor has reached. The clock gives
-// the first line a second to breathe even on a fast flick. A slow reader
-// controls the pace, and a reversal immediately unwinds the same cues.
-function closingWords(progress,age){
+// The first sentence gets its own beat. Start a second hold only after
+// the entire headline can be read, even if a slow scroll stopped halfway.
+// Reversing the camera still reverses the opacity of each group.
+const closingTiming={alone:1650,headline:600,together:1200,fade:540,stagger:160}
+const headlineStarts=.55,invitationStarts=.64,headlineReady=.72
+function closingWords(progress,age,together=age-closingTiming.alone-closingTiming.headline){
+  const t=closingTiming
+  const headline=ease((progress-headlineStarts)/(headlineReady-headlineStarts))
+  const title=Math.min(headline,ease((age-t.alone)/t.headline))
+  const invitation=Math.min(title,ease((progress-invitationStarts)/(headlineReady-invitationStarts)))
   return {
-    title:Math.min(ease((progress-.61)/.135),ease((age-1050)/330)),
-    us:Math.min(ease((progress-.67)/.12),ease((age-1180)/300)),
-    action:Math.min(ease((progress-.775)/.12),ease((age-1440)/295)),
-    links:Math.min(ease((progress-.855)/.135),ease((age-1590)/265))
+    title,
+    action:Math.min(invitation,ease((together-t.together)/t.fade)),
+    links:Math.min(invitation,ease((together-t.together-t.stagger)/t.fade))
   }
 }
 // Keep the incoming globe's orientation through the horizon shot. A single
@@ -60,39 +65,43 @@ function closingWords(progress,age){
   let heading,traveling=false,flightHeight=0
   let shot,cut,prepared,lights
   const identity=wrap.querySelector('.brand')
-  let readingSince,copyPosition=0,copyFrame=0
+  let readingSince,togetherSince,copyPosition=0,copyFrame=0,nearby=false
   function finishWords(reset=true){
     if(copyFrame)cancelAnimationFrame(copyFrame)
     copyFrame=0
-    if(reset)readingSince=undefined
+    if(reset)readingSince=togetherSince=undefined
     if(!copyPosition)return
     copyPosition=0
     scene.classList.remove('closingRead')
-    for(const name of ['title','us','action','links'])scene.style.removeProperty('--'+name)
-    identity.inert=controls.inert=links.inert=status.inert=false
+    for(const name of ['title','action','links'])scene.style.removeProperty('--'+name)
+    identity.inert=controls.inert=links.inert=status.inert=tools.inert=false
   }
   function revealWords(now){
     if(paused||motion.matches||selected()||document.hidden)return finishWords()
     const age=readingSince===undefined?0:Math.max(0,now-readingSince)
-    const words=closingWords(copyPosition,age)
+    const together=togetherSince===undefined?0:Math.max(0,now-togetherSince)
+    const words=closingWords(copyPosition,age,together)
+    if(words.title>=.999)togetherSince??=now
     if(copyPosition===1&&words.links===1)return finishWords(false)
     for(const [name,value] of Object.entries(words)){
       const key='--'+name
       if(scene.style.getPropertyValue(key)!==String(value))scene.style.setProperty(key,value)
     }
-    // Keep hidden links out of the tab order. The pause control remains
-    // usable while the last lines appear on a stationary horizon.
-    identity.inert=words.title<.35
-    controls.inert=words.action<.35
-    links.inert=status.inert=words.links<.35
+    // Opacity preserves layout. Inert also prevents a keyboard user from
+    // focusing an invisible control. Do not write attributes on every tick.
+    if(controls.inert!==(words.action<.35))identity.inert=controls.inert=words.action<.35
+    if(links.inert!==(words.links<.35))tools.inert=links.inert=status.inert=words.links<.35
     if(copyFrame||readingSince===undefined)return
-    const limit=closingWords(copyPosition,Infinity)
-    if(Object.keys(words).some(key=>words[key]<limit)){
+    // Below the readable position only the headline can advance by time.
+    // Wait for a new scroll sample once it reaches that ceiling.
+    const limit=closingWords(copyPosition,Infinity,togetherSince===undefined?0:Infinity)
+    if(words.title<limit.title||words.links<limit.links){
       copyFrame=requestAnimationFrame(time=>{copyFrame=0;revealWords(time)})
     }
   }
   function readClosing(p,now,echo){
     if(echo<.1)readingSince=undefined
+    if(p<=headlineStarts)togetherSince=undefined
     if(echo>=.95)readingSince??=now
     copyPosition=p
     scene.classList.add('closingRead')
@@ -155,7 +164,10 @@ function closingWords(progress,age){
   storyFinale=(p,pose,view,now,spark)=>{
     const active=view&&!motion.matches&&!paused&&!horizon&&!mapFolded
     illuminateShare(spark,active&&p<=.02&&!manual,view)
-    if(p<=0)heading=undefined
+    if(p<=0){
+      heading=undefined
+      nearby=active&&p>-.25
+    }
     if(p<=0||p>=1||!active){
       atlas.cover(!!active&&p>=1)
       // The final camera pose is painted on the existing surface. Keep
@@ -164,7 +176,16 @@ function closingWords(progress,age){
         advance(now)
         paint(seconds,heading)
       }
-      const continueReading=active&&p>=1&&p<=1.05&&traveling
+      // A fast fling can skip every intermediate scroll sample. Preserve
+      // the reading sequence when it lands directly from the shared globe.
+      const continueReading=active&&p>=1&&p<=1.05&&(traveling||nearby)
+      if(p>=1){
+        nearby=false
+        // Only the inner scene is adjusted. The section remains the stable
+        // document anchor on the last fractional step of an iPad scroll.
+        const residue=scrollY-anchors[lastChapter]
+        section.style.setProperty('--rest-y',(Math.abs(residue)<=1?residue:0)+'px')
+      }
       land(p>=1)
       if(continueReading)readClosing(1,now,1)
       else if(!active||p<1||p>1.05)finishWords()
@@ -209,7 +230,7 @@ function closingWords(progress,age){
     const covered=p>=cut
     app.classList.toggle('closingCut',covered)
     atlas.cover(covered)
-    if(scene.inert!==(p<.84))scene.inert=p<.84
+    if(scene.inert!==(p<=invitationStarts))scene.inert=p<=invitationStarts
     const echo=ease((p-cut+.015)/.135)
     scene.style.setProperty('--echo',echo)
     readClosing(p,now,echo)
