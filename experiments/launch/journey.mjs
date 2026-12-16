@@ -127,6 +127,8 @@ export async function checkJourney({w,d,$,js,wait,layout,events,type,press,ready
     [844,215],[844,320],[1024,768],[1280,600],[1440,900],[width,height]]){
     w.innerWidth=a;w.innerHeight=b
     w.dispatchEvent(new w.Event('resize'))
+    // Search tracks visualViewport through a single scheduled update.
+    await new Promise(resolve=>w.requestAnimationFrame(resolve))
     const {get}=layout(a,b,b>=650&&a<500?{top:47,bottom:34}:{})
     for(const key of ['entityInput','entitySubmit','firstPlan','entityPlanCount','entityCustomize']){
       const [x,y,wide,tall]=get(key)||[]

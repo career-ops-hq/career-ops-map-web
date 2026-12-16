@@ -545,7 +545,7 @@ function explainMap(data){
     if(data!==last||$('#explorer').hasAttribute('aria-busy'))return
     if(single)return detail(single)
     if(!missing){
-      if(field.hasAttribute('aria-haspopup'))field.click()
+      if(field.hasAttribute('aria-haspopup'))field.dispatchEvent(new Event('editfilters'))
       else field.focus()
       return
     }

@@ -143,11 +143,11 @@ const cityBoundaries=(()=>{
     return {clear,select,step,
       get ready(){return !!area},
       outline(name){return area?.shapes.find(shape=>shape.label[0]===name)?.rings},
-      paint(g,project,r,cx,cy,angle){
+      paint(g,project,r,cx,cy,angle,clip){
         if(!area||!strength)return
         g.save()
         g.globalAlpha*=strength
-        borders(area,g,project,r,cx,cy,angle,painted)
+        borders(area,g,project,r,cx,cy,angle,painted,clip)
         g.restore()
       },
       names(g,project,r,frame,occupied,marks){
@@ -159,16 +159,24 @@ const cityBoundaries=(()=>{
       }
     }
   }
-  function borders(area,g,project,r,cx,cy,angle,painted){
+  function borders(area,g,project,r,cx,cy,angle,painted,clip){
     if(!area)return
     const {a,c,d,e}=project.axes
-    const visible=s=>((s.x*a+s.z*c)*e+s.y*d)>=Math.cos(Math.min(Math.PI,angle+s.cap))
+    // The projected enclosing sphere bounds every vertex, including
+    // those of partially visible provinces at a high zoom level.
+    const visible=s=>{
+      const u=s.x*a+s.z*c
+      if(u*e+s.y*d<Math.cos(Math.min(Math.PI,angle+s.cap)))return false
+      if(!clip)return true
+      const x=(s.x*c-s.z*a)*r,y=(u*d-s.y*e)*r,span=s.cap*r
+      return x+span>=clip.left&&x-span<=clip.right&&y+span>=clip.top&&y-span<=clip.bottom
+    }
     g.save()
     if(painted?.size){
       g.fillStyle='#ffae372a'
       g.beginPath()
       for(const shape of painted)for(const s of shape.rings){
-        if(visible(s))traceGlobeRing(g,project,s.points,r,cx,cy)
+        if(visible(s))traceGlobeRing(g,project,s.points,r,cx,cy,clip)
       }
       g.fill('evenodd')
     }
@@ -232,7 +240,9 @@ const cityBoundaries=(()=>{
       const width=Math.ceil(g.measureText(text).width)+6
       if(x-width/2<left+6||x+width/2>right-6)return false
       const box={x:x-width/2,y:y-size/2-2,width,height:size+4}
-      if(!labelFits(box,boxes)||marks.some(p=>Math.abs(p.x-x)<width/2+7&&Math.abs(p.y-y)<size+7))return false
+      if(!labelFits(box,boxes))return false
+      if(frame.grid?frame.grid.covers(box.x,y-size,width,2*size,true,7):
+        marks.some(p=>Math.abs(p.x-x)<width/2+7&&Math.abs(p.y-y)<size+7))return false
       // An anchor can be inside an irregular border while the rest of the
       // name lands on water. Check both ends in the actual projection.
       for(const px of [box.x,x,box.x+width]){
@@ -251,6 +261,9 @@ const cityBoundaries=(()=>{
       const {label}=shape
       const last=anchors.get(shape)
       if(last&&place(shape,...last))continue
+      // During a gesture only the original geographic anchor is valid.
+      // Should it clip, keep it in reserve in case the pan reverses.
+      if(frame.hold)continue
       anchors.delete(shape)
       for(let i=1;i<label.length;i+=3){
         if(label[i+2]*r*rad/1000<26)continue
@@ -260,7 +273,7 @@ const cityBoundaries=(()=>{
     // A small fixed sample on the *visible* map recovers large, partially
     // clipped states. It runs only when geography is redrawn, never on a
     // pulse or pointer hover. Avoid probing for every off-screen province.
-    if(r>(right-left)*3){
+    if(!frame.hold&&r>(right-left)*3){
       for(const v of [.34,.66,.16,.84,.5]){
         for(const u of [.5,.26,.74,.1,.9]){
           const ll=project.inverse(left+u*(right-left),top+v*(floor-top))

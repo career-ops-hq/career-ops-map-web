@@ -37,8 +37,13 @@
   .sceneTrial.exploring #explorer .switch button{gap:2px}
   .sceneTrial.exploring #explorer .switch svg{width:18px;height:18px}
   @media(orientation:portrait),(max-width:479px),(min-height:621px){
+    /* Leave at least 104px below the country trail and above the source
+       line when the results sheet is open on a short phone. */
+    body.sceneTrial.exploring:not(.expanded,.mapOnly,.typing) #home:has(.regional:not([hidden])){
+      --min-region:min(178px,44dvh)
+    }
     body.sceneTrial.exploring:not(.expanded,.mapOnly,.typing) #home{
-      grid-template-rows:var(--mapDrag,clamp(150px,calc(56dvh - 82px),
+      grid-template-rows:var(--mapDrag,clamp(var(--min-region,150px),calc(56dvh - 82px),
         calc(100dvh - 250px - var(--inTop) - var(--inBottom)))) minmax(0,1fr)
     }
   }
@@ -65,6 +70,10 @@
     width:44px;gap:2px;pointer-events:none
   }
   body.sceneTrial.exploring #home .planetTools.shortMap{flex-direction:row;width:136px;top:max(78px,50%)}
+  /* In the regional view a short screen can fit the controls next to
+     the trail. Keep the middle of the country free for taps on cities. */
+  body.sceneTrial.exploring #home .regional:not([hidden])~.planetTools.shortMap{top:28px}
+  .sceneTrial.exploring .planet:has(.shortMap) .regional .trail{max-width:calc(100% - 154px);padding-inline:6px;gap:1px}
   .sceneTrial.exploring #home .planetTools :is(#zoomIn,#zoomOut,#fitMap){
     width:44px;height:44px;min-height:44px;flex:none;pointer-events:auto;
     padding:0;background:#0a0908ad;color:var(--ink);border:1px solid #ffdc9145;

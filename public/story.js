@@ -731,6 +731,7 @@ function drawStory(){
   raf=requestAnimationFrame(now=>{
     raf=0
     if(selected()||suspendedAt!=null||!anchors.length)return
+    if(!paused&&!motion.matches)mapMotion.sample(now)
     paintedStoryY=scrollY
     animateCopy(paintedStoryY)
     if(!storyModel)return

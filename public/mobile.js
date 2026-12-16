@@ -154,7 +154,7 @@ $('#openFilters').onclick=()=>{
   if((state.entities||state.q||state.city)&&field.hasAttribute('aria-haspopup')){
     const edit=action('Edit search filters →',()=>{
       dialog.close()
-      field.click()
+      field.dispatchEvent(new Event('editfilters'))
     },'textLink')
     edit.id='editSearchFilters'
     const summary=node('small',searchLabel(state,last))

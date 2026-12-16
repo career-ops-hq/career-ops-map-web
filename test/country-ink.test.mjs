@@ -7,8 +7,8 @@ import {landRings} from '../locations.mjs'
 
 // Exercise both projections with the real geometry and actual raster output.
 const files=['world','earth','cities'].map(name=>read('public/'+name+'.js','utf8'))
-const {traceGlobeRing,cityShapes,marketForRing,paintMarketArea,globeProjection,worldViewport}=
-  runInNewContext(files.join('\n;')+'\n;({traceGlobeRing,cityShapes,marketForRing,paintMarketArea,globeProjection,worldViewport})')
+const {insideRing,traceGlobeRing,cityShapes,marketForRing,paintMarketArea,globeProjection,worldViewport}=
+  runInNewContext(files.join('\n;')+'\n;({insideRing,traceGlobeRing,cityShapes,marketForRing,paintMarketArea,globeProjection,worldViewport})')
 const land=await cityShapes(landRings)
 const size=840,r=400,c=size/2
 function surface(code,lon,lat,flat=false){
@@ -77,5 +77,28 @@ test('an off-screen coastline run preserves the visible fill and stroke',()=>{
     const after=paint({left:-x-8,right:width-x+8,top:-y-8,bottom:height-y+8})
     assert(before.pixels.every((value,i)=>value===after.pixels[i]),'land moved at '+lon+', '+lat)
     assert(after.lines<before.lines/2,'expected fewer drawing commands')
+  }
+})
+
+test('indexed coastlines agree with a full edge scan, including vertices and degree boundaries',()=>{
+  function reference(p,x,y){
+    let inside=false
+    for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){
+      if((p[i+1]>y)!==(p[j+1]>y)&&x<p[i]+(y-p[i+1])*(p[j]-p[i])/(p[j+1]-p[i+1]))inside=!inside
+    }
+    return inside
+  }
+  for(const {xy,code} of land){
+    const sample=(x,y)=>assert.equal(insideRing(xy,x,y),reference(xy,x,y),code+' '+x+','+y)
+    const stride=2*Math.ceil(xy.length/20)
+    for(let i=0;i<xy.length;i+=stride){
+      const x=xy[i],y=xy[i+1],band=Math.floor(y/1000)*1000
+      sample(x,y)
+      sample(x+.001,y-.001)
+      sample(x-.001,y+.001)
+      sample(x,band)
+      sample(x,band-.001)
+      sample(x,band+.001)
+    }
   }
 })

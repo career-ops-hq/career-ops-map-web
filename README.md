@@ -19,11 +19,17 @@ Open [localhost on port 3211](http://127.0.0.1:3211/map). To use another port, r
 
 - Type **Santander** and compare the company and city suggestions. You can combine filters or use a job title as free text.
 - Search for **Data engineer** in Madrid. Extend the radius to 25, 50 and 100 km. The map shows how many additional postings each radius brings into scope.
-- Select jobs in different cities, review them on the map or in a list and copy the original links for career-ops. The selection stays in this browser and never becomes part of a shared map URL.
-
+- Try another role. **New search** starts with a clean set of filters. Choose **Refine** to keep Madrid and edit the role. Switching between the two keeps your drafts until you submit or close the search box. Choose **Save** to keep a search in this browser.
+- Open a job and choose **Shortlist**. The same button becomes **View list** and shows the number of saved jobs. Remove a job from the list or use its bookmark in the results. You can compare locations and copy the original links for career-ops. The selection stays in this browser and never becomes part of a shared map URL.
 - **Get career-ops** opens installation instructions and a preview of the web app. Switching tabs keeps the same jobs on screen. Example scores illustrate the interface. Only the original links and review instructions are copied.
 
 The demo uses reserved example domains. The jobs and employer links are examples. Company submissions are disabled in the demo. Optional production media, contributor portraits, employer artwork, commercial data and private reports are excluded from this repository.
+
+### Move around the map
+
+Drag a country or zoom in. City names follow their points while you move, then new names fill the available space. Where space permits, outlying territories stay in separate frames until you open a city or leave the country. For example, Spain shows the Balearic Islands on the main map and keeps the Canary Islands, Ceuta and Melilla in separate frames. A dim outline means there are no mapped cities with matching jobs there.
+
+The [globe](public/earth.js) and [country map](public/cities.js) use frame timing to adjust the amount of detail during movement. The map can simplify coastlines and group small lights while you drag. Search results and the locations you can select stay the same. See the [browser tests](experiments/performance/BROWSER-TESTS.md) for ways to reproduce these gestures and check for label jumps.
 
 ## Find your way through the code
 

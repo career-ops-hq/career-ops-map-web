@@ -7,14 +7,7 @@ const shortlist=(()=>{
   const box=$('#items'),shortcut=$('#selectionButton'),more=$('#moreMap')
   let rows=[],bar,detailControl,review,closeMap
 
-  function mark(id='shortlist-mark'){
-    const ns='http://www.w3.org/2000/svg'
-    const svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use')
-    svg.setAttribute('aria-hidden','true')
-    use.setAttribute('href','#'+id)
-    svg.append(use)
-    return svg
-  }
+  const mark=(id='shortlist-mark')=>controlIcon(id)
   function toggle(card){
     const added=!chosen.has(selectionSource(card.url)?.key)
     if(!store.toggle(card)){
@@ -100,10 +93,6 @@ const shortlist=(()=>{
   function remaining(){
     return rows.find(({row,key})=>row.isConnected&&!row.hidden&&!chosen.has(key))
   }
-  function anotherLabel(){
-    const anotherPage=state.offset>0||last.cards.length<last.matches
-    return remaining()||anotherPage?'Choose another job →':'Search for another job →'
-  }
   // The job dialog may own a history entry. Restore that entry before
   // focusing the next choice. Closing with Back/Escape keeps the old sheet.
   function another(){
@@ -124,29 +113,36 @@ const shortlist=(()=>{
 
   // Keep the original above the fold, including jobs that cannot safely be
   // saved (for example a one-time link with a credential in its query).
-  function actions(card,context,back){
+  function actions(card,back){
     const actions=node('div','','postingActions')
-    const link=external('View original posting ↗',card.url,'textLink originalPosting')
+    const link=external('View original',card.url,'textLink originalPosting')
+    link.setAttribute('aria-label','View original posting')
+    link.append(mark('out'))
     link.onclick=()=>metric('original_posting_intent')
     actions.append(link)
     const source=selectionSource(card.url)
     if(!source||!selected())return actions
-    const pick=action('',()=>toggle(card),'addToComparison')
-    const next=action('',another,'nextComparison')
-    const reviewButton=action('',()=>show(returnToStep(back,'.showPicks')),'showPicks')
-    actions.append(pick,next,reviewButton)
+    // Saving must not add another row or move the evaluation button. The
+    // same control now opens the list. Removal lives there and in the results.
+    const pick=action('',()=>{
+      if(chosen.has(source.key)||chosen.size>=selectionLimit)return show(returnToStep(back,'.addToComparison'))
+      toggle(card)
+    },'addToComparison')
+    actions.append(pick)
     detailControl={pick,update(){
-      const active=chosen.has(source.key),full=chosen.size===selectionLimit
-      pick.textContent=active?'Shortlisted':'Shortlist'
+      const saved=chosen.has(source.key),full=chosen.size>=selectionLimit
+      pick.classList.toggle('isShortlisted',saved)
+      pick.textContent=saved?'View list':full?'List full':'Shortlist'
       pick.prepend(mark())
-      pick.title=active?'Remove from shortlist':'Shortlist for career-ops'
+      if(saved||full){
+        pick.append(node('span',String(chosen.size),'shortlistCount'))
+        pick.setAttribute('aria-haspopup','dialog')
+        pick.title=(saved?'Shortlisted':'Shortlist full')+' · View list ('+chosen.size+')'
+      }else{
+        pick.removeAttribute('aria-haspopup')
+        pick.title='Shortlist for career-ops'
+      }
       pick.setAttribute('aria-label',pick.title)
-      pick.setAttribute('aria-pressed',String(active))
-      pick.hidden=full&&!active
-      next.hidden=!active||full
-      next.textContent=anotherLabel()
-      reviewButton.hidden=!active&&!full
-      reviewButton.textContent='Review shortlist ('+chosen.size+') →'
     }}
     detailControl.update()
     return actions

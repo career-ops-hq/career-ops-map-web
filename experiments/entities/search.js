@@ -261,7 +261,7 @@
       }
     }else original=null
     placeStrip()
-    if(!state.q)field.placeholder='Add to search'
+    if(!state.q&&!activeCompany)field.placeholder='New search'
   }
   let alternatives
   // A zero-result view can suggest removing one constraint at a time. Show counts
@@ -272,7 +272,7 @@
     const options=node('div','','entityAlternatives')
     options.setAttribute('aria-live','polite')
     const title=node('p',state.q?'No matches for “'+state.q+'”.':'No jobs match all these filters.')
-    const edit=action('Edit search',()=>begin(field,'',list.findIndex(e=>e.type==='text')),'textLink')
+    const edit=action('Edit search',()=>begin(field,'',list.findIndex(e=>e.type==='text'),null,true),'textLink')
     box.replaceChildren(title,options,edit)
     if(activeCompany){
       box.append(action(findSaved(state)?'Manage saved searches':'Save this search',()=>findSaved(state)?openLibrary():$('#bookmark').click(),'idea'))
@@ -373,13 +373,21 @@
   // The input dialog keeps an editable copy until submission. The revision guards
   // async responses inside this session, while the session id protects a newly
   // opened dialog.
-  function begin(source,start='',editIndex=-1,prior){
+  function begin(source,start='',editIndex=-1,prior,forceRefine=false){
     if(dialog.open||!full)return
     const hero=source!==field
     // Chapter two edits its global search, not the sample city chosen later
     // in the story. Keep filters structured instead of parsing the caption.
     const role=source===roleEntry&&storyModel
-    let list=prior?prior.base.slice():role?readState(role.global,role.world):hero?[]:readState(state,last)
+    // The large search field starts a separate search. Chip edits, filters
+    // and a company's own search box explicitly refine the current results.
+    // Keep both drafts in this dialog only. Cancel never changes the map,
+    // a saved search or the one recent search on this browser.
+    const current=!hero?readState(state,last):[]
+    const canSwitch=current.length>0||!!(!hero&&state.scope)
+    let refining=canSwitch&&!!(forceRefine||prior||editIndex>=0||activeCompany)
+    const drafts=[{list:[],title:false},{list:current,title:!!state.scope&&!state.q}]
+    let list=prior?prior.base.slice():role?readState(role.global,role.world):drafts[+refining].list
     let cursor=-1,revision=0,request,preview=role?role.world:hero?full:last,choices=[]
     if(role&&editIndex<0&&list.length===1&&list[0].type==='text')editIndex=0
     let localCounts=null,typed,typingTimer,typingRequest,fix,shardRequest,menu,target,fragment,submitting
@@ -390,7 +398,44 @@
     const input=node('input','','entityInput'),rail=node('div','','entityRail')
     const bar=node('div','','entityBar'),box=node('div','','entityList'),foot=node('div','','entityFoot')
     const heading=node('div','','entityHeading'),status=node('div','','entityStatus')
-    const reset=action('Clear all',()=>{list=[];titleOnly=false;input.value='';update()},'entityClear')
+    const modes=node('div','','entityModes')
+    const fresh=action('New search',()=>switchMode(false),'newQuery')
+    const refine=action('Refine',()=>switchMode(true),'refineQuery')
+    if(canSwitch){
+      // The dialog keeps its accessible name. The two explicit actions
+      // occupy the old title row, even on a narrow phone with a keyboard.
+      contents.querySelector('#panelTitle').classList.add('entityLive')
+      modes.setAttribute('role','group')
+      modes.setAttribute('aria-label','Search mode')
+      modes.append(fresh,refine)
+      contents.append(modes)
+    }
+    function switchMode(next){
+      if(refining===next){input.focus({preventScroll:true});return}
+      drafts[+refining]={list,title:titleOnly}
+      refining=next
+      const draft=drafts[+next]
+      list=draft.list;titleOnly=draft.title
+      // The typed words follow the user. Recompute suggestions and counts
+      // against only the visible chips, invalidating any earlier response.
+      update()
+      rail.scrollLeft=0
+    }
+    function syncMode(){
+      if(!canSwitch)return
+      const selected=refining?list:drafts[1].list
+      const names=selected.map(short)
+      if(refining?titleOnly:drafts[1].title)names.unshift('Title only')
+      fresh.setAttribute('aria-pressed',String(!refining))
+      refine.setAttribute('aria-pressed',String(refining))
+      refine.textContent=names.length?'Refine · '+names.length:'Refine'
+      refine.title=names.join(' · ')
+      refine.setAttribute('aria-label',names.length?'Refine search · '+refine.title:'Refine search')
+    }
+    const reset=action('Clear all',()=>{
+      list=[];titleOnly=false;input.value=''
+      update()
+    },'entityClear')
     // Touching the footer after navigating the list must confirm exactly
     // what Enter would. A mouse hover never changes the keyboard choice.
     const submit=action('Show jobs →',()=>cursor>=0?choices[cursor].run():commit(null,true),'primary entitySubmit')
@@ -415,7 +460,6 @@
     },'textLink entityCustomize')
     input.type='search';input.autocomplete='off';input.maxLength=160;input.spellcheck=false
     input.enterKeyHint='search';input.value=start
-    input.setAttribute('aria-label','Add a job title, company, location or filter')
     input.setAttribute('role','combobox')
     input.setAttribute('aria-autocomplete','list')
     input.setAttribute('aria-expanded','true')
@@ -446,7 +490,7 @@
       list.splice(i,1)
       update()
     }
-    let titleOnly=prior?prior.title:!hero&&!!state.scope&&!state.q
+    let titleOnly=prior?prior.title:refining&&drafts[1].title
     function edit(i,typed=false){
       const [e]=list.splice(i,1)
       titleOnly=!!e.title
@@ -817,7 +861,7 @@
           for(const row of saved){
             if(seen.has(row.label))continue
             seen.add(row.label)
-            option({type:'text',name:row.label,run:true},()=>resumeEntry(row),row===device.recent?'Recent search':'Saved search',row.count)
+            option({type:'text',name:row.label,run:true},()=>resumeEntry(row),row===device.recent?'Recent on this device':'Saved search',row.count)
             if(choices.length===3)break
           }
         }
@@ -986,9 +1030,11 @@
     // A chip edit changes the base result set used by counts. Discard local counts
     // even when the remaining text is unchanged.
     function update(){
+      syncMode()
       rail.replaceChildren(...chips(list,edit,remove))
       rail.hidden=!list.length
-      input.placeholder=list.length?'Keywords or another filter':'Type a job title or keywords'
+      input.placeholder=list.length?'Add keywords or filters':'Job title, company or place'
+      input.setAttribute('aria-label',list.length?'Search within the displayed filters':'Search all jobs')
       input.focus({preventScroll:true})
       request?.abort()
       const current=request=new AbortController()
@@ -1042,6 +1088,7 @@
     else update()
     return {submit:()=>commit(null,true)}
   }
+  field.addEventListener('editfilters',()=>begin(field,'',-1,null,true))
   const options=$('#heroOptions')
   options.hidden=false
   options.onclick=()=>begin($('#heroForm input'))
@@ -1049,11 +1096,13 @@
     const input=form.querySelector('input')
     // An autofilled field or a native keyboard submission may bypass the
     // input handler. Resolve that draft through the same revision and counts
-    // as Enter. Leave a plain title and an unchanged search on their usual path.
+    // as Enter. An explicitly scoped employer box replaces its own text
+    // and keeps the company. Every other new query starts independently.
     const originalSubmit=form.onsubmit
     form.onsubmit=e=>{
       const value=input.value.trim()
-      if(!hasQualifiers(value)||input===roleEntry&&value===roleLabel||input===field&&value===state.q)
+      const changed=input===field&&value&&value!==state.q
+      if(!changed&&!hasQualifiers(value)||input===roleEntry&&value===roleLabel||input===field&&value===state.q)
         return originalSubmit(e)
       e.preventDefault()
       const send=()=>{
@@ -1061,7 +1110,7 @@
         if(!full)return originalSubmit(e)
         if(input===roleEntry)restoreRole()
         else input.value=input===field?state.q:''
-        return begin(input,value,input===field&&state.q?0:-1)?.submit()
+        return begin(input,value,input===field&&activeCompany&&state.q?0:-1)?.submit()
       }
       return !full&&initializing?initializing.then(send):send()
     }
@@ -1083,7 +1132,7 @@
       const q=input.value
       if(input===roleEntry)restoreRole()
       else input.value=input===field?state.q:''
-      begin(input,q,input===field&&state.q?0:-1)
+      begin(input,q,input===field&&activeCompany&&state.q?0:-1)
     })
   }
 })()

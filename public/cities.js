@@ -31,9 +31,35 @@ function cityShapes(load=()=>fetch('/api/land').then(r=>r.json())){
 }
 
 // Both layers use integer millidegrees. The closing edge is implicit.
+// A large coastline can be queried hundreds of times per pan. Index edge
+// numbers by latitude on first use. Both endpoints still come from the
+// original ring, including when a point lies exactly on a band boundary.
+// A discarded country's outlines release their indexes automatically.
+const latitudeBands=new WeakMap()
+function ringEdges(p,y){
+  let bands=latitudeBands.get(p)
+  if(!bands){
+    bands=new Map()
+    for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){
+      const a=p[i+1],b=p[j+1]
+      if(a===b)continue
+      const end=Math.floor(Math.max(a,b)/1000)
+      for(let k=Math.floor(Math.min(a,b)/1000);k<=end;k++){
+        if(!bands.has(k))bands.set(k,[])
+        bands.get(k).push(i)
+      }
+    }
+    latitudeBands.set(p,bands)
+  }
+  return bands.get(Math.floor(y/1000))
+}
 function insideRing(p,x,y){
   let inside=false
-  for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){
+  const indexed=p.length>=256
+  const edges=indexed?ringEdges(p,y):null
+  const count=indexed?edges?.length||0:p.length/2
+  for(let k=0;k<count;k++){
+    const i=edges?edges[k]:k*2,j=i?i-2:p.length-2
     if((p[i+1]>y)!==(p[j+1]>y)&&x<p[i]+(y-p[i+1])*(p[j]-p[i])/(p[j+1]-p[i+1]))inside=!inside
   }
   return inside
@@ -192,7 +218,7 @@ function storyParts(code,shapes,cities){
 // Fit what the orthographic projection actually draws. A longitude/latitude
 // rectangle alone loses the corners of high-latitude and very wide markets.
 // Keep the country in view while the pin picks out the featured city.
-function storyCountryCamera(shapes,bounds,cities,width,height,unit,initial,reserve=0){
+function storyCountryCamera(shapes,bounds,cities,width,height,unit,initial,reserve=0,rail=0){
   // Include all connected coastlines, including those just outside the
   // initial camera estimate. The remote groups already have their own views.
   const parts=shapes
@@ -216,11 +242,13 @@ function storyCountryCamera(shapes,bounds,cities,width,height,unit,initial,reser
     }
     for(const city of cities)include(project.at(city.lon,city.lat))
     if(!Number.isFinite(left))return initial
-    const u=(left+right)/2
     const spanX=right-left,spanY=bottom-top
     z=Math.max(1.38,Math.min(initial.z*1.28,width*.88/(spanX*unit),(height-reserve)*.82/(spanY*unit)))
     // If a row of island maps needs space, shift the geographical center
     // south. All dots, rings, labels and hit tests keep a single projection.
+    // The full-map controls occupy the right edge on a phone. Shift
+    // the camera in projected space rather than translating the canvas.
+    const u=(left+right)/2+rail/(2*z*unit)
     const d=(top+bottom)/2+reserve/(2*z*unit)
     if(step===3||Math.hypot(u,d)<.00001)break
     const center=project.inverse(u,d)
@@ -232,25 +260,27 @@ function storyCountryCamera(shapes,bounds,cities,width,height,unit,initial,reser
 // Reserve the smallest space that keeps the island cards off the mainland
 // pins. First try the lower corners at the full natural scale. This work runs
 // on a country or viewport change, never during the animation loop.
-function storyOverview(parts,bounds,width,height,unit,initial){
+function storyOverview(parts,bounds,screen,height,unit,initial,frame){
   const {shapes,cities,groups}=parts
-  const fit=reserve=>storyCountryCamera(shapes,bounds,cities,width,height,unit,initial,reserve)
+  const {rail=0,top=0}=frame||{}
+  const width=screen-rail
+  const fit=reserve=>storyCountryCamera(shapes,bounds,cities,width,height,unit,initial,reserve,rail)
   const pose=fit(0)
   if(!groups.length||width<240||height<104)return {pose,boxes:[]}
-  const compact=height<165,small=width<570||height<340
+  const compact=height<(frame?176:165),small=width<570||height<340
   const gap=compact?4:small?7:13
   const w=compact?Math.min(78,Math.round(width*.21)):Math.min(small?106:146,Math.floor((width-4*gap)/3))
-  const h=compact?48:small?62:86
+  const h=compact||frame&&height<310?48:small?62:86
   const boxes=groups.map((group,i)=>({
     group,x:Math.round(gap+(width-2*gap-w)*(compact?i%2:i/Math.max(1,groups.length-1))),
-    y:compact&&i>1?gap:Math.round(height-h-gap),width:w,height:h
+    y:top+(compact&&i>1?gap:Math.round(height-h-gap)),width:w,height:h
   }))
   // Short landscape and small phone maps have spare room at the sides.
   // Never halve the mainland to create a dedicated row in those views.
   if(compact)return {pose,boxes}
   for(const space of [0,(h+gap)*.55,h+gap]){
     const target=space?fit(space):pose
-    const project=globeProjection(target.x,target.y,target.z*unit,width/2,height/2)
+    const project=globeProjection(target.x,target.y,target.z*unit,screen/2,top+height/2)
     if(space===h+gap)return {pose:target,boxes}
     const covered=([x,y,z],pad)=>z>0&&boxes.some(b=>x>b.x-pad&&x<b.x+w+pad&&y>b.y-pad)
     if(cities.some(p=>covered(project.at(p.lon,p.lat),14)))continue
@@ -337,7 +367,7 @@ function islandButton(box,active,other,pick,outline){
     contents.append(list)
   },'islandCard'):node('div','','islandCard quietCoast')
   const title=!places.length?name+' · No cities with matching jobs':
-    one?name+' · '+description:'Explore '+fmt(places.length)+' cities in '+name+(named?' · '+description:'')
+    one&&name===named.name?description:one?name+' · '+description:'Explore '+fmt(places.length)+' cities in '+name+(named?' · '+description:'')
   if(!places.length)button.setAttribute('role','img')
   button.setAttribute('aria-label',title)
   button.title=title
@@ -363,6 +393,57 @@ function islandButton(box,active,other,pick,outline){
 }
 
 
+// A city label competes only with nearby dots. Use a single screen grid
+// per projection for city labels, neighboring countries and province names.
+// Dots arrive in descending job count. The first per cell is a candidate
+// for a label. Store the others too, so checking every pin stays exact.
+function cityScreenGrid(points,width,height){
+  const gap=width<550?30:37
+  const cols=Math.floor(width/gap)+1,rows=Math.floor(height/gap)+1
+  const heads=new Uint32Array(cols*rows),next=new Uint32Array(points.length)
+  const candidates=[]
+  for(let i=0;i<points.length;i++){
+    const p=points[i],cell=Math.floor(p.x/gap)+Math.floor(p.y/gap)*cols
+    const head=heads[cell]
+    // 0 is the end of the chain. Retain the highest-ranked pin at its head.
+    if(!head){
+      candidates.push(p)
+      heads[cell]=i+1
+    }else{
+      next[i]=next[head-1]
+      next[head-1]=i+1
+    }
+  }
+  function covers(x,y,w,h,all=false,pad=6){
+    const l=x-pad,r=x+w+pad,t=y-pad,b=y+h+pad
+    const left=Math.max(0,Math.floor(l/gap)),right=Math.min(cols-1,Math.floor(r/gap))
+    const top=Math.max(0,Math.floor(t/gap)),bottom=Math.min(rows-1,Math.floor(b/gap))
+    for(let i=top;i<=bottom;i++)for(let j=left;j<=right;j++){
+      for(let k=heads[i*cols+j];k;k=all?next[k-1]:0){
+        const p=points[k-1]
+        if(p.x>l&&p.x<r&&p.y>t&&p.y<b)return true
+      }
+    }
+    return false
+  }
+  // A hover test needs only the cells within the pick radius. Traverse all
+  // pins in them, resolving ties by the original result order, just as a
+  // full scan would. Dense markets can have over ten thousand city pins.
+  function nearest(x,y,radius){
+    const left=Math.max(0,Math.floor((x-radius)/gap)),right=Math.min(cols-1,Math.floor((x+radius)/gap))
+    const top=Math.max(0,Math.floor((y-radius)/gap)),bottom=Math.min(rows-1,Math.floor((y+radius)/gap))
+    let best=-1,distance=radius*radius
+    for(let i=top;i<=bottom;i++)for(let j=left;j<=right;j++){
+      for(let k=heads[i*cols+j];k;k=next[k-1]){
+        const p=points[k-1],d=(p.x-x)**2+(p.y-y)**2
+        if(d<distance||d===distance&&k-1<best){best=k-1;distance=d}
+      }
+    }
+    return points[best]
+  }
+  return {candidates,covers,nearest}
+}
+
 function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   const g=canvas.getContext('2d'),layer=document.createElement('canvas')
   const textWidth=mapTextWidths(g)
@@ -370,7 +451,8 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   const b=layer.getContext('2d')
   let background
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  const phone=()=>!still&&earth?.flat?.()
+  let paintingPhone
+  const phone=()=>paintingPhone??(!still&&earth?.flat?.())
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rad=Math.PI/180
   const ease=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
   const delta=a=>((a%360)+540)%360-180
@@ -380,13 +462,23 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   let camera,flight,projectionFade,leaving,top=0,bottom=0,opacity=1,departing=false,safeLeft=0
   let markets,candidate,settle,crossing=null,intentZoom=1,canZoom=false
   let visible=[],previous,blend=1
-  // Detail cards belong only to the settled country chapter. While flying
-  // or panning, a screen-fixed pin would look like a different location.
+  // Insets are fixed controls for the selected country, independent of
+  // the live geographic pins on the movable part of the map.
   let parts,insets,layout,shownLayout=null,renderedLayout
+  let movingCoasts=false,transient=false,coasts
+  let pinching=()=>false
+  // Compare poses instead of the card visibility. Insets are deliberately
+  // hidden in flight, and the sheet can change height before arrival.
+  function overviewPose(p){
+    return !!(layout&&storyFocus&&p&&p.x===storyFocus.x&&p.y===storyFocus.y&&p.z===storyFocus.z)
+  }
   function showInsets(show){
     const next=show&&layout?.length?layout:null
     if(next===shownLayout)return
     shownLayout=next
+    // As the map zooms out, the old labels may fade but must not be
+    // relaid just because the insets have been retired.
+    if(!leaving)anchors=null
     layoutMarks=null;dirty=true
     if(!next){
       if(insets){insets.inert=true;insets.classList.remove('visible')}
@@ -463,9 +555,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     if(scrubbing||storyCanvas(canvas)||opacity<.65||H-top-bottom<100||leaving||departing){
       clearLinks();return
     }
+    // Country buttons have geographic anchors too. Do not resample the
+    // coast or move a name to another side of a city during a gesture.
+    const holding=holdingLabels()
     const compact=W<550,groups=[]
-    const center=under(W/2,(H+top-bottom)/2)
-    for(const [code,anchors] of sampleLand()){
+    const center=holding?null:under(W/2,(H+top-bottom)/2)
+    if(holding){
+      for(const [code,old] of links)groups.push({code,old,rank:0})
+    }else for(const [code,anchors] of sampleLand()){
       if(code===candidate?.code||code===country.code||!markets.get(code)?.n)continue
       const points=[]
       let mx=0,my=0
@@ -480,7 +577,10 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       groups.push({code,points,mx:mx/points.length,my:my/points.length,old,rank})
     }
     // City tags, their lines and the explicit change-country prompt win.
-    const occupied=boxes.slice()
+    const occupied=boxes.concat(shownLayout||[])
+    // Country links are DOM buttons, so they bypass the canvas label
+    // checks. Keep the vertical zoom controls fully tappable here too.
+    if(phone()&&H>=248)occupied.push({x:W-50,y:H/2-68,width:44,height:136})
     if(candidate){
       const card=neighbor.button.getBoundingClientRect(),map=canvas.getBoundingClientRect()
       occupied.push({x:card.left-map.left,y:card.top-map.top,width:card.width,height:card.height})
@@ -489,7 +589,10 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const height=phone()?36:compact?29:31
     let budget=W*(H-top-bottom)*.16
     const font=(compact?'11':'12')+'px Inter, sans-serif'
-    groups.sort((a,b)=>b.rank-a.rank)
+    // Reserve already visible names before sampling newly exposed land.
+    // Moving a few pixels should not send e.g. Italy down to Sardinia.
+    const retained=group=>!!group.old&&!group.old.button.hidden
+    if(!holding)groups.sort((a,b)=>Number(retained(b))-Number(retained(a))||b.rank-a.rank)
     for(const {code,points,mx,my,old} of groups){
       const {name,n}=markets.get(code)
       // The response already has national totals for the current search.
@@ -497,28 +600,31 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       const count=mapNumber(n)
       const fixed=(compact?60:64)+textWidth('11px Mono, monospace',count)
       let width
-      const fits=({x,y})=>{
+      const fits=({x,y},margin=6)=>{
         const left=x-width/2,above=y-height/2
-        if(left<6||left+width>W-6||above<top+6||above+height>H-bottom-6)return false
+        if(left<margin||left+width>W-margin||above<top+margin||above+height>H-bottom-margin)return false
         const rect={x:left,y:above,width,height}
         if(occupied.some(o=>(left<o.x+o.width+9&&left+width+9>o.x&&above<o.y+o.height+9&&above+height+9>o.y)||
           (o.leader&&crossesLabel(o.leader,rect))))return false
-        return !marks.some(m=>Math.abs(m.x-x)<width/2+6&&Math.abs(m.y-y)<height/2+6)
+        return !cityGrid(marks).covers(left,above,width,height,true)
       }
       let point
       let title
-      for(title of [name,code]){
+      if(old){
+        title=old.title
         width=Math.ceil(textWidth(font,title)+fixed)
-        if(width*height>budget)continue
-        if(old){
-          const [x,y,z]=project.at(...old.ll)
-          if(z>.05&&fits({x,y}))point={x,y,ll:old.ll}
+        const [x,y,z]=project.at(...old.ll)
+        if(z>.05&&fits({x,y},0))point={x,y,ll:old.ll}
+      }
+      if(!point&&!holding){
+        const dist=p=>(p.x-mx)**2+(p.y-my)**2
+        points.sort((a,b)=>dist(a)-dist(b))
+        for(title of [name,code]){
+          width=Math.ceil(textWidth(font,title)+fixed)
+          if(width*height>budget)continue
+          point=points.find(p=>fits(p))
+          if(point)break
         }
-        if(!point){
-          const dist=p=>(p.x-mx)**2+(p.y-my)**2
-          point=points.sort((a,b)=>dist(a)-dist(b)).find(fits)
-        }
-        if(point)break
       }
       if(!point)continue
       const entry=old||{button:document.createElement('button')}
@@ -544,7 +650,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         neighbor.links.append(btn)
         links.set(code,entry)
       }
+      // A replacement may be far from the only valid location before
+      // the gesture. Reveal it in place instead of sliding across water.
+      const arriving=old&&(btn.hidden||old.ll!==point.ll)
       Object.assign(entry,point)
+      if(btn.hidden)btn.hidden=false
+      if(arriving&&!transient&&!holding&&!stopped)btn.animate?.([{opacity:0},{opacity:1}],160)
+      const gap=Math.min(point.x-width/2,W-point.x-width/2,point.y-top-height/2,H-bottom-point.y-height/2)
+      btn.style.opacity=holding&&!stopped&&gap<6?String(ease(gap/6)):''
       btn.style.left=point.x+'px';btn.style.top=point.y+'px'
       occupied.push({x:point.x-width/2,y:point.y-height/2,width,height})
       budget-=width*height
@@ -553,6 +666,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     neighborBoxes=occupied.slice(boxes.length)
     for(const [code,entry] of links)if(!keep.has(code)){
       if(litNeighbor===code)lightNeighbor('')
+      if(holding){if(!entry.button.hidden)entry.button.hidden=true;continue}
       entry.button.remove()
       links.delete(code)
     }
@@ -593,7 +707,8 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   // Compose the target bounds from the current market, city, comparison or radius
   // mode. Exclude distant outlying land when fitting the main view.
   function home(group=framing){
-    const overview=!still&&!group&&storyCanvas(canvas)
+    const story=storyCanvas(canvas)
+    const overview=!still&&!group&&(story||(!active&&!vicinity))
     if(overview&&storyFocus){base=storyFocus.z;return storyFocus}
     const shapes=land.filter(s=>s.code===country.code).sort((a,b)=>b.area-a.area)
     let main=shapes[0]
@@ -618,10 +733,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const focus={x,y,z:base}
     if(overview){
       parts??=storyParts(country.code,shapes,cities)
-      const {pose,boxes}=storyOverview(parts,[west,east,south,north],W,H-top-bottom,unit,focus)
-      layout=boxes
-      base=pose.z
-      return storyFocus=pose
+      const area=[west,east,south,north]
+      if(story||parts.groups.length){
+        const frame=story?null:{top,rail:phone()&&H>=248?54:0}
+        const {pose,boxes}=storyOverview(parts,area,W,H-top-bottom,unit,focus,frame)
+        layout=boxes
+        base=pose.z
+        return storyFocus=pose
+      }
     }
     if(vicinity)return vicinity.focus(W,H,top,bottom,unit,base)
     if(active){
@@ -687,6 +806,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     if(kind==='transfer')camera.z=t<.5?from.z**(1-ease(t/.48)):to.z**ease((t-.52)/.48)
     if(t===1){
       camera={...to};flight=null
+      if(kind==='wheel')finishLabelMotion()
       if(!candidate&&kind!=='exit')consider()
     }
     dirty=true
@@ -700,9 +820,11 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const next=surfaceFrame(layer,w,h)
     if(W===w&&H===h&&background.width===next.width&&background.height===next.height&&background.y===next.y)return
     background=next
-    sample=null
+    anchors=sample=null
     clearHint()
     const oldBase=base,oldUnit=unit
+    const wasOverview=overviewPose(camera)&&!storyCanvas(canvas)
+    const returning=overviewPose(flight?.to)&&!storyCanvas(canvas)
     W=w;H=h;unit=globeRadius(W,H)
     worldFrame=storyFocus=null
     if(!still){
@@ -716,7 +838,12 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     sizeSurface(layer,background.wide?Math.min(ratio,1.5):ratio,background)
     const focus=home()
     if(shownLayout&&layout&&storyCanvas(canvas))showInsets(true)
-    if(keepCamera&&camera&&oldUnit){
+    if(wasOverview&&!flight&&!drag&&!keepCamera){
+      // A taller sheet, device rotation or desktop resize changes both
+      // the country scale and the rectangles reserved for its insets.
+      camera={...focus}
+      showInsets(true)
+    }else if(keepCamera&&camera&&oldUnit){
       // The toolbar or sheet can resize during selection. Start the new
       // flight at the current projected scale, not at its destination.
       camera.z*=oldUnit/unit
@@ -726,7 +853,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         if(flight.path)flight.path=cityFlight(flight.from,focus,flightSpan())
       }
       else camera=focus
-    }else if(flight&&flight.kind==='enter')flight.to=focus
+    }else if(returning||flight?.kind==='enter')flight.to=focus
     else if(camera&&oldBase&&!flight)camera.z*=base/oldBase
     dirty=true;request()
   }
@@ -738,14 +865,29 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     light.addColorStop(0,'rgba(255,172,62,'+opacity+')');light.addColorStop(1,'#ff912a00')
     ctx.fillStyle=light;ctx.fillRect(x-r,y-r,2*r,2*r)
   }
-  // Story flights can use a simplified coast. Hit tests keep the original rings.
+  // A single repeated tile replaces thousands of clipped fillRect calls
+  // on every pan. Keep the lighter story and province tints distinct.
+  let dotTile
+  function dotPattern(gap,ink){
+    if(dotTile?.gap===gap&&dotTile.ink===ink)return dotTile.pattern
+    const stamp=document.createElement('canvas')
+    stamp.width=stamp.height=gap
+    const paint=stamp.getContext('2d')
+    paint.fillStyle=ink
+    paint.fillRect(0,0,1.3,1.3)
+    const pattern=b.createPattern(stamp,'repeat')
+    dotTile={gap,ink,pattern}
+    return pattern
+  }
+  // The same simplification serves the background and the selected country.
   function outline(s,r,cx,cy,clip){
-    const v=scrubbing&&worldFrame?.coastline?worldFrame.coastline(s,r):s.xyz
+    const v=coasts?coasts.coastline(s,r,transient):s.xyz
     traceGlobeRing(b,project,v,r,cx,cy,clip)
   }
   // Coastlines and the graticule share one cached surface. City lights and label
   // changes are painted separately on the overlay.
   function paint(){
+    transient=!!(scrubbing?movingCoasts:flight||drag?.moved||pinching())
     dirty=false
     areaDrawn=false
     // While zooming, the enlarged globe and these coastlines share the
@@ -773,31 +915,44 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     water.addColorStop(0,'#1b150e');water.addColorStop(1,'#090908')
     b.fillStyle=water;b.fillRect(left,upper,extent,tall)
     b.beginPath()
-    for(const s of visible)outline(s,r,cx,cy,clip)
+    const painted=[]
+    for(const s of visible){
+      // A cap bounds every point on a ring. Orthographic projection
+      // cannot increase chord lengths. Reject rings outside the viewport
+      // before tracing thousands of invisible vertices. Picking continues
+      // to use the original spherical candidates, including the horizon.
+      const u=s.x*a+s.z*c,span=s.cap*r
+      if(transient&&span<.6+mapMotion.level*.5&&s.code!==country.code)continue
+      const x=(s.x*c-s.z*a)*r,y=(u*d-s.y*e)*r
+      if(x+span<clip.left||x-span>clip.right||y+span<clip.top||y-span>clip.bottom)continue
+      painted.push(s)
+      outline(s,r,cx,cy,clip)
+    }
     b.fillStyle='#171615';b.fill()
     b.strokeStyle=wide?'#ffdba245':'#ffdba22b';b.lineWidth=.8;b.stroke()
     function emphasize(code,alpha,preview=false,regions=provinces){
       if(alpha<=0)return
       b.save();b.globalAlpha=alpha
       b.beginPath()
-      for(const s of visible)if(s.code===code)outline(s,r,cx,cy,clip)
+      for(const s of painted)if(s.code===code)outline(s,r,cx,cy,clip)
       b.fillStyle=preview?'#ffbc542e':regions?'#211a12':'#291d11';b.fill()
       b.strokeStyle=preview?'#ffca78c9':'#e79f51b5';b.lineWidth=1.15;b.stroke()
       if(!preview){
         b.clip()
         const gap=W<520?5:7
-        const texture=scrubbing&&worldFrame?.dotPattern?.(b,gap)
+        const ink=regions&&!scrubbing?'#ffcb7531':'#ffcb7542'
+        const texture=!still&&dotPattern(gap,ink)
         if(texture){
           b.fillStyle=texture
           b.fillRect(left,upper,extent,tall)
         }else{
-          b.fillStyle=regions?'#ffcb7531':'#ffcb7542'
+          b.fillStyle=ink
           for(let y=Math.ceil(upper/gap)*gap;y<upper+tall;y+=gap)
             for(let x=Math.ceil(left/gap)*gap;x<W;x+=gap)b.fillRect(x,y,1.3,1.3)
         }
         // Use the country clip so higher-resolution provincial edges never
         // extend into the sea or into a neighbouring country's territory.
-        if(code===country.code||previous?.trip)regions?.paint(b,project,r,cx,cy,radius)
+        if(code===country.code||previous?.trip)regions?.paint(b,project,r,cx,cy,radius,clip)
       }
       b.restore()
     }
@@ -828,10 +983,10 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     for(let y=Math.ceil(south/step)*step;y<north;y+=step)gridLine(y,west,east,true)
     b.lineWidth=wide?.8:.6;b.strokeStyle=wide?'#ffdeab2e':'#ffeed81c';b.stroke()
     b.restore()
-    if(previous)previous.marks=paintCities(previous.cities,1-blend)
-    // Once framed, each place is actionable in exactly one view. Return
-    // all locations to the geographical projection on pan or exploration.
-    marks=paintCities(shownLayout?parts.cities:cities,blend)
+    if(previous)previous.marks=paintCities(previous.cities,1-blend,cx,cy,r)
+    // Each place has a single target. The insets own the detached cities
+    // while the country overview is open. City views use the full projection.
+    marks=paintCities(shownLayout?parts.cities:cities,blend,cx,cy,r)
     if(vicinity&&!leaving){
       const tags=vicinity.paint(b,project,r,marks,flight?.progress??1,!!flight?.path)
       if(tags){
@@ -846,10 +1001,10 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const outgoing=previous?.trip&&blend<.35?previous:null
     const regions=outgoing?outgoing.provinces:provinces
     const captionAlpha=previous?.trip?(outgoing?1-ease(blend/.35):ease((blend-.45)/.55)):previous?0:1
-    if(regions?.ready&&captionAlpha>0&&!leaving&&opacity>.55){
+    if(regions?.ready&&captionAlpha>0&&!leaving&&opacity>.55&&!awaitingCountry()){
       const dots=outgoing?outgoing.marks:marks
       if(!areaDrawn)prepareLabels(dots,outgoing?outgoing.active:active,camera.z>(outgoing?outgoing.base:base)*.42)
-      const bounds={left:safeLeft,top,right:W-(phone()&&H>=248?55:6),
+      const bounds={left:safeLeft,top,right:W-(phone()&&H>=248?55:6),grid:cityGrid(dots),hold:holdingLabels(),
         floor:H-(safeLeft?90:bottom)-(vicinity?56:0),narrow:W<550}
       const reserved=areaDrawn?vicinity.occupied:boxes.concat(neighborBoxes,shownLayout||[])
       b.globalAlpha=captionAlpha
@@ -875,18 +1030,66 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       b.globalAlpha=1
     }
   }
-  function paintCities(cities,alpha){
+  // A city's coordinates and relative importance do not change during a
+  // pan. Precompute them once per result array. Cache only local display
+  // objects, never write screen coordinates onto cached search results.
+  const projectedCities=new WeakMap()
+  function cityPoints(cities){
+    let points=projectedCities.get(cities)
+    if(!points){
+      const peak=Math.log1p(Math.max(2,cities[0]?.n||0))
+      points=cities.map(city=>{
+        const lon=city.lon*rad,lat=city.lat*rad,cos=Math.cos(lat)
+        return {
+          x:cos*Math.sin(lon),y:Math.sin(lat),z:cos*Math.cos(lon),
+          size:1.4+4.4*Math.log1p(city.n)/peak,
+          mark:{...city,x:0,y:0,r:0,screenIndex:-1}
+        }
+      })
+      projectedCities.set(cities,points)
+    }
+    return points
+  }
+  function paintCities(cities,alpha,cx,cy,radius){
     const marks=[]
     b.globalAlpha=alpha
-    const peak=Math.max(2,cities[0]?.n||0)
-    for(const city of cities){
-      const [x,y,z]=project.at(city.lon,city.lat)
-      if(z<=0||x<0||y<0||x>W||y>H)continue
-      const t=Math.log(1+city.n)/Math.log(1+peak)
-      marks.push({...city,x,y,r:(1.4+4.4*t)*(W<500?.72:1)})
+    const {a,c,d,e}=project.axes,scale=W<500?.72:1
+    for(const p of cityPoints(cities)){
+      const u=p.x*a+p.z*c
+      if(p.y*d+u*e<=0)continue
+      const x=cx+radius*(p.x*c-p.z*a),y=cy+radius*(u*d-p.y*e)
+      if(x<0||y<0||x>W||y>H)continue
+      const m=p.mark
+      m.x=x;m.y=y;m.r=p.size*scale
+      m.screenIndex=marks.length
+      marks.push(m)
     }
     b.globalCompositeOperation='source-over'
-    for(let i=marks.length-1;i>=0;i--){
+    // The dimmest pins share two colours. Short runs keep the natural
+    // brightness of dense clusters while avoiding thousands of paint calls.
+    // Positions, radii, ordering and the full set of tap targets stay intact.
+    let start=marks.length-1
+    if(!still&&start>400){
+      const size=32,stamping=transient&&mapMotion.level>0,halfSide=Math.sqrt(Math.PI)/2
+      while(start>60){
+        b.fillStyle=start>200?'#ffbf6a9c':'#fcb556ca'
+        const end=Math.max(start>200?200:60,start-size)
+        b.beginPath()
+        while(start>end){
+          const m=marks[start--],radius=Math.max(.7,m.r*.56)
+          if(stamping&&radius<1){
+            // An equal-area stamp for the dimmest subpixel dots only.
+            const half=halfSide*radius
+            b.rect(m.x-half,m.y-half,2*half,2*half)
+          }else{
+            b.moveTo(m.x+radius,m.y)
+            b.arc(m.x,m.y,radius,0,Math.PI*2)
+          }
+        }
+        b.fill()
+      }
+    }
+    for(let i=start;i>=0;i--){
       const {x,y,r}=marks[i]
       if(i<32)halo(b,x,y,r*4,.36)
       if(i>60){
@@ -899,28 +1102,16 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     b.globalAlpha=1
     return marks
   }
-  // Cities arrive ranked by matching jobs. Keep the highest ranked dot
-  // in each small screen cell. Dense markets can have thousands of
-  // visible points, but label work now scales with screen area instead.
+  // During a country change the outgoing and incoming label sets
+  // coexist. Each new projection gets its own array and grid.
+  const layoutGrids=new WeakMap()
   function cityGrid(points){
-    const gap=W<550?30:37
-    const cols=Math.ceil(W/gap)+1,cells=new Map()
-    for(const p of points){
-      const key=Math.floor(p.x/gap)+Math.floor(p.y/gap)*cols
-      if(!cells.has(key))cells.set(key,p)
+    let grid=layoutGrids.get(points)
+    if(!grid){
+      grid=cityScreenGrid(points,W,H)
+      layoutGrids.set(points,grid)
     }
-    return {
-      candidates:cells.values(),
-      covers(x,y,width,height){
-        const left=Math.max(0,Math.floor((x-6)/gap)),right=Math.floor((x+width+6)/gap)
-        const top=Math.max(0,Math.floor((y-6)/gap)),bottom=Math.floor((y+height+6)/gap)
-        for(let i=top;i<=bottom;i++)for(let j=left;j<=right;j++){
-          const p=cells.get(i*cols+j)
-          if(p&&p.x>x-6&&p.x<x+width+6&&p.y>y-6&&p.y<y+height+6)return true
-        }
-        return false
-      }
-    }
+    return grid
   }
   const slots=[[1,-1],[-1,-1],[1,1],[-1,1],[0,-1],[0,1],[1,0],[-1,0],[0,-2],[0,2]]
   function mapEdges(){
@@ -928,7 +1119,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   }
   // Keep the side of an existing label during a drag whenever it fits.
   // Pointer hover can borrow spare space but never reranks the layout.
-  function placeCity(m,selected,marks,temporary=false,grid,prior,keepClear){
+  function placeCity(m,selected,marks,strategy,grid,prior,keepClear){
     const small=W<550
     const title=m.name.length>26?m.name.slice(0,24)+'…':m.name
     const count=mapNumber(m.n)
@@ -939,8 +1130,12 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const text=textWidth(font,title)+inset
     const width=text+textWidth(mono,count)+(small?22:31),height=phone()?32:small?24:32
     const metrics={m,small,title,count,font,mono,icon,inset,text},bounds=mapEdges()
-    if(temporary){
-      const box=hoverBox(m,width,height,bounds,boxes.concat(neighborBoxes,shownLayout||[]),marks)
+    if(strategy!=='normal'){
+      // Neighbour links are laid out after the persistent city tags.
+      // Only a transient hover label must avoid their old positions.
+      const fixed=strategy==='priority'
+      const reserved=boxes.concat(fixed?[]:neighborBoxes,shownLayout||[])
+      const box=hoverBox(m,width,height,bounds,reserved,marks,fixed&&small)
       return box&&{...box,...metrics}
     }
     const pad=small?10:17
@@ -978,6 +1173,13 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   function draw(now){
     frame=0
     if(!shown||!W||!H||!camera)return
+    // Read the viewport once before touching styles. Label layout and
+    // map painting can ask for the projection hundreds of times per frame.
+    paintingPhone=phone()
+    try{drawFrame(now)}finally{paintingPhone=undefined}
+  }
+  function drawFrame(now){
+    if(!still&&!stopped)mapMotion.sample(now)
     if(flight)advance(now)
     // Keep both sets of lights attached to the moving camera throughout
     // the handoff, even if a drag interrupts the camera movement.
@@ -1010,6 +1212,13 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     }
     if(!flight&&leaving){const done=leaving;hide();done();return}
     const lighting=provinces?.step(now,stopped)
+    if(layout&&!scrubbing&&!storyCanvas(canvas)){
+      // Insets belong to the country, not to one exact camera position.
+      // Keep the same buttons during a pan, pinch, wheel zoom or reset.
+      // Only a new context (world, country, city or comparison) retires them.
+      const arriving=flight&&!shownLayout&&flight.kind!=='wheel'
+      showInsets(!arriving&&!leaving&&!departing&&!projectionFade)
+    }
     if(dirty||lighting)paint()
     g.clearRect(0,0,W,H)
     g.globalAlpha=opacity
@@ -1027,43 +1236,162 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     g.globalAlpha=1
     if((!stopped&&!suspended&&!phone()&&!areaDrawn)||flight||projectionFade||previous||lighting)request()
   }
+  // A screen grid is useful when filling empty space, but even a tiny pan
+  // changes which city wins each cell. Keep a separate set of named cities.
+  // Cache the offset before paintCities mutates the projected coordinates,
+  // including the longer leaders used for major hubs such as Paris and Lyon.
+  let anchors=null,settleLabels,revealNames=false
+  // Flight frames have very different scales. Arrive on the lights, then
+  // introduce one final set of names together with the country's insets.
+  // Panning, zooming and recentering an existing view keep its anchors.
+  const awaitingCountry=()=>flight&&flight.kind!=='wheel'&&!anchors&&!active&&!framing&&
+    !still&&!scrubbing&&!storyCanvas(canvas)
+  const holdingLabels=()=>!!anchors&&(transient||!!settleLabels)
+  // A trackpad can send several short wheel gestures with a small gap in
+  // between. Refill vacant slots after the last one, not between ticks.
+  function finishLabelMotion(){
+    if(!anchors||stopped)return
+    clearTimeout(settleLabels)
+    settleLabels=setTimeout(()=>{
+      settleLabels=null
+      if(anchors&&shown){dirty=true;request()}
+    },150)
+  }
+  function retainCityLabels(bounds){
+    for(const box of anchors){
+      const {m,width,height,dx,dy}=box
+      // Only visible marks get their x/y updated. Validate the index
+      // against this frame before reusing the exact painted coordinates.
+      // A second projection adds rounding error even at a fixed camera.
+      if(marks[m.screenIndex]!==m)continue
+      const {x:px,y:py}=m
+      const x=px+dx,y=py+dy
+      // Major hubs near a coast can be exactly flush with the safe edge
+      // on phones. Let the leader flex a short distance instead of dropping
+      // the label on the very first pixel of a pan.
+      const slack=box.priority?Math.min(56,width*.5):0
+      const edge=Math.min(x-bounds.left,bounds.right-x-width,y-bounds.top,bounds.bottom-y-height)+slack
+      if(edge<0)continue
+      box.x=clamp(x,bounds.left,bounds.right-width)
+      box.y=clamp(y,bounds.top,bounds.bottom-height)
+      // Keep high-priority neighbours together on small screens. Perspective
+      // can shrink a five-pixel gap by a few pixels even during a mild pan.
+      // Let the shorter of the two axes give way without switching sides.
+      if(box.priority){
+        for(const other of boxes){
+          if(!other.priority)continue
+          const ax=box.x+width/2-other.x-other.width/2,ay=box.y+height/2-other.y-other.height/2
+          const ox=(width+other.width)/2+5.1-Math.abs(ax),oy=(height+other.height)/2+5.1-Math.abs(ay)
+          if(ox<=0||oy<=0||Math.min(ox,oy)>10)continue
+          if(ox<oy)box.x=clamp(box.x+Math.sign(ax)*ox,bounds.left,bounds.right-width)
+          else box.y=clamp(box.y+Math.sign(ay)*oy,bounds.top,bounds.bottom-height)
+        }
+      }
+      if(containsPoint(box,px,py,6))continue
+      if(holdingLabels()&&!stopped)box.strength=ease(edge/box.ramp)
+      else if(box.strength<1){
+        box.entering=true;box.start=null
+        box.from=box.strength
+        box.strength=1
+      }
+      if(box.leader){
+        const line=labelLeader(px,py,box,7,boxes)
+        if(!line)continue
+        box.leader=line
+      }else if(!labelFits(box,boxes))continue
+      if(shownLayout&&!labelFits(box,shownLayout,box.leader))continue
+      boxes.push(box)
+    }
+  }
   // Build the persistent collision layout when marker geometry changes. Pointer
   // movement can update the temporary label without a full layout pass.
   function prepareLabels(marks,active,visible){
     if(layoutMarks!==marks){
+      const waiting=awaitingCountry()
       const prior=new Map()
-      if(!previous)for(const box of boxes)if(box.slot)prior.set(box.m.id,box.slot)
+      if(!previous&&!waiting)for(const box of boxes)if(box.slot)prior.set(box.m.id,box.slot)
       layoutMarks=marks;boxes=[];tip=tipTarget=null
+      if(waiting){revealNames=true;return}
+      const eligible=visible&&!still&&!previous&&!areaDrawn&&
+        (!scrubbing||!movingCoasts||!!anchors)&&(!flight||flight.kind==='wheel'||!!anchors)
+      if(!eligible)anchors=null
       if(visible){
-        const selected=marks.find(m=>m.id===active?.id)
-        const grid=cityGrid(marks)
         const bounds=mapEdges()
+        if(anchors){
+          // Reproject only the existing names while moving. Keep off-screen
+          // anchors until release so reversing the gesture restores them.
+          retainCityLabels(bounds)
+          // Seed a new cluster only after every original pin has left
+          // the screen. A label grazing an edge must keep its anchor.
+          if(!boxes.length&&marks.length&&transient&&!anchors.some(({m})=>marks[m.screenIndex]===m))anchors=null
+          else if(holdingLabels()){showLinks();return}
+        }
+        const retained=boxes.length
+        const selected=active&&marks.find(m=>m.id===active.id)
+        const grid=cityGrid(marks),candidates=grid.candidates.values()
         const story=still||scrubbing||storyCanvas(canvas)
         // Charge the actual box plus breathing room. A narrow split sheet,
         // a widescreen explorer and the story have different room for type.
         let space=(bounds.right-bounds.left)*(bounds.bottom-bounds.top)*(story?.095:W<550?.18:.14)
+        for(const box of boxes)space-=(box.width+16)*(box.height+12)
         const other=marks===previous?.marks?previous.alternative:alternative
         const second=story&&other&&marks.find(m=>m.id===other.id)
         function tryLabel(p,required=false){
-          let box=placeCity(p,p===selected,marks,false,grid,prior.get(p.id),p===selected?second:null)
+          if(retained&&boxes.some(box=>box.m===p))return
+          let box=placeCity(p,p===selected,marks,'normal',grid,prior.get(p.id),p===selected?second:null)
           if(!box&&required){
             // In a dense cluster the normal grid can reject all short leaders.
             // Search farther out without covering another label.
-            box=placeCity(p,p===selected,marks,true)
+            box=placeCity(p,p===selected,marks,story?'hover':'priority')
             if(box)boxes.push(box)
           }
-          if(box)space-=(box.width+16)*(box.height+12)
+          if(box){
+            box.priority=required||p===selected
+            space-=(box.width+16)*(box.height+12)
+          }
         }
         if(selected)tryLabel(selected,!!second)
         if(second&&second!==selected)tryLabel(second,true)
+        // A city near a dense cluster can run out of short label slots.
+        // On the settled country view give the two busiest distinct cities
+        // first choice of the free space, before naming outlying towns.
+        if(!story&&!framing&&!active&&!flight&&!drag&&!previous){
+          const hubs=[]
+          for(const city of candidates){
+            if(hubs.some(m=>Math.hypot(m.x-city.x,m.y-city.y)<(W<550?30:39)))continue
+            hubs.push(city)
+            if(hubs.length===2)break
+          }
+          // A coastal hub has fewer label positions than a central one.
+          // Reserve the narrow edge first so its leader stays short.
+          if(W<550){
+            const edge=p=>Math.min(p.x-bounds.left,bounds.right-p.x,p.y-bounds.top,bounds.bottom-p.y)
+            hubs.sort((a,b)=>edge(a)-edge(b))
+          }
+          for(const city of hubs)tryLabel(city,true)
+        }
         if(shownLayout&&parts.baleares){
           const island=marks.find(m=>m.id===parts.baleares.id)
-          if(island&&island!==selected&&island!==second)tryLabel(island,true)
+          if(island&&island!==selected&&island!==second&&!boxes.some(box=>box.m===island))tryLabel(island,true)
         }
-        for(const p of grid.candidates){
+        for(const p of candidates){
           if(space<0)break
           if(p===selected||p===second||boxes.some(({m})=>Math.hypot(p.x-m.x,p.y-m.y)<(W<550?30:39)))continue
           tryLabel(p)
+        }
+        // Fill holes only once the gesture has finished. Existing labels
+        // stay attached to their pins even if their grid cell has changed.
+        if(eligible&&(!transient||!anchors)){
+          for(let i=retained;i<boxes.length;i++){
+            const box=boxes[i]
+            box.dx=box.x-box.m.x
+            box.dy=box.y-box.m.y
+            box.ramp=box.priority?15:clamp(Math.min(box.x-bounds.left,bounds.right-box.x-box.width,
+              box.y-bounds.top,bounds.bottom-box.y-box.height),1,15)
+            if((anchors||revealNames)&&!stopped)box.entering=true
+          }
+          revealNames=false
+          anchors=boxes
         }
       }
       if(!previous||marks!==previous.marks)showLinks()
@@ -1079,8 +1407,8 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       halo(g,x,y,24,.75);dot(g,x,y,4,'#fff5cd')
       g.beginPath();g.arc(x,y,10,0,Math.PI*2);g.strokeStyle='#ffdc92';g.lineWidth=2;g.stroke()
     }
-    const pointed=marks.find(m=>m.id===hover)
-    const focus=pointed||marks.find(m=>m.id===active?.id)
+    const pointed=hover&&marks.find(m=>m.id===hover)
+    const focus=pointed||(active&&marks.find(m=>m.id===active.id))
     for(const m of marks.slice(0,12)){
       const t=stopped||phone()?.4:(now/2700+m.id*.43)%1
       g.beginPath();g.arc(m.x,m.y,m.r+2+t*18,0,Math.PI*2);g.strokeStyle='rgba(255,209,127,'+(.55*(1-t))+')';g.stroke()
@@ -1088,10 +1416,24 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     if(focus){
       g.strokeStyle='#fff5cc';g.lineWidth=1.6;g.beginPath();g.arc(focus.x,focus.y,10,0,Math.PI*2);g.stroke()
     }
-    for(const box of boxes)drawCity(box,box.m===pointed||box.m.id===active?.id)
+    const opacityBefore=g.globalAlpha
+    for(const box of boxes){
+      let amount=box.strength??1
+      if(box.entering){
+        box.start??=now
+        const fraction=stopped?1:ease((now-box.start)/160)
+        if(fraction<1)request()
+        else box.entering=false
+        amount*=box.from!=null?box.from+(1-box.from)*fraction:fraction
+      }
+      box.alpha=opacityBefore*amount
+      g.globalAlpha=box.alpha
+      drawCity(box,box.m===pointed||box.m.id===active?.id)
+    }
+    g.globalAlpha=opacityBefore
     if(tipTarget!==pointed){
       tipTarget=pointed
-      tip=pointed&&!boxes.some(box=>box.m===pointed)?placeCity(pointed,false,marks,true):null
+      tip=pointed&&!boxes.some(box=>box.m===pointed)?placeCity(pointed,false,marks,'hover'):null
     }
     if(tip)drawCity(tip,true)
   }
@@ -1102,15 +1444,13 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       const [cx,cy]=project.at(active.lon,active.lat)
       if(Math.hypot(x-cx,y-cy)<=8)return active
     }
-    return boxes.find(t=>containsPoint(t,x,y))?.m
+    return boxes.find(t=>(t.alpha??1)>.15&&containsPoint(t,x,y))?.m
   }
   function hit(x,y){
     if(previous?.trip&&blend<.55)return
     const target=directHit(x,y)
     if(target)return target
-    let best,d=14
-    for(const m of marks){const n=Math.hypot(m.x-x,m.y-y);if(n<d){best=m;d=n}}
-    return best||(tip&&containsPoint(tip,x,y)?tip.m:null)
+    return cityGrid(marks).nearest(x,y,14)||(tip&&containsPoint(tip,x,y)?tip.m:null)
   }
   // A second tap on the active pin has a separate mobile action. Let the vicinity
   // controller decide whether to reveal the results.
@@ -1143,8 +1483,28 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     }else if(!flight||flight.kind!=='wheel')travel(dest,150,'wheel')
     else flight.to=dest
   }
+  // Crossing a cluster en route to a drag should not flash a succession
+  // of tooltips. Named cities respond immediately. Only an unlabelled dot
+  // needs a brief dwell, and clicking it never waits for the tooltip.
+  let pendingTip
+  function pointAt(x,y){
+    const id=hit(x,y)?.id||0
+    canvas.style.cursor=id?'pointer':'grab'
+    clearTimeout(pendingTip)
+    if(hover===id)return
+    const before=hover
+    if(!id||areaDrawn||boxes.some(box=>box.m.id===id))hover=id
+    else{
+      hover=0
+      pendingTip=setTimeout(()=>{
+        if(shown&&!drag&&!flight&&!pinching()&&hit(x,y)?.id===id){hover=id;request()}
+      },110)
+    }
+    if(before!==hover)request()
+  }
   function beginDrag(e,link){
     if(!e.isPrimary||e.button!==0||leaving||departing||crossing)return
+    clearTimeout(pendingTip)
     flight=null
     drag={x:e.clientX,y:e.clientY,dx:camera.x,dy:camera.y,link,mark:link?null:hit(e.offsetX,e.offsetY)}
     // Keep the gesture on the canvas if a label moves out of view.
@@ -1153,7 +1513,8 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   // A hidden canvas should have no outstanding animation or neighbor controls. Keep
   // the decoded geography for returning to this view.
   function hide(){
-    showInsets(false);parts=layout=storyFocus=renderedLayout=null
+    clearTimeout(pendingTip);clearTimeout(settleLabels);settleLabels=null
+    showInsets(false);revealNames=false;anchors=parts=layout=storyFocus=renderedLayout=null
     insets?.replaceChildren()
     vicinity?.hide();vicinity=null;areaDrawn=false
     provinces?.clear()
@@ -1173,11 +1534,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         zoom(wheelFactor(e),W/2,(H+top-bottom)/2)
       },{passive:false})
     }
-    mapPinch(canvas,zoom,()=>{drag=null})
+    pinching=mapPinch(canvas,zoom,()=>{drag=null})
     canvas.onpointerdown=e=>beginDrag(e)
     canvas.onpointermove=e=>{
       if(!e.isPrimary||leaving)return
-      if(!drag){hover=hit(e.offsetX,e.offsetY)?.id||0;canvas.style.cursor=hover?'pointer':'grab';request();return}
+      if(!drag){
+        if(!awaitingCountry())pointAt(e.offsetX,e.offsetY)
+        return
+      }
       const x=e.clientX-drag.x,y=e.clientY-drag.y
       if(!drag.moved&&beginMapDrag(canvas,e,drag)){drag.moved=true;clearHint()}
       if(!drag.moved)return
@@ -1197,12 +1561,20 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         if(under(x,y)!==country.code&&markets.has(under(x,y)))consider({x,y})
         else clearHint()
       }
-      if(drag?.moved)consider()
+      if(drag?.moved){dirty=true;finishLabelMotion();consider()}
+      else if(!drag&&transient&&!pinching()){dirty=true;finishLabelMotion()}
       drag=null;hover=0;request()
     }
-    canvas.onpointerleave=()=>{hover=0;request()}
-    canvas.onpointercancel=()=>{drag=null}
-    canvas.addEventListener('lostpointercapture',()=>{drag=null})
+    canvas.onpointerleave=()=>{clearTimeout(pendingTip);hover=0;request()}
+    function finishGesture(){
+      drag=null
+      // The final pointer can leave without another move or animation.
+      // Restore exact coastlines now. Let short repeated gestures share
+      // the same labels until the viewport has actually come to rest.
+      if(transient&&!pinching()){dirty=true;finishLabelMotion();request()}
+    }
+    canvas.onpointercancel=finishGesture
+    canvas.addEventListener('lostpointercapture',finishGesture)
     canvas.addEventListener('wheel',e=>{
       if(storyCanvas(canvas))return
       e.preventDefault()
@@ -1217,14 +1589,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         const scale=unit*camera.z*rad
         camera.x+=(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0)*55/(scale*Math.max(.15,Math.cos(camera.y*rad)))
         camera.y=clamp(camera.y+(e.key==='ArrowUp'?1:e.key==='ArrowDown'?-1:0)*55/scale,-89.5,89.5)
-        dirty=true;request();consider()
+        finishLabelMotion();dirty=true;request();consider()
       }else return
       e.preventDefault()
     }
     const observer=new ResizeObserver(()=>{if(shown)resize()})
     observer.observe(canvas)
     if(layer.isConnected)observer.observe(layer)
-    document.fonts?.ready.then(()=>{layoutMarks=null;request()})
+    document.fonts?.ready.then(()=>{anchors=layoutMarks=null;request()})
     document.addEventListener('visibilitychange',request)
   }
   return {
@@ -1241,7 +1613,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     },
     pose(p){
       if(!shown)return
-      clearHint();flight=projectionFade=null;camera={x:p.x,y:p.y,z:p.z};base=p.base||base
+      clearHint();anchors=flight=projectionFade=null;camera={x:p.x,y:p.y,z:p.z};base=p.base||base
       dirty=true;request();consider()
     },
     // The scroll position drives the same camera as enter, drag and pinch.
@@ -1249,6 +1621,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       const unchanged=scrubbing&&worldFrame===frame&&!flight
       worldFrame=frame
       scrubbing=true;flight=null
+      // The visitor may drag the country in the story, then let it glide
+      // home. Preserve the same names until the chapter actually changes.
+      if(!settled)anchors=null
       if(!override||!previous?.trip){previous=null;blend=1}
       const to=storyFocus??=home()
       let next={x:from.x+delta(to.x-from.x)*ease(t*1.35),y:from.y+(to.y-from.y)*ease(t*1.35),
@@ -1263,12 +1638,15 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       // last frame and schedules no further paint until the next gesture.
       const target=next
       if(override)next=override(next)
-      showInsets(settled&&next===target)
+      const moving=next!==target||t<1
+      if(moving!==movingCoasts)dirty=true
+      movingCoasts=moving
+      showInsets(settled&&(next===target||!!shownLayout))
       if(unchanged&&!dirty&&!previous&&camera.x===next.x&&camera.y===next.y&&camera.z===next.z)return
       camera=next
       highlights=active?[active]:[];dirty=true;request()
     },
-    takeOver(){showInsets(false);clearHint();scrubbing=false;previous=null;blend=1;dirty=true;request()},
+    takeOver(){clearHint();scrubbing=false;previous=null;blend=1;dirty=true;request()},
     // On the way back keep the projected land and the actual last pose.
     // Drop explorer-only hit targets before moving the canvas into the story.
     releaseTools(){
@@ -1284,10 +1662,13 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     // Classify the change before starting a new flight. A radius update within the
     // same city must preserve the visitor’s current sheet mode.
     set(data,cc,shapes,reference,other,trip){
+      const refit=!scrubbing&&overviewPose(camera)
+      const returning=!scrubbing&&overviewPose(flight?.to)
       showInsets(false);parts=layout=null
       const adjacent=shown&&crossing?.code===cc?crossing:null
       clearHint();crossing=null
-      sample=null;clearLinks()
+      clearTimeout(pendingTip);clearTimeout(settleLabels);settleLabels=null
+      revealNames=false;anchors=sample=null;clearLinks()
       markets=new Map(data.countries.map(p=>[p.code,p]))
       const frame=data.comparison||(data.entityArea&&!data.city&&data.local.places.length?data.local.places:null)
       const same=country?.code===cc&&shown&&!leaving&&framing?.[1]?.id===frame?.[1]?.id
@@ -1331,6 +1712,10 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       // clipping and the fitted view after the visitor opens that market.
       if(shapes!==sourceLand){
         sourceLand=shapes
+        if(!still&&typeof mapCoasts!=='undefined'){
+          coasts=mapCoasts
+          coasts.prepare(shapes)
+        }
         land=shapes.map(shape=>{
           const code=marketForRing(shape)
           return code===shape.code?shape:{...shape,code}
@@ -1369,7 +1754,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
           travel(focus,1650,'transfer')
         }else if(!entering&&camera.z>2)travel(focus,760,'focus')
         else travel(focus,clamp(920+distance*3+100*Math.log(focus.z),980,1750),'enter')
-      }else if(!flight)consider()
+      }else if(returning&&flight){
+        // A new filter can change the room needed for the same country.
+        // Preserve the elapsed flight instead of restarting the movement.
+        flight.to=focus
+      }else if(!flight){
+        if(refit)camera={...focus}
+        consider()
+      }
       request()
     },
     leave(done){
@@ -1387,7 +1779,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       canvas.focus({preventScroll:true})
       return true
     },
-    highlight(id){hover=id||0;request()},
+    highlight(id){clearTimeout(pendingTip);hover=id||0;request()},
     reset(){travel(home(),440,'focus')},
     suspend(v){suspended=v;if(!v)request()},
     zoom,pause(v){stopped=v;request()}

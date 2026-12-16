@@ -276,7 +276,7 @@ function renderSearchTools(data){
   }
   if(state.q||state.entities||state.remote||state.week||state.employer||state.from)
     add(state.country?'All roles in '+countryName(state.country):'All roles',{...(activeCompany?orgFilters(activeCompany):empty()),country:state.country})
-  if(!data.matches)note.append(action('Edit search',()=>field.hasAttribute('aria-haspopup')?field.click():field.focus(),'idea'))
+  if(!data.matches)note.append(action('Edit search',()=>field.hasAttribute('aria-haspopup')?field.dispatchEvent(new Event('editfilters')):field.focus(),'idea'))
   $('#items').append(note)
 }
 

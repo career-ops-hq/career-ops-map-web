@@ -6,6 +6,11 @@
 @font-face{font-family:Mono;src:url(/fonts/JetBrainsMono-400.woff2);font-display:swap}
 :root{color-scheme:dark;--bg:#0a0908;--gold:#ffcf88;--ink:#fffaf1;--muted:#c0b8ab;--line:#f6d9a728;--gutter:clamp(28px,5.2vw,115px);--font:Inter,Arial,sans-serif;--mono:Mono,monospace}
 *{box-sizing:border-box}
+/* Allow native scrolling and two-finger page magnification, but don't
+   turn two taps on a small control into a page zoom. Cover the independent
+   scroll containers as well as the page. A map's stricter touch-action
+   continues to own panning and pinching inside the explorer. */
+:where(html,body,dialog,#contents,#resultPane,.entityList,button,a,summary){touch-action:manipulation}
 [hidden]{display:none!important}
 body,h1,h2,h3,p,dl,dd{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--font);-webkit-font-smoothing:antialiased}
@@ -332,7 +337,6 @@ dd+dt{margin-top:32px}
    the same real jobs. Keep the surrounding empty area available for panning. */
 .islandViews{position:absolute;inset:0;pointer-events:none;opacity:0;visibility:hidden;z-index:1}
 .islandViews.visible{opacity:1;visibility:visible}
-.exploring .islandViews{display:none}
 .islandCard{
   position:absolute;display:grid;align-content:center;justify-items:center;gap:0;pointer-events:auto;
   padding:0;border:1px solid #ffc67b68;border-radius:11px;color:#fff4db;overflow:hidden;
@@ -1853,11 +1857,6 @@ footer#open{
   font:530 14px/1.35 var(--font);color:var(--gold)
 }
 .postingActions .originalPosting{text-decoration:underline;text-underline-offset:4px}
-.postingActions .showPicks,.postingActions .nextComparison{min-height:44px}
-.postingActions .showPicks{font-weight:620}
-.postingActions .addToComparison{gap:5px}
-.addToComparison{padding:0 12px;border:1px solid #ffdc9454;border-radius:22px}
-.addToComparison[aria-pressed=true]{background:#ffcf8421;border-color:#ffc46faa}
 .pickRow,.pickBar{display:flex;align-items:center}
 .pickRow:has(.result[hidden]){display:none}
 .pickRow{gap:4px;border-bottom:1px solid var(--line)}
@@ -1869,8 +1868,8 @@ footer#open{
   color:#e7d2ab;font-size:21px;border-radius:50%
 }
 .pickJob svg{width:20px;height:20px;stroke-width:1.55}
-.pickJob[aria-pressed=true],.addToComparison[aria-pressed=true]{color:var(--gold)}
-.pickJob[aria-pressed=true] svg,.addToComparison[aria-pressed=true] svg,#selectionButton svg{fill:currentColor}
+.pickJob[aria-pressed=true]{color:var(--gold)}
+.pickJob[aria-pressed=true] svg,.addToComparison.isShortlisted svg,#selectionButton svg{fill:currentColor}
 .pickJob:disabled{opacity:.42}
 .pickBar{
   position:sticky;top:0;z-index:2;min-height:46px;gap:8px;
@@ -2123,7 +2122,6 @@ footer#open{
 @media(max-width:359px){
   .postingActions{gap:4px}
   .postingActions .originalPosting,.postingActions button{font-size:13px}
-  .addToComparison{padding-inline:7px}
   .pickBar{gap:4px;font-size:12px}
 }
 /* Back to story. Keep both camera projections at their natural aspect ratio.
@@ -2146,3 +2144,104 @@ footer#open{
 }
 @keyframes leaveList{to{opacity:0;transform:translateX(-28px)}}
 @keyframes leaveSheet{to{opacity:0;transform:translateY(32px)}}
+
+/* A posting keeps the same close/back position as the next step. Only
+   the identity row follows the employer palette. The primary action and
+   the bookmark always retain their own contrast, including brandless jobs. */
+dialog.jobPanel .dialogBar{background:#171411;gap:10px;padding-inline:24px 16px}
+dialog.jobPanel .jobSource{
+  display:inline-flex;align-items:center;gap:8px;min-width:0;color:var(--gold);
+  font:570 15px/1.2 var(--font);height:48px
+}
+dialog.jobPanel .jobSource svg{width:18px;height:18px;flex-shrink:0}
+dialog.jobPanel .shareJob{
+  margin-left:auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  padding-inline:12px;font:530 14px/1.2 var(--font);color:var(--ink);border-radius:24px
+}
+dialog.jobPanel .shareJob+#dismiss{margin-left:0}
+dialog.jobPanel .shareJob svg{width:17px;height:17px}
+dialog.jobPanel #contents{padding:21px 24px max(22px,env(safe-area-inset-bottom,0px))}
+dialog.jobPanel #panelTitle{font-size:clamp(25px,2.4vw,34px);line-height:1.12;text-wrap:pretty}
+.postingIntro{margin-top:7px}
+.postingIntro .company,.postingPlace,.jobMapLinks h3,.jobAssessment h3{
+  display:flex;align-items:center;gap:8px;min-width:0
+}
+.postingIntro .company{gap:12px;font-weight:600;color:var(--gold)}
+.postingIntro .follow{
+  font:530 13px/1.2 var(--font);color:var(--ink);background:none;min-height:44px;
+  padding:0 10px;display:inline-flex;align-items:center;justify-content:center;
+  gap:5px;border:0;position:relative;flex:none;white-space:nowrap
+}
+.postingIntro .follow:before{content:"";position:absolute;inset:6px 0;border:1px solid var(--line);border-radius:18px}
+.postingIntro .follow[aria-pressed=false]:after{content:"+";order:-1;color:var(--gold);font-size:16px}
+.postingIntro .follow[aria-pressed=true]:before{background:#ffcf8810;border-color:#ffc46faa}
+.postingPlace{color:#e5ddcf;font:450 15px/1.45 var(--font);align-items:flex-start}
+.postingPlace>svg{margin-top:2px;color:var(--muted)}
+.postingPlace>span{min-width:0}
+#panel .postingIntro .stamp{
+  color:var(--muted);font:410 12px/1.5 var(--font);
+  display:flex;flex-wrap:wrap;gap:0 14px;margin:6px 0 0
+}
+/* Save and review share a slot. The posting stays put when the count appears. */
+#panel .postingActions{
+  display:grid;grid-template-columns:minmax(0,1.27fr) minmax(0,1fr);align-items:stretch;
+  margin:16px 0;gap:8px;padding:0;border:0
+}
+#panel .postingActions .originalPosting:only-child{grid-column:1/-1}
+#panel .postingActions .originalPosting,#panel .postingActions .addToComparison{
+  display:inline-flex;align-items:center;justify-content:center;text-align:center;
+  gap:6px;min-height:46px;margin:0;padding:7px 12px;
+  border-radius:14px;border:1px solid #ffdc9454;color:var(--ink);text-decoration:none
+}
+#panel .postingActions .originalPosting{background:#ffe9bd0b}
+#panel .postingActions .addToComparison{color:var(--gold)}
+#panel .postingActions .addToComparison.isShortlisted{background:#9df2d21a;border-color:#9df2d270;color:#9df2d2}
+#panel .shortlistCount{
+  min-width:20px;padding:0 5px;border-radius:10px;font:620 12px/20px var(--font);font-variant-numeric:tabular-nums;
+  background:#ffcf841f
+}
+#panel .isShortlisted .shortlistCount{background:#9df2d21c}
+#panel .jobAssessment{
+  background:radial-gradient(ellipse at 4% 0%,#ffb45115,transparent 71%),linear-gradient(115deg,#231b12,#16120f);
+  border:1px solid #fbb85446;border-radius:18px;padding:17px 18px;margin-block:16px
+}
+#panel .jobAssessment h3{margin:0;color:#ffefda;font:620 18px/1.3 var(--font);letter-spacing:-.03em}
+#panel .jobAssessment h3:before{content:"";width:25px;height:25px;flex:none;background:url(/career-ops.svg) center/contain no-repeat}
+#panel .jobAssessment p{font:400 14px/1.48 var(--font);color:#e3d6c3;margin:10px 0 14px;text-wrap:pretty}
+#panel .jobAssessment .evaluateJob{margin:0;justify-content:center;min-height:46px;gap:10px;font-size:14px;padding-inline:16px}
+#panel .jobMore details{margin:0;border:0;border-bottom:1px solid var(--line)}
+#panel .jobMore summary{
+  display:flex;align-items:center;gap:10px;padding-block:12px;min-height:52px;
+  font:515 15px/1.4 var(--font);list-style:none;color:var(--ink);cursor:pointer
+}
+#panel .jobMore summary::-webkit-details-marker{display:none}
+#panel .jobMore summary>svg,.jobMapLinks h3 svg{color:var(--gold)}
+#panel .jobMore summary>svg:last-child{margin-left:auto;color:var(--muted);width:15px;height:15px}
+#panel .jobMore details[open] summary>svg:last-child{transform:rotate(180deg)}
+#panel .jobMapLinks{display:flex;align-items:baseline;gap:10px 16px;flex-wrap:wrap;margin-top:12px}
+#panel .jobMapLinks h3{gap:10px;font:515 15px/1.4 var(--font);margin:0;padding-top:7px}
+#panel :is(.jobMapLinks,.jobMapPlaces) .locations{display:flex;flex-wrap:wrap;gap:6px}
+#panel .jobMapPlaces .locations{padding-block:3px 14px}
+#panel :is(.jobMapLinks,.jobMapPlaces) .quiet{min-height:44px;max-width:100%;margin:0;white-space:normal}
+@media(min-width:1000px){
+  dialog.jobFlow{width:min(624px,94vw)}
+}
+@media(hover:hover){
+  dialog.jobPanel .shareJob:hover,#panel .postingActions :is(.addToComparison,.originalPosting):hover,
+  .postingIntro .follow:hover:before{background-color:#ffcf881a;border-color:#ffcf8899}
+  #panel .jobMore summary:hover{color:var(--gold)}
+}
+@media(max-width:600px){
+  dialog.jobPanel .dialogBar{padding-inline:16px 12px;gap:6px}
+  dialog.jobPanel #contents{padding:16px 16px max(22px,env(safe-area-inset-bottom,0px))}
+  #panel .jobAssessment{padding:14px}
+  #panel .jobAssessment .evaluateJob{width:100%}
+  #panel .postingActions .originalPosting,#panel .postingActions .addToComparison{padding-inline:6px;gap:5px}
+  #panel .jobAssessment h3{font-size:17px}
+}
+@media(max-width:420px){
+  dialog.jobPanel #panelBack:not([hidden])+.jobSource{display:none}
+  dialog.jobPanel .shareJob{font-size:0;gap:0;padding:0;background:#ffffff0b}
+  dialog.jobPanel .shareJob svg{width:19px;height:19px}
+  #panel .jobMapLinks{gap:8px;justify-content:space-between}
+}

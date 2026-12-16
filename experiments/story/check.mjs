@@ -101,7 +101,9 @@ w.fetch=(url,options)=>{
 }
 w.AbortController=AbortController
 if(review)w.Response=Response
-const areaTest=process.env.VICINITY
+// Both regional suites drive an explicit canvas size. Without this the
+// phone fallback silently keeps rendering the initial 430 × 241 story.
+const areaTest=process.env.VICINITY||process.env.PROVINCES
 const desktop=process.env.FINALE==='desktop'||process.env.ORBIT==='desktop'||process.env.ROUTES==='desktop'||areaTest==='desktop'||process.env.RETRY==='desktop'
 w.innerWidth=desktop?1440:430;w.innerHeight=desktop?900:724
 const media=[]
@@ -233,7 +235,12 @@ function layout(width,height,insets={}){
   const copy=d.body.cloneNode(true)
   for(const removed of copy.querySelectorAll('#map-data,script,.defs,#explorer[hidden]'))removed.remove()
   // The layout engine has no OS cutout or home indicator of its own.
-  const resolved=css.replace(/env\(safe-area-inset-(\w+),\s*0px\)/g,(_,side)=>(insets[side]||0)+'px')
+  // The offline engine understands media queries but not container
+  // queries. In mobileSearch the sheet is exactly the visual viewport,
+  // so evaluate its width rules against that same simulated viewport.
+  const sheetCSS=copy.querySelector('#panel.entityDialog.mobileSearch')?
+    css.replaceAll('@container search-sheet (','@media ('):css
+  const resolved=sheetCSS.replace(/env\(safe-area-inset-(\w+),\s*0px\)/g,(_,side)=>(insets[side]||0)+'px')
   const src='<!doctype html><html><head><style>'+resolved+'</style></head>'+copy.outerHTML+'</html>'
   const {nodes}=engine.layoutSync(src,{viewport:{width,height}})
   const visible=nodes.filter(n=>n.box&&n.box[2]&&n.box[3])
@@ -319,7 +326,12 @@ async function checkCompanyIcons(){
           const {get}=layout(width,height,{top,bottom})
           const bar=get('dialogBar'),title=get('panelTitle')
           if(width<=600)assert.equal(get('panel')[3],height-Math.max(10,top))
-          assert(title[1]>=bar[1]+bar[3]&&title[1]-bar[1]<100,'Follow-up heading and bar stay aligned')
+          // Unlike the posting title, follow-up titles share the sticky
+          // toolbar with Back and Close, even if they wrap on a phone.
+          assert($('.dialogBar #panelTitle'))
+          assert(title[1]>=bar[1]-1&&title[1]+title[3]<=bar[1]+bar[3]+1,'Follow-up heading stays inside toolbar')
+          const back=get('panelBack'),close=get('dismiss')
+          assert(back[0]+back[2]<=title[0]+1&&title[0]+title[2]<=close[0]+1,'Heading leaves both controls free')
         }
       }
       step()
