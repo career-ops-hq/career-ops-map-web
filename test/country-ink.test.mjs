@@ -7,8 +7,8 @@ import {landRings} from '../locations.mjs'
 
 // Exercise both projections with the real geometry and actual raster output.
 const files=['world','earth','cities'].map(name=>read('public/'+name+'.js','utf8'))
-const {cityShapes,marketForRing,paintMarketArea,globeProjection,worldViewport}=
-  runInNewContext(files.join('\n;')+'\n;({cityShapes,marketForRing,paintMarketArea,globeProjection,worldViewport})')
+const {traceGlobeRing,cityShapes,marketForRing,paintMarketArea,globeProjection,worldViewport}=
+  runInNewContext(files.join('\n;')+'\n;({traceGlobeRing,cityShapes,marketForRing,paintMarketArea,globeProjection,worldViewport})')
 const land=await cityShapes(landRings)
 const size=840,r=400,c=size/2
 function surface(code,lon,lat,flat=false){
@@ -52,4 +52,30 @@ test('the far side and the exterior of the horizon stay transparent',()=>{
     assert(x<c*.64,'a crossing left a chord across the globe')
   }
   assert(lit>100)
+})
+
+// Compare original and culled paths, including polygons whose visible fill
+// contains the whole viewport while every edge of the polygon is off screen.
+test('an off-screen coastline run preserves the visible fill and stroke',()=>{
+  const width=520,height=370
+  for(const [lon,lat,r] of [[-3.7,40.4,3300],[-123,49,1850],[179,-16,550],[58,-71,2400]]){
+    const x=width*.6,y=height*.55,project=globeProjection(lon,lat,r,x,y)
+    function paint(clip){
+      const ctx=createCanvas(width,height).getContext('2d')
+      let lines=0
+      const pen={moveTo:(...p)=>ctx.moveTo(...p),arc:(...p)=>ctx.arc(...p),
+        closePath:()=>ctx.closePath(),lineTo:(...p)=>{lines++;ctx.lineTo(...p)}}
+      ctx.beginPath()
+      for(const s of land)traceGlobeRing(pen,project,s.xyz,r,x,y,clip)
+      ctx.fillStyle='#ffae37'
+      ctx.fill()
+      ctx.strokeStyle='#ffda9480'
+      ctx.stroke()
+      return {pixels:ctx.getImageData(0,0,width,height).data,lines}
+    }
+    const before=paint()
+    const after=paint({left:-x-8,right:width-x+8,top:-y-8,bottom:height-y+8})
+    assert(before.pixels.every((value,i)=>value===after.pixels[i]),'land moved at '+lon+', '+lat)
+    assert(after.lines<before.lines/2,'expected fewer drawing commands')
+  }
 })

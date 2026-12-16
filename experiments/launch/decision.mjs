@@ -106,7 +106,8 @@ export async function checkDecision({w,d,$,js,wait,layout,type,ready,results,err
   jobs.forEach((job,i)=>{
     assert.equal(job.url,chosen[i].url)
     assert.deepEqual(Object.keys(job),['url'])
-    assert.equal(d.querySelectorAll('.chosenLink')[i].textContent,chosen[i].title+' ↗')
+    // The arrow must wrap with the last word of the title.
+    assert.equal(d.querySelectorAll('.chosenLink')[i].textContent,chosen[i].title+'\u00a0↗')
   })
   assert.match(clipboard,/1 to 5/)
   assert.match(clipboard,/Pending in data\/pipeline\.md/)

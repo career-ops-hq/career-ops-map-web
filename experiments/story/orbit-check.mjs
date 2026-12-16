@@ -86,6 +86,13 @@ export async function checkOpening({w,d,$,js,wait,layout,errors,desktop,canvases
   const follow=()=>steps.push(w.scrollY)
   w.addEventListener('scroll',follow)
   first.querySelector('.orbitActions button:last-child').click()
+  // A wide iPad uses this layout too. Safari may report the *previous*
+  // scroll position for one frame, then resize as its toolbar retracts.
+  // Neither is a user request to stop travelling.
+  await wait(()=>js('wheel?.chapter===1&&wheel.position>5'),'opening trip in progress')
+  w.scrollY-=5
+  await tick()
+  w.dispatchEvent(new w.Event('resize'))
   await wait(()=>js('currentChapter===1&&Math.abs(scrollY-anchors[1])<1')&&$('.orbitJobs').hidden,'transition to profession')
   w.removeEventListener('scroll',follow)
   assert(steps.length>=3&&steps.every((v,i)=>!i||v>=steps[i-1]),'Uninterrupted trip to profession')

@@ -102,7 +102,7 @@ w.fetch=(url,options)=>{
 w.AbortController=AbortController
 if(review)w.Response=Response
 const areaTest=process.env.VICINITY
-const desktop=process.env.ORBIT==='desktop'||process.env.ROUTES==='desktop'||areaTest==='desktop'||process.env.RETRY==='desktop'
+const desktop=process.env.FINALE==='desktop'||process.env.ORBIT==='desktop'||process.env.ROUTES==='desktop'||areaTest==='desktop'||process.env.RETRY==='desktop'
 w.innerWidth=desktop?1440:430;w.innerHeight=desktop?900:724
 const media=[]
 w.matchMedia=query=>{
@@ -968,10 +968,10 @@ async function checkScreens(){
   assert(css.includes('data:image/svg+xml;base64,'+read('public/career-ops.svg').toString('base64')))
   const issues=[]
   const verify=(v,x)=>{if(!v)issues.push(x)}
+  const bottom=a=>a[1]+a[3],right=a=>a[0]+a[2]
   const cases=process.env.ONE?[[430,724]]:[[390,664],[390,705],[430,765],[430,724],[430,730],[430,810],[393,660],[375,633],[402,734],[440,750],[440,850],[360,620],[320,640],...sizes]
   for(const [width,height] of cases){
     const {get:b,find}=layout(width,height)
-    const bottom=a=>a[1]+a[3],right=a=>a[0]+a[2]
     const echo=b('echo'),footer=b('open')
     const mark=b('coMark'),product=b('productName')
     // The engine rounds each edge to a pixel, so a square with fractional
@@ -1036,8 +1036,20 @@ async function checkScreens(){
       verify(space>=0,width+' chapter 2 controls covered')
       verify(b('roleShare')[3]>=44&&right(b('roleShare'))<width,width+' share target')
       verify(bottom(b('roleShare'))<=b('roleForm')[1],width+' share misplaced')
+    }else if(width>=480){
+      // A full-width fade protects text in portrait. In landscape it
+      // would cover only the right column, cutting the scene in two.
+      const dock=find('sceneDock').style
+      verify(!dock['background-image']||dock['background-image']==='none',width+' landscape dock paints over the map')
+      verify(!dock['background-color']||['transparent','rgba(0, 0, 0, 0)'].includes(dock['background-color']),width+' opaque landscape dock')
+      verify(b('storyNext')[1]>=b('sceneDock')[1],width+' arrow outside landscape dock')
     }
   }
+  const phone=layout(956,440,{left:62,right:62,bottom:21})
+  verify(phone.get('brand')[0]>=62,'landscape brand under cutout')
+  verify(right(phone.get('storyMenu'))<=956-62,'landscape menu under cutout')
+  verify(bottom(phone.get('storyNext'))<=440-21,'landscape arrow under home indicator')
+  verify(phone.get('globeCanvas')[2]>=955,'landscape sky stops at the column edge')
   console.log('Issues',issues)
   for(const inset of [0,34]){
     const b=layout(440,850,{bottom:inset}).get
@@ -1261,6 +1273,39 @@ async function checkScreens(){
   js('Object.defineProperty(motion,"matches",{value:false})')
   $('#pauseMap').click()
   assert.equal(js('paused'),false)
+  // Native gestures work before the first chapter-button tap. Scripted
+  // scrolling, tiny nudges and a finger still on the page remain free.
+  js('guided=false')
+  const span=js('anchors[1]')
+  const touch=(type,y)=>{
+    const event=new w.Event(type)
+    event.touches=type==='touchstart'?[{clientY:y}]:[]
+    event.changedTouches=[{clientY:y}]
+    w.dispatchEvent(event)
+  }
+  touch('touchstart',500)
+  w.scrollTo(0,span*.16)
+  touch('touchend',420)
+  await delay(190)
+  assert.equal(w.scrollY,span*.16,'A small gesture must not advance a chapter')
+  touch('touchstart',500)
+  w.scrollTo(0,span*.98)
+  await delay(190)
+  assert.equal(w.scrollY,span*.98,'Still holding the page')
+  touch('touchend',130)
+  await wait(()=>js('!wheel&&currentChapter===1&&Math.abs(scrollY-anchors[1])<1'),'finish a short landing')
+  assert.equal(js('guided'),false,'Scrolling must not take over the keyboard')
+  // An upward swipe must also work. A fresh press cancels it immediately.
+  touch('touchstart',150)
+  w.scrollTo(0,span*.42)
+  touch('touchend',400)
+  await wait(()=>js('wheel?.chapter===0'),'returning to hero')
+  w.dispatchEvent(new w.Event('pointerdown'))
+  const stoppedY=w.scrollY
+  await delay(230)
+  assert.equal(w.scrollY,stoppedY)
+  w.scrollTo(0,0)
+  await wait(()=>js('currentChapter===0'),'hero visible again')
   const steps=[]
   w.addEventListener('scroll',()=>steps.push(w.scrollY))
   $('#storyNext').click()
@@ -1591,13 +1636,25 @@ async function checkFinale(){
   const surface=canvases.get(flight)
   const first=surface.toBuffer('image/png')
   await scroll(5.72)
-  assert(state('title')>.85&&state('action')===0)
+  // Holding a partial scroll must finish the timed sequence. A browser
+  // can take longer to paint than our synthetic test scroll.
+  await wait(()=>state('title')===1,'The closing headline must finish')
+  assert.equal(state('action'),0)
   assert(!first.equals(surface.toBuffer('image/png')))
   if(process.env.SHOTS)write(out+'horizon-'+width+'.png',surface.toBuffer('image/png'))
+  await scroll(5.8)
+  await wait(()=>state('links')===1,'The closing links must finish')
+  assert(state('action')===1&&state('links')===1&&!scene.inert,
+    'The readable final headline must include the actions even on a partial scroll')
+  assert(!scene.querySelector('.closingLinks').inert)
   await scroll(5.91)
   assert(state('action')===1&&!scene.inert&&state('landed')>0)
   await scroll(5.53)
   assert.equal(state('action'),0)
+  // WebKit can stop a fractional pixel short of scrollTo's target.
+  w.scrollTo(0,js('anchors[lastChapter]')-.984375)
+  await tick();await tick()
+  assert(!d.body.classList.contains('closingPass')&&!scene.inert)
   await scroll(6)
   assert(!d.body.classList.contains('closingPass')&&!scene.inert)
   assert(flight.width>0&&canvases.get(flight)===surface,'Keep the same visible surface after landing')

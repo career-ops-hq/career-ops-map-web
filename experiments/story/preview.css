@@ -61,7 +61,7 @@
 .sceneTrial:not(.exploring) #story .number{position:relative}
 .sceneTrial:not(.exploring) #story .number :is(#roleShare,#cityShare){
   position:absolute;right:0;top:-13px;margin:0;padding:0 2px;min-height:44px;
-  letter-spacing:0;font:500 13px/1.2 var(--font);text-transform:none;
+  letter-spacing:0;font:500 13px/1.2 var(--font);font-variant-emoji:text;text-transform:none;
   text-shadow:0 1px 5px #000,0 0 12px #000
 }
 .sceneTrial:not(.exploring) .sceneDock{
@@ -222,7 +222,7 @@
 }
 @media(orientation:landscape) and (min-width:480px){
   .sceneTrial:not(.exploring) header{
-    background:linear-gradient(var(--bg) 82%,transparent);
+    background:linear-gradient(#0a0908e8,#0a090899 54%,transparent);
     padding-inline:max(14px,var(--safe-left)) max(14px,var(--safe-right))
   }
   .sceneTrial:not(.exploring) .journey{display:grid;--rail:0px;grid-template-columns:49% 51%}
@@ -231,7 +231,21 @@
   .sceneTrial:not(.exploring) #home>.storyPage,.sceneTrial:not(.exploring) #story .storyPage{
     min-height:100svh;padding:var(--cap) 6px 32px 4vw;padding-left:max(4vw,var(--safe-left))
   }
-  .sceneTrial:not(.exploring) .sceneDock{left:49%;padding-right:var(--safe-right)}
+  .sceneTrial:not(.exploring) #story .storyPage{
+    padding-top:calc(var(--cap) + 10px);padding-bottom:max(12px,var(--safe-bottom))
+  }
+  .sceneTrial:not(.exploring) #story .number{margin-bottom:9px}
+  .sceneTrial:not(.exploring) #story .storyBridge{margin-top:0}
+  .sceneTrial:not(.exploring) #story #roleIdeas{margin-block:8px 0}
+  .sceneTrial:not(.exploring) #story .chapter:not(#career) h2{font-size:clamp(32px,min(5.1vw,10svh),48px)}
+  .sceneTrial:not(.exploring) #story .chapter:not(#career) p{margin-block:10px}
+  /* In landscape the dock spans just the map column. The portrait fade
+     would draw a black rectangle over the full-width scene at 49vw.
+     Only the buttons need a surface. Leave the map between them live. */
+  .sceneTrial:not(.exploring) .sceneDock{
+    left:49%;padding-right:var(--safe-right);background:none;pointer-events:none
+  }
+  .sceneTrial .sceneDock .storySteps :is(#storyPrev,#storyNext){background:#161411ee}
   .sceneTrial:not(.exploring) .sceneDock .storySteps{gap:7px}
   .sceneTrial:not(.exploring) .sceneDock #expandMap{font-size:13px;min-width:112px;padding-inline:11px}
   .sceneTrial:not(.exploring) .sceneDock #expandMap svg{display:none}

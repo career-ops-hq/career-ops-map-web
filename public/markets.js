@@ -292,18 +292,52 @@ function cityCopy(model){
   $('#cityShare').textContent=city?'Share city ↗':'Share country ↗'
 }
 
-// Reframe the existing projection over the shortest arc, pulling back for
-// long journeys. A gesture or a chapter change hands control back immediately.
+// Stay on the regional projection. At 1x the whole globe is visible, so
+// keep at least 3.4x unless one of the countries itself needs a wider view.
+// Neighbours barely lift. Crossing an ocean takes longer and opens the view.
+function marketPath(from,to){
+  const rad=Math.PI/180
+  const dx=((to.x-from.x)%360+540)%360-180,dy=to.y-from.y
+  const distance=rad*Math.hypot(dx*Math.cos((from.y+to.y)*rad/2),dy)
+  const wide=Math.min(from.z,to.z)
+  const span=1/wide+distance*(.065+.22*ease(distance/.9))
+  const cruise=Math.min(wide,Math.max(3.4,1/span))
+  // Spend more of the trip on the side that needs the larger scale change.
+  // Interpolating log zoom gives islands and large countries the same easing.
+  const up=Math.log(from.z/cruise),down=Math.log(to.z/cruise)
+  const travel=distance*cruise
+  const side=.5+.28*travel
+  const peak=(up+side)/(up+down+2*side)
+  const zoom=t=>cruise*Math.exp(t<peak?up*ease(1-t/peak):down*ease((t-peak)/(1-peak)))
+  const ms=Math.round(Math.min(3300,Math.max(720,580+300*(up+down)+460*Math.sqrt(travel))))
+  // A degree of motion fills more pixels close to the ground. Integrate
+  // inverse zoom once per trip so most lateral movement happens at altitude,
+  // slowing smoothly on the way in without a last-frame pan.
+  const steps=64,pan=new Float64Array(steps+1)
+  for(let i=0;i<steps;i++){
+    const t=(i+.5)/steps
+    pan[i+1]=pan[i]+t*(1-t)/zoom(t)
+  }
+  return {ms,at(t){
+    if(t<=0)return from
+    if(t>=1)return to
+    const n=t*steps,i=Math.floor(n)
+    const u=blend(pan[i],pan[i+1],n-i)/pan[steps]
+    return {x:from.x+dx*u,y:from.y+dy*u,z:zoom(t)}
+  }}
+}
 function marketCamera(now,t){
   if(!marketFlight)return
-  const {start,from}=marketFlight
-  const u=ease((now-start)/1050)
-  if(paused||motion.matches||manual||t<.96||u===1){marketFlight=null;return}
-  drawStory()
+  if(paused||motion.matches||manual||t<.96){marketFlight=null;return}
+  // The actual target is known only after the new country is fitted. The
+  // first paint starts at the last displayed pose, even on rapid changes.
+  const trip=marketFlight
   return to=>{
-    const dx=((to.x-from.x)%360+540)%360-180
-    const far=clamp(Math.hypot(dx,to.y-from.y)/55)
-    const z=from.z*(to.z/from.z)**u
-    return {x:from.x+dx*u,y:blend(from.y,to.y,u),z:z**(1-far*Math.sin(Math.PI*u)**2)}
+    trip.start??=now
+    trip.path??=marketPath(trip.from,to)
+    const progress=(now-trip.start)/trip.path.ms
+    if(progress>=1){marketFlight=null;return to}
+    drawStory()
+    return trip.path.at(progress)
   }
 }

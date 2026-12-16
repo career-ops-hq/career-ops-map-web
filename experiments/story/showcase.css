@@ -188,12 +188,20 @@
 }
 @media(max-width:539px),(max-width:999px) and (orientation:landscape){
   #story #career.matchScene p{font-size:13px}
-  .sceneTrial:not(.exploring) #story #career.matchScene .storyPage{padding-top:7px}
   .matchRow{grid-template-columns:auto minmax(0,1fr) auto}
   .matchMeter{display:none}
   .matchJobs{padding:0 4px 4px}
   .matchRow{padding-inline:calc(var(--pad) - 5px)}
   .matchHeader{padding-block:8px}
+}
+@media(max-width:539px) and (orientation:portrait),(max-width:479px){
+  .sceneTrial:not(.exploring) #story #career.matchScene .storyPage{padding-top:7px}
+}
+@media(min-width:480px) and (max-width:999px) and (orientation:landscape){
+  /* The fixed toolbar covers the top of the left column in landscape. */
+  .sceneTrial:not(.exploring) #story #career.matchScene .storyPage{padding-top:calc(var(--cap) + 4px)}
+  #story #career.matchScene h2 br{display:none}
+  #story #career.matchScene h2{font-size:clamp(24px,3.8vw,33px)}
 }
 @media(max-width:399px),(max-width:999px) and (max-height:740px){
   .matchBoard{--pad:10px;font-size:12px}
@@ -297,7 +305,7 @@ body:not(.exploring) .stage .planet .regional{opacity:1}
 #afterStory #close{display:block;position:relative;min-height:100svh;padding:0;overflow:visible}
 .closingScene{
   display:flex;flex-direction:column;align-items:stretch;position:relative;isolation:isolate;
-  overflow:clip;min-height:100svh;padding:clamp(36px,6svh,85px) 0 0;
+  top:var(--rest-y,0px);overflow:clip;min-height:100svh;padding:clamp(36px,6svh,85px) 0 0;
   background:radial-gradient(ellipse at 50% 87%,#271909a6,transparent 71%),#090807
 }
 .closingScene:before{
@@ -355,11 +363,12 @@ body:not(.exploring) .stage .planet .regional{opacity:1}
    from fixed positioning back into normal document flow. */
 .closingPass .closingTools{opacity:var(--landed)}
 .closingPass #close .echo{opacity:var(--echo)}
-#close .closingRead .brand,#close .closingRead h2{opacity:var(--title);transform:translateY(calc((1 - var(--title)) * 22px))}
-#close .closingRead h2 i{opacity:var(--us)}
-.closingRead .closingActions{opacity:var(--action);transform:translateY(calc((1 - var(--action)) * 16px))}
+/* Reserve every line from the start. Only light changes while the horizon
+   moves, so landing and removing closingRead cannot shift the wordmark. */
+#close .closingRead h2{opacity:var(--title)}
+#close .closingRead .brand,.closingRead .closingActions{opacity:var(--action)}
 #close .closingActions .primary{box-shadow:0 0 38px #ffae474f}
-.closingRead :is(.closingStatus,.closingLinks){opacity:var(--links)}
+.closingRead :is(.closingStatus,.closingLinks,.closingTools){opacity:var(--links)}
 .closingPass :is(.sceneDock,header,.stage .planetTools){opacity:calc(1 - var(--final-cut,0))}
 .closingCut :is(.sceneDock,header,.stage,#shared){visibility:hidden}
 .closingPass .closingScene[inert] *{pointer-events:none}

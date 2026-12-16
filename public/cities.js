@@ -441,9 +441,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     ctx.fillStyle=light;ctx.fillRect(x-r,y-r,2*r,2*r)
   }
   // Story flights can use a simplified coast. Hit tests keep the original rings.
-  function outline(s,r,cx,cy){
+  function outline(s,r,cx,cy,clip){
     const v=scrubbing&&worldFrame?.coastline?worldFrame.coastline(s,r):s.xyz
-    traceGlobeRing(b,project,v,r,cx,cy)
+    traceGlobeRing(b,project,v,r,cx,cy,clip)
   }
   // Coastlines and the graticule share one cached surface. City lights and label
   // changes are painted separately on the overlay.
@@ -458,6 +458,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const scale=r*rad
     project=globeProjection(camera.x,camera.y,r,cx,cy)
     const {x:left,y:upper,width:extent,height:tall,wide}=background
+    // Clip only the drawing commands. Keep full rings for picking and
+    // neighbouring-country navigation. The margin covers joins and stroke.
+    const clip={left:left-cx-8,right:left+extent-cx+8,top:upper-cy-8,bottom:upper+tall-cy+8}
     b.clearRect(left,upper,extent,tall)
     marks=[]
     if(opacity===0)return
@@ -472,14 +475,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     water.addColorStop(0,'#1b150e');water.addColorStop(1,'#090908')
     b.fillStyle=water;b.fillRect(left,upper,extent,tall)
     b.beginPath()
-    for(const s of visible)outline(s,r,cx,cy)
+    for(const s of visible)outline(s,r,cx,cy,clip)
     b.fillStyle='#171615';b.fill()
     b.strokeStyle=wide?'#ffdba245':'#ffdba22b';b.lineWidth=.8;b.stroke()
     function emphasize(code,alpha,preview=false){
       if(alpha<=0)return
       b.save();b.globalAlpha=alpha
       b.beginPath()
-      for(const s of visible)if(s.code===code)outline(s,r,cx,cy)
+      for(const s of visible)if(s.code===code)outline(s,r,cx,cy,clip)
       b.fillStyle=preview?'#ffbc542e':provinces?'#211a12':'#291d11';b.fill()
       b.strokeStyle=preview?'#ffca78c9':'#e79f51b5';b.lineWidth=1.15;b.stroke()
       if(!preview){

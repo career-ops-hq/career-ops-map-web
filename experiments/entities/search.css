@@ -1,6 +1,8 @@
 /* One detached search sheet keeps the map and its camera mounted. */
 #panel.entityDialog[open]{
-  position:fixed;inset:0 auto 0 clamp(20px,5vw,110px);margin:auto 0;
+  position:fixed;inset:0 auto auto calc(var(--search-left) + clamp(20px,5vw,110px));margin:0;
+  top:calc(var(--search-offset) + max(24px, (var(--search-height) - 740px) / 2));
+  container:search-sheet / inline-size;
   width:clamp(430px,41vw,620px);height:min(740px,calc(var(--search-height) - 48px));
   max-width:none;max-height:none;overflow:hidden;padding:0;
   background:radial-gradient(ellipse at 12% 0%,#31221766,transparent 58%),#12100e;
@@ -63,7 +65,7 @@
 .keepKeywords{min-height:44px;font:550 13px var(--font);color:var(--gold);white-space:nowrap;margin-left:auto}
 .keepKeywords:hover{text-decoration:underline;text-underline-offset:4px}
 /* Keep the suggestion icon, type and job count distinct on narrow screens. */
-@media(max-width:440px){
+@container search-sheet (max-width:440px){
   .entityFoot:has(.keepKeywords:not([hidden])) .entityStatus{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   .keepKeywords{margin-left:0}
 }
@@ -122,10 +124,13 @@
   #panel.entityDialog[open]{animation:revealFilters .18s ease-out}
   @keyframes revealFilters{from{opacity:0;transform:translateY(7px)}}
 }
-/* The visual viewport dimensions are supplied by search.js. Use them while the
-   keyboard covers part of the layout viewport. */
+/* The visible screen can be narrower than 100vw after zooming or focusing.
+   Keep the whole sheet in view, including the leading icon and close button. */
+#panel.entityDialog.mobileSearch[open]{
+  inset:var(--search-offset) auto auto var(--search-left);
+  width:var(--search-width);height:var(--search-height);border:0;border-radius:0
+}
 @media(max-width:999px){
-  #panel.entityDialog[open]{inset:var(--search-offset) 0 auto;margin:0;width:100%;height:var(--search-height);border:0;border-radius:0}
   #panel.entityDialog #contents{padding:env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);gap:8px}
   #panel.entityDialog .dialogBar{top:calc(6px + env(safe-area-inset-top, 0px));right:10px}
   #panel.entityDialog #panelTitle{padding:20px 48px 10px 0}
@@ -167,7 +172,7 @@
 #panel.entityDialog.shortSearch #contents{padding:3px 10px;gap:2px;overflow-y:auto}
 #panel.entityDialog.shortSearch .entityFoot{padding:0}
 #panel.entityDialog.shortSearch .entityList{min-height:60px}
-@media(min-width:560px) and (max-width:999px){
+@container search-sheet (min-width:560px){
   #panel.entityDialog.shortSearch #contents{
     display:grid;grid-template-columns:30% minmax(0,1fr);
     grid-template-rows:auto minmax(64px,1fr) auto;column-gap:12px
@@ -182,9 +187,15 @@
 }
 .entityLive{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #panel .entityMap{padding-inline:16px;min-height:46px}
-#panel .entityFoot:has(.entityMap:not([hidden])){flex-wrap:wrap}
+/* Let long translated actions wrap at high zoom instead of clipping the
+   action or pushing the status beyond the edge of the sheet. */
+#panel .entityFoot{flex-wrap:wrap}
+#panel .entityFoot button{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+#panel .entityStatus{min-width:0;flex:1}
+#panel .entityBar .entityClear{max-width:42%;white-space:normal;overflow-wrap:anywhere}
+#panel.entityDialog .entityNumber{white-space:nowrap}
 #panel .entitySubmit.textLink{color:var(--gold);font-size:13px;padding:0 3px}
-@media(max-width:560px){
+@container search-sheet (max-width:560px){
   #panel .entityMap{font-size:13px;padding-inline:12px}
   #panel .entityFoot:has(.entityMap:not([hidden])) .keepKeywords{min-height:44px}
   #panel .entityFoot:has(.entityMap:not([hidden])) .entityStatus{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}

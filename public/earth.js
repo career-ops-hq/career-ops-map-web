@@ -31,25 +31,42 @@ function globeProjection(lon,lat,r,cx,cy){
 
 // Both the region and the hover layer must meet the horizon along the
 // visible arc. A straight join would cut across the face of the planet.
-function traceGlobeRing(b,project,v,r,cx,cy){
+function traceGlobeRing(b,project,v,r,cx,cy,clip){
   const {a,c,d,e}=project.axes
   let first=-1,startAngle,lastAngle,behind=false,px,py
+  // Keep the entry and exit segments of every visible run. Vertices that
+  // stay beyond the same screen edge can be joined outside the canvas
+  // without changing the polygon's winding inside, even around islands.
+  let outside=0,pending=false
   for(let k=0;k<v.length;k+=3){
     const u=v[k]*a+v[k+2]*c
     if(v[k+1]*d+u*e<0){behind=true;continue}
     const x=(v[k]*c-v[k+2]*a)*r,y=(u*d-v[k+1]*e)*r
+    if(first!==-1&&!behind&&Math.abs(x-px)+Math.abs(y-py)<=.6)continue
+    // A point beyond a corner has two bits. Only collapse a run if its
+    // entire length shares an exterior half-plane. Flush before a limb arc.
+    const side=clip?((x<clip.left?1:x>clip.right?2:0)|(y<clip.top?4:y>clip.bottom?8:0)):0
+    if(!behind&&(outside&side)){
+      outside&=side
+      pending=true;px=x;py=y
+      continue
+    }
+    if(pending)b.lineTo(cx+px,cy+py)
     if(first===-1){
       b.moveTo(cx+x,cy+y);first=k;startAngle=Math.atan2(y,x)
-    }else if(behind){
-      lastAngle=Math.atan2(py,px)
-      const end=Math.atan2(y,x)
-      b.arc(cx,cy,r,lastAngle,end,Math.sin(end-lastAngle)<0)
+    }else{
+      if(behind){
+        lastAngle=Math.atan2(py,px)
+        const end=Math.atan2(y,x)
+        b.arc(cx,cy,r,lastAngle,end,Math.sin(end-lastAngle)<0)
+      }
       b.lineTo(cx+x,cy+y)
-    }else if(Math.abs(x-px)+Math.abs(y-py)>.6)b.lineTo(cx+x,cy+y)
-    else continue
+    }
     behind=false;px=x;py=y
+    outside=side;pending=false
   }
   if(first<0)return
+  if(pending)b.lineTo(cx+px,cy+py)
   if(first>0){
     lastAngle=Math.atan2(py,px)
     b.arc(cx,cy,r,lastAngle,startAngle,Math.sin(startAngle-lastAngle)<0)

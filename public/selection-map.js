@@ -28,7 +28,7 @@ function selectionExtent(focus,places){
 // The review is read-only with respect to the underlying explorer. A still
 // renderer supplies its actual sphere without any of the current search's
 // posting lights. Existing land data is reused if available. No search runs.
-function selectionMap(places,select,prior){
+function selectionMap(places,jobs,select,prior){
   const root=node('section','','selectedMap')
   root.setAttribute('aria-label','Shortlisted locations')
   const canvas=node('canvas','','selectedGlobe')
@@ -38,6 +38,7 @@ function selectionMap(places,select,prior){
   const controls=node('div','','selectedPlaces')
   const caption=node('div','','placeCaption')
   caption.setAttribute('role','status')
+  caption.setAttribute('aria-atomic','true')
   const step=d=>choose((index+places.length+d)%places.length,true)
   const prev=action('←',()=>step(-1),'placePrev')
   prev.setAttribute('aria-label','Previous location')
@@ -119,10 +120,20 @@ function selectionMap(places,select,prior){
   }
   function update(turn){
     const p=places[index]
-    const label=flagLabel(node('strong',''),p.country,p.name+(p.market?'':', '+p.country))
-    const count=p.jobs.size
-    const status=(p.market?'Country only · ':'')+count+(count===1?' job':' jobs')
-    caption.replaceChildren(label,node('small',status+(places.length>1?' · '+(index+1)+' / '+places.length:'')))
+    const label=flagLabel(node('strong',''),p.country,p.name+(p.market?' · Country only':', '+p.country))
+    label.title=label.textContent
+    // The arrows advance through unique places. The numbered cards are
+    // jobs, and a place may refer to several of them at the same time.
+    const numbers=jobs.flatMap((job,i)=>p.jobs.has(job)?[i+1]:[])
+    const all=numbers.length===jobs.length
+    const who=jobs.length===1?'1 job':all?'All '+jobs.length+' jobs':
+      numbers.length===1?'Job '+numbers[0]:numbers.length<=3?'Jobs '+numbers.join(', '):numbers.length+' jobs here'
+    const status=node('small','')
+    if(places.length>1)status.append('Location '+(index+1)+' of '+places.length+' · ')
+    const matching=node('span',who,'matchingJobs')
+    matching.title='Jobs at this location: '+numbers.join(', ')
+    status.append(matching)
+    caption.replaceChildren(label,status)
     zoom.textContent=close?'View globe':'Closer look'
     zoom.setAttribute('aria-pressed',String(close))
     orient(turn)

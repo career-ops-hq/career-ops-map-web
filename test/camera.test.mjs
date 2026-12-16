@@ -79,3 +79,39 @@ test('Forward and reverse share the short arc and the same log scale, including 
     }
   }
 })
+
+// Extract the pure path builder from the page script so the projections can
+// be exercised without the browser or a network catalog.
+const markets=read('public/markets.js','utf8')
+const marketPath=runInNewContext(markets.slice(markets.indexOf('function marketPath('),
+  markets.indexOf('function marketCamera('))+'\nmarketPath',{
+  ease:v=>v**2*(3-2*v),blend:(a,b,t)=>a+(b-a)*t
+})
+
+test('country changes stay regional and spend more time on distant or small targets',()=>{
+  const es={x:-3.7,y:40.4,z:12.4},pt={x:-9.1,y:38.7,z:23.3}
+  const us={x:-96,y:37,z:2.88},sg={x:104,y:1,z:392},jp={x:139,y:35.6,z:7.8}
+  const adjacent=marketPath(es,pt)
+  assert(adjacent.at(.4).z>es.z*.85)
+  assert(adjacent.ms<marketPath(es,jp).ms)
+  assert(marketPath(es,jp).ms<marketPath(es,sg).ms)
+  for(const [a,b] of [[es,pt],[es,us],[jp,es],[us,jp],[pt,sg],[sg,jp],
+    [{x:179,y:-20,z:18},{x:-178,y:-19,z:9}]]){
+    const flight=marketPath(a,b),back=marketPath(b,a)
+    assert.equal(flight.ms,back.ms)
+    assert.equal(flight.at(0),a)
+    assert.equal(flight.at(1),b)
+    let previous=a
+    for(let i=1;i<=200;i++){
+      const point=flight.at(i/200),reverse=back.at(1-i/200)
+      assert(point.z>=Math.min(3.4,a.z,b.z)-1e-6)
+      assert(point.z<=Math.max(a.z,b.z)+1e-6)
+      close(delta(point.x,reverse.x),0)
+      close(point.y,reverse.y)
+      close(point.z,reverse.z)
+      assert(Math.abs(delta(point.x,a.x))<=Math.abs(delta(b.x,a.x))+1e-6)
+      assert(Math.abs(Math.log(point.z/previous.z))*200000/flight.ms<4)
+      previous=point
+    }
+  }
+})

@@ -32,8 +32,10 @@ nav svg{width:14px}
 .quiet,.primary,.get{display:inline-flex;justify-content:center;gap:10px;font-size:14px;line-height:1.25;font-weight:580;white-space:nowrap;border-radius:30px;padding:0 18px;min-height:42px}
 .quiet,.get{border:1px solid #fff0d839;color:var(--ink);background:#161411ca}
 .quiet:hover,.get:hover{border-color:#ffdc9980;background:#292119}
-.primary{min-height:46px;color:#190c02;background:linear-gradient(#ffab59,#f99037);box-shadow:inset 0 1px #fff3,0 2px 20px #f9933615;font-weight:670;padding:0 22px}
-.primary:hover:not(:disabled){background:#ffb567;color:#190c02}
+/* Keep the highlight in place. Swapping the gradient for a solid on hover
+   removes the image before the color has faded in, exposing the dark page. */
+.primary{min-height:46px;color:#190c02;background:linear-gradient(#ffc67b80,#ffc67b00) #f99037;box-shadow:inset 0 1px #fff3,0 2px 20px #f9933615;font-weight:670;padding:0 22px}
+.primary:hover:not(:disabled){background-color:#ffb567;color:#190c02}
 .small{width:42px;padding:0;font-size:18px}
 #home{height:100svh;min-height:690px;isolation:isolate;position:relative;display:flex;align-items:center;padding:0 var(--gutter);overflow:clip}
 #home:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 75% 48%,#4625063d,transparent 58%),radial-gradient(ellipse at 2% 55%,#19151250,transparent 54%);z-index:-1}
@@ -991,7 +993,14 @@ nav a,nav button{min-height:32px}
 }
 #storyPrev svg{transform:rotate(180deg)}
 .storySteps button[aria-disabled=true]{opacity:.36;cursor:default}
-.storySteps button:not([aria-disabled=true]):hover{background:#ffffff18;color:var(--ink)}
+@media(hover:hover) and (pointer:fine){
+  .storySteps button:not([aria-disabled=true]):hover{background:#ffffff18;color:var(--ink)}
+}
+@media(any-pointer:coarse){
+  .storySteps :is(#storyPrev,#storyNext){min-width:44px;min-height:44px;touch-action:manipulation}
+  .storySteps :is(#storyPrev,#storyNext):not(:active){color:inherit}
+  .storySteps button:not([aria-disabled=true]):active{background:#ffffff18;color:var(--ink)}
+}
 #storyCount{font:11px/1.2 var(--mono);letter-spacing:.04em}
 #storyAnnouncement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(prefers-reduced-motion:no-preference){
@@ -1536,7 +1545,7 @@ footer#open{
 .clearSelection{font:13px/1 var(--font);color:var(--muted);min-height:44px}
 .shortlistGrid{
   display:grid;grid-template-columns:1.08fr 1fr;grid-template-areas:'jobs map';gap:18px;
-  height:clamp(228px,42dvh,438px);min-width:0
+  height:clamp(228px,calc(92dvh - 352px),438px);min-width:0
 }
 .shortlistGrid.noPlaces{grid-template-columns:minmax(0,1fr);grid-template-areas:'jobs';height:auto;max-height:42dvh}
 .shortlistStack{grid-area:jobs;min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px;max-height:100%}
@@ -1557,7 +1566,7 @@ footer#open{
   background:radial-gradient(ellipse at 60% 48%,#362614,#100e0c 64%,#0b0908);isolation:isolate
 }
 .selectedGlobe{display:block;width:100%;height:100%;min-height:0;min-width:0;touch-action:manipulation}
-.placeZoom{
+.selectedMap .placeZoom{
   position:absolute;right:6px;top:6px;background:#14120fe8;color:var(--gold);font-size:12px;
   padding-inline:12px;min-height:44px;border:1px solid var(--line);border-radius:30px
 }
@@ -1566,7 +1575,9 @@ footer#open{
 .selectedPlaces button{color:var(--gold);border-radius:50%;width:44px;min-height:44px;flex-shrink:0;font-size:21px}
 .placeCaption{flex:1;min-width:0;text-align:center;line-height:1.4}
 .placeCaption strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
-.placeCaption small{display:block;font:11px/1.55 var(--mono);color:var(--muted)}
+.placeCaption small{display:block;font:12px/1.5 var(--font);color:var(--muted);font-variant-numeric:tabular-nums}
+.placeCaption .matchingJobs{white-space:nowrap;color:#a7f1d7;font-weight:600}
+@media(max-width:365px){.placeCaption small{font-size:11px}}
 .chosenJobs{
   list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:9px;min-height:0;
   overflow:auto;position:relative;overscroll-behavior:contain;
@@ -1574,15 +1585,36 @@ footer#open{
 }
 .chosenJobs li{
   display:grid;grid-template-columns:32px minmax(0,1fr) 44px;
-  gap:12px;align-items:start;padding:14px 5px 9px 14px;flex:none;
+  gap:12px;align-items:start;padding:12px 5px 5px 14px;flex:none;
   border:1px solid var(--line);border-radius:15px;background:#ffffff03;
   transition:background-color .2s,border-color .2s
 }
 .chosenJobs .inPlace{border-color:#9af5d64d;background:linear-gradient(125deg,#9af5d610,#9af5d602)}
 .chosenInfo{min-width:0}
 .chosenInfo .chosenEmployer{color:#ebdac4;font-size:13px;font-weight:540;margin:0 0 4px}
-.chosenJobs .locatePick{display:flex;gap:6px;align-items:center;border:0;background:none}
-.chosenJobs .locatePick:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
+.chosenInfo .jobNumber{
+  display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 3px;margin-right:6px;
+  font:600 11px/1 var(--mono);border-radius:6px;color:#c7baaa;background:#ffffff0e;border:1px solid #ffffff14
+}
+.inPlace .jobNumber{color:#102a22;background:#a7f1d7;border-color:transparent}
+.jobPlaces,.otherPlaces{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;max-width:100%}
+.jobPlaces{margin-left:-7px}
+.otherPlaces:not([hidden]){width:100%}
+.otherPlaces[hidden]{display:none}
+.chosenJobs .locatePick,.moreJobPlaces{
+  display:inline-flex;align-items:center;justify-content:center;position:relative;
+  max-width:100%;min-height:44px;padding:0 7px;color:var(--gold);font-size:13px;
+  line-height:1.35;text-align:left;overflow-wrap:anywhere;isolation:isolate
+}
+.chosenJobs .locatePick .countryFlag{flex:none}
+.locatePick:before,.moreJobPlaces:before{
+  content:"";position:absolute;inset:7px 0;border-radius:9px;z-index:-1
+}
+.chosenJobs .locatePick[aria-current]{color:#a7f1d7}
+.locatePick[aria-current]:before{background:#9af5d613;box-shadow:inset 0 0 0 1px #9af5d635}
+.moreJobPlaces{gap:7px;font-size:12px;white-space:nowrap}
+.moreJobPlaces:after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg)}
+.moreJobPlaces[aria-expanded=true]:after{transform:translateY(2px) rotate(225deg)}
 .removeChosen{border-radius:50%;width:44px;height:44px;color:#c1b6a6;font-size:21px}
 .chosenJobs li::marker{content:''}
 .chosenMark{background:#ffcc8119;color:var(--gold);position:relative;overflow:hidden;
@@ -1591,8 +1623,6 @@ footer#open{
 .chosenLink{display:block;font-size:15px;line-height:1.35;font-weight:580;letter-spacing:-.02em;color:var(--ink)}
 .chosenInfo>span{display:block;font-size:13px;color:var(--muted);line-height:1.4;margin-top:3px}
 .chosenInfo .missingPlace{margin-block:5px 9px}
-.locatePick{font-size:13px;line-height:1.35;text-align:left;color:var(--gold);min-height:44px}
-.locatePick[aria-pressed=true]{color:#a7f1d7}
 .takeToCareer{margin-top:20px;padding:17px 18px;border:1px solid #ffc16a3b;border-radius:16px;background:linear-gradient(104deg,#ec862016,#fba64003)}
 .shortlistGuide strong{display:block;color:#ffeed3;letter-spacing:-.02em;font-size:16px;margin-bottom:4px}
 .shortlistGuide{min-width:0}
@@ -1614,7 +1644,8 @@ footer#open{
 #panel .comparePrivacy{color:var(--muted);font-size:12px;margin:0}
 @media(hover:hover){
   .pickJob:not(:disabled):hover,.removeChosen:hover,.selectedPlaces button:hover{background:#ffdc9621;color:var(--gold)}
-  .chosenLink:hover,.locatePick:hover,.reviewSelection:hover,.clearSelection:hover{text-decoration:underline}
+  .chosenLink:hover,.reviewSelection:hover,.clearSelection:hover{text-decoration:underline}
+  .locatePick:hover:before,.moreJobPlaces:hover:before{background:#ffdc9615}
 }
 @media(max-width:999px){
   .exploring #selectionButton{display:none}
@@ -1636,7 +1667,9 @@ footer#open{
   .shortlistStack{gap:5px}
   .shortlistPanel #panelTitle svg{width:19px;height:19px}
   .shortlistPanel #panelTitle{gap:6px}
-  .chosenInfo .chosenEmployer{margin-bottom:1px;font-size:12px}
+  .chosenInfo .chosenEmployer{margin-bottom:2px;font-size:12px}
+  .chosenJobs .locatePick,.moreJobPlaces{font-size:12px;padding-inline:5px}
+  .jobPlaces{margin-left:-5px}
   .chosenInfo .chosenWhen{font-size:12px}
   .oneJob .addAnother{font:13px var(--font);min-height:44px}
   .shortlistGuide strong{display:none}
@@ -1650,6 +1683,13 @@ footer#open{
 /* Let a single review sheet fit its contents. A long selection keeps the
    scrollable list so the chosen location and copy action remain reachable. */
 @media(max-width:680px) and (min-height:621px){
+  /* Fit the job list to the space left by the caption and buttons. Their
+     text may wrap, and the home indicator changes the available height. */
+  #panel.shortlistPanel[open]:has(.shortlistGrid:not(.oneJob,.noPlaces)){display:flex;flex-direction:column}
+  #panel.shortlistPanel #contents:has(.shortlistGrid:not(.oneJob,.noPlaces)){
+    display:grid;flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(325px,1fr) auto auto auto
+  }
+  .shortlistGrid:not(.oneJob,.noPlaces){height:auto;grid-template-rows:clamp(157px,25dvh,253px) minmax(154px,1fr)}
   #panel.shortlistPanel:has(.oneJob){height:fit-content}
   .shortlistGrid.oneJob:not(.noPlaces){
     grid-template-rows:clamp(182px,30dvh,290px) auto;height:auto
