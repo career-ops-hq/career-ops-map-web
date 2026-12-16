@@ -85,6 +85,15 @@ function makePoster(data,filters,shapes,portrait=false,branding){
   const bottom=portrait?1090:500
   write('Catalog as of '+day,bottom,white,'20px Mono,monospace')
   write('GeoNames · Natural Earth',bottom+34,muted,'16px Mono,monospace')
-  write(branding?(countries.length?'Explore jobs on the map →':'Browse job postings →'):'What about your profession? →',bottom+84,gold,'500 24px Inter,sans-serif')
+  // The Latin font subset has no arrow glyph. A small path stays identical
+  // on the server and in the browser, including on the scaled, tall card.
+  const prompt=branding?(countries.length?'Explore jobs on the map':'Browse job postings'):'What about your profession?'
+  write(prompt,bottom+84,gold,'500 24px Inter,sans-serif')
+  g.save()
+  g.translate(54+g.measureText(prompt).width,bottom+76)
+  g.strokeStyle=gold;g.lineWidth=2;g.lineCap='round';g.lineJoin='round'
+  g.beginPath();g.moveTo(0,0);g.lineTo(17,0)
+  g.moveTo(10,-7);g.lineTo(17,0);g.lineTo(10,7);g.stroke()
+  g.restore()
   return card
 }
