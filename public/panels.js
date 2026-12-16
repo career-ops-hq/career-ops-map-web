@@ -13,6 +13,16 @@ const dialog=$('#panel'),contents=$('#contents')
 const github='https://github.com/career-ops-hq/career-ops#quick-start'
 // Keep callbacks on real buttons and outbound links on anchors. This lets keyboard
 // users trigger each control without a pointer-specific path.
+// Use the same embedded symbols at result, job and shortlist level.
+// Symbol IDs come from this UI only. Never interpolate a posting into SVG.
+function controlIcon(id){
+  const ns='http://www.w3.org/2000/svg'
+  const svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use')
+  svg.setAttribute('aria-hidden','true')
+  use.setAttribute('href','#'+id)
+  svg.append(use)
+  return svg
+}
 function action(text,fn,cls='quiet'){
   const b=node('button',text,cls)
   b.onclick=fn
@@ -34,17 +44,22 @@ function snippet(label,value,event){
 // restore the square without leaving an empty header.
 function jobMark(card){
   const {brand,logo}=card
+  const fallback=()=>{
+    const title=node('span','Job posting','jobSource')
+    title.prepend(controlIcon('briefcase'))
+    return title
+  }
   const square=()=>{
     const img=companyImage(48,brand?.inset,'brandMark squareMark')
-    img.onerror=()=>img.remove()
+    img.onerror=()=>img.replaceWith(fallback())
     img.src=(logo.startsWith('/map-icons/')?mapConfig.api:'')+logo
     return img
   }
-  if(!brand?.mark)return square()
+  if(!brand?.mark)return logo?square():fallback()
   const img=node('img','','brandMark')
   if(brand.darkMark)img.classList.add('darkMark')
   img.alt=''
-  img.onerror=()=>logo?img.replaceWith(square()):img.remove()
+  img.onerror=()=>img.replaceWith(logo?square():fallback())
   img.src=brand.mark
   return img
 }
@@ -57,7 +72,7 @@ function returnToStep(render,selector){
   return ()=>{
     render()
     contents.querySelectorAll('details').forEach((el,i)=>{if(expanded[i])el.open=true})
-    const target=contents.querySelector(selector)
+    const target=dialog.querySelector(selector)
     if(target&&!target.hidden)target.focus({preventScroll:true})
     dialog.scrollTop=top
   }
@@ -113,12 +128,13 @@ function panel(title,back,{job,compact=false,inBody=false,editable=false}={}){
   const followup=dialog.open&&!!back&&dialog.classList.contains('jobFlow')
   dialog.classList.toggle('compactPanel',!!compact&&!followup)
   dialog.classList.toggle('jobFlow',!!job||followup)
-  dialog.querySelector('.brandMark')?.remove()
+  dialog.querySelector('.dialogBar :is(.brandMark,.jobSource)')?.remove()
+  dialog.querySelector('.dialogBar .shareJob')?.remove()
   dialog.classList.toggle('jobPanel',!!job)
   dialog.classList.toggle('branded',!!job?.brand)
   if(job?.brand)dialog.style.setProperty('--brand',job.brand.accent)
   else dialog.style.removeProperty('--brand')
-  if(job?.brand?.mark||job?.logo)$('#dismiss').before(jobMark(job))
+  if(job)$('#dismiss').before(jobMark(job))
   const h=node('h2',title)
   h.id='panelTitle';h.tabIndex=-1
   contents.replaceChildren()
@@ -189,27 +205,61 @@ function detail(c,context,record=true,previous,restoreId){
     atlas.locations([])
     regional.lights(last?.comparison||[])
   }
-  const info=postingLocation(c,cleanLocation(c),'p')
-  info.className='company'
+  // Keep the source, shortlist and fit assessment as distinct actions.
+  // Place sharing in the sticky header so it stays reachable when a long
+  // title, an employer profile or a list of locations expands.
+  const share=action('Share',()=>sharePanel(ctx,c,returnToStep(back,'.shareJob')),'shareJob')
+  share.prepend(controlIcon('link'))
+  share.setAttribute('aria-label','Share this job')
+  share.title='Share this job'
+  $('#dismiss').before(share)
+  const info=node('div','','postingIntro')
+  if(c.company){
+    const company=node('div','','company')
+    company.append(node('bdi',c.company,'employerName'),followButton(c.company,c.org))
+    info.append(company)
+  }
+  // The employer's location string may name a wider region than the
+  // mapped city. Preserve both, even if a posting has a remote label.
+  const place=cleanLocation(c)
+  if(place){
+    const area=node('div','','postingPlace')
+    area.append(controlIcon('pin'),postingLocation({geo:c.geo},place))
+    info.append(area)
+  }
+  if(c.remote)info.append(node('span','Marked remote · Check location requirements','remoteNotice'))
   const dates=node('p',c.posted?'Published '+date(c.posted):'Publication date unavailable','stamp')
   if(c.firstSeen)dates.append(node('span','First seen on the map '+date(c.firstSeen)))
-  if(c.remote)info.append(node('span','Marked remote · Check location requirements','remoteNotice'))
-  contents.append(info,dates)
+  info.append(dates)
+  contents.append(info)
   if(c.availability){
     const reason=c.availability.signal==='closure-text'?'The employer’s page showed an expiry notice':'The posting link was unavailable on two checks'
     contents.append(node('p',reason+' on '+date(c.availability.date)+'. Check with the employer before applying.','dateAlert'))
   }
   if(/^https?:\/\//i.test(c.url)){
-    contents.append(shortlist.actions(c,ctx,back),
-      action('Evaluate this job with career-ops →',()=>evaluateJob(c.url,c,returnToStep(back,'.evaluateJob'),true,ctx),'primary evaluateJob'),
-      node('p','See how well this job fits your CV, scored from 1 to 5. Your agent explains the evidence and gaps.'))
+    const assessment=node('section','','jobAssessment')
+    const heading=node('h3','Is this job right for you?')
+    const copy=node('p','Your agent compares this role with your CV and explains its 1–5 fit score.')
+    const evaluate=action('Evaluate with career-ops',()=>evaluateJob(c.url,c,returnToStep(back,'.evaluateJob'),true,ctx),'primary evaluateJob')
+    evaluate.append(controlIcon('arrow'))
+    assessment.append(heading,copy,evaluate)
+    contents.append(shortlist.actions(c,back),assessment)
   }
   if(!c.availability&&c.posted&&full.meta.built.slice(0,10)>String(Number(c.posted.slice(0,4))+1)+c.posted.slice(4,10))
     contents.append(node('p','Posted over a year ago. Check whether the employer is still accepting applications before tailoring your CV.','dateAlert'))
   if(previous)contents.append(comparisonPrompt(previous.card,c))
-  if(c.org)contents.append(employerBrief(c,ctx))
-  if(!previous)contents.append(similarJobs(c,id=>detail(c,ctx,false,undefined,id),restoreId))
-  if(c.company)contents.append(followButton(c.company,c.org))
+  const more=node('div','','jobMore')
+  // Render the secondary actions within the same dialog. The profile
+  // and similar jobs still request their data only on first expansion.
+  function addSection(section,id){
+    const head=section.querySelector('summary')
+    head.prepend(controlIcon(id))
+    head.append(controlIcon('down'))
+    more.append(section)
+  }
+  if(c.org)addSection(employerBrief(c,ctx),'briefcase')
+  if(!previous)addSection(similarJobs(c,id=>detail(c,ctx,false,undefined,id),restoreId),'lens')
+  contents.append(more)
   if(c.locations.length){
     const cities=node('div','','locations')
     for(const place of c.locations){
@@ -221,11 +271,24 @@ function detail(c,context,record=true,previous,restoreId){
       })
       cities.append(flagLabel(location,place.country,cityLabel(place)+' · '+place.country))
     }
-    contents.append(node('h3','Explore mapped cities'),cities)
+    // A single posting can list dozens of locations. Keep the common
+    // case one tap away without turning the rest of the dialog into a
+    // long wall of buttons. returnToStep restores this disclosure too.
+    if(c.locations.length>3){
+      const map=node('details','','jobMapPlaces')
+      map.append(node('summary','Explore '+mapNumber(c.locations.length)+' locations on the map'),cities)
+      addSection(map,'globe')
+    }else{
+      const map=node('div','','jobMapLinks')
+      const label=node('h3','Explore on the map')
+      label.prepend(controlIcon('globe'))
+      map.append(label,cities)
+      contents.append(map)
+    }
     if(selected()&&visibleMap()===regional)regional.lights(c.locations)
     else atlas.locations(c.locations)
   }
-  contents.append(action('Share this job ↗',()=>sharePanel(ctx,c,returnToStep(back,'.shareJob')),'textLink shareJob'))
+  if(!more.childElementCount)more.remove()
   if(incoming&&!state.org)contents.append(action('What about your profession? →',remix,'textLink'))
 }
 

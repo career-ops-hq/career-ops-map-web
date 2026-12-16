@@ -177,7 +177,7 @@
   atlas.compose=function(t,s=0,spark=0,progress=s,handoff){
     const frame=originalCompose(t,s,spark,progress,handoff)
     if(frame){
-      prepareStoryFlight(frame,s)
+      if(!selected())mapCoasts.prepare(shapes)
       showStoryScene(frame,progress)
     }
     return frame

@@ -79,17 +79,93 @@ test('all markets retain every coastline exactly once, including archipelagos wi
     assert(parts.groups.length<=3,code)
     const {west,east,south,north}=shapes[0]
     const initial={x:(west+east)/2,y:(north+south)/2,z:500}
-    for(const [w,h] of [[320,121],[390,273],[673,655]]){
-      const unit=globeRadius(w,h)
-      const {pose,boxes}=storyOverview(parts,[west,east,south,north],w,h,unit,initial)
-      const project=globeProjection(pose.x,pose.y,pose.z*unit,w/2,h/2)
+    const layouts=[[320,121],[390,273],[673,655]]
+    // Explorer and story share geometry. The explorer also reserves space
+    // above the map for navigation and, on tall phones, beside it for zoom.
+    if(parts.groups.length)layouts.push(...explorerSizes)
+    for(const [w,h,rail] of layouts){
+      const top=rail==null?0:50,frame=top?{top,rail}:undefined
+      const unit=globeRadius(w,h+(top?74:0))
+      const {pose,boxes}=storyOverview(parts,[west,east,south,north],w,h,unit,initial,frame)
+      assert.equal(boxes.length,parts.groups.length,code)
+      const project=globeProjection(pose.x,pose.y,pose.z*unit,w/2,top+h/2)
       for(const {xy} of parts.shapes){
         for(let i=0;i<xy.length;i+=2){
           const [x,y,z]=project.at(xy[i]/1000,xy[i+1]/1000)
-          if(z<=0||x<0||y<0||x>w||y>h||boxes.some(b=>x>=b.x&&x<=b.x+b.width&&y>=b.y&&y<=b.y+b.height)){
+          if(z<=0||x<0||y<top||x>w-(rail||0)||y>top+h||boxes.some(b=>x>=b.x&&x<=b.x+b.width&&y>=b.y&&y<=b.y+b.height)){
             assert.fail(code+' '+w+'×'+h+' coast clipped at '+x+', '+y)
           }
         }
+      }
+    }
+  }
+})
+
+const explorerSizes=[
+  // width, height between the breadcrumb and credits, space reserved for zoom
+  [320,140,0],[360,183,54],[390,204,54],[430,306,54],[820,435,54],
+  [390,580,54],[480,654,0],[624,430,0],[1024,688,0],[2820,1280,0]
+]
+for(const [code,bounds,points] of [['ES',es,spain],['US',us,usa]]){
+  test(code+' explorer shows the islands once, clear of mainland jobs and controls',()=>{
+    for(const results of [places(points),[]]){
+      const parts=market(code,results)
+      const [w,e,s,n]=bounds
+      for(const [width,height,rail] of explorerSizes){
+        const top=50,unit=globeRadius(width,height+74)
+        const initial={x:(w+e)/2,y:(n+s)/2,z:23}
+        const {pose,boxes}=storyOverview(parts,bounds,width,height,unit,initial,{top,rail})
+        const view=globeProjection(pose.x,pose.y,pose.z*unit,width/2,top+height/2)
+        assert.equal(boxes.length,code==='ES'?3:2)
+        assert.deepEqual(new Set([...parts.cities,...boxes.flatMap(b=>b.group.places)]),new Set(results))
+        const previous=[]
+        for(const box of boxes){
+          assert(box.width>=44&&box.height>=44)
+          assert(box.x>=0&&box.x+box.width<=width-rail)
+          assert(box.y>=top&&box.y+box.height<=top+height)
+          assert(!previous.some(p=>p.x<box.x+box.width&&box.x<p.x+p.width&&p.y<box.y+box.height&&box.y<p.y+p.height))
+          previous.push(box)
+        }
+        for(const p of parts.cities){
+          const [x,y,z]=view.at(p.lon,p.lat)
+          const label=code+' '+width+'×'+height+' '+p.name+' at '+x+', '+y
+          assert(z>0&&x>0&&x<width-rail&&y>top&&y<top+height,label)
+          assert(!boxes.some(b=>x>b.x-5&&x<b.x+b.width+5&&y>b.y-5&&y<b.y+b.height+5),label)
+        }
+      }
+    }
+  })
+}
+
+test('dense marker grid preserves the busiest pins and exact rectangle queries',()=>{
+  const gridFor=runInNewContext(source+'\n;cityScreenGrid')
+  for(const [w,h] of [[320,280],[1110,740]]){
+    const edge=w<550?30:37
+    // Include exact edges and repeated positions as well as many tiny pins.
+    const pins=[{x:0,y:0},{x:w,y:h},{x:w,y:h}]
+    for(let i=1;i<=3600;i++)pins.push({x:(i*83.7)%w,y:(i*32.3)%h})
+    const heads=new Map()
+    for(const p of pins){
+      const key=Math.floor(p.x/edge)+','+Math.floor(p.y/edge)
+      if(!heads.has(key))heads.set(key,p)
+    }
+    const grid=gridFor(pins,w,h),busy=[...heads.values()]
+    assert.deepEqual(Array.from(grid.candidates),busy)
+    assert.equal(grid.nearest(w,h,14),pins[1],'the first result wins a tie')
+    assert.equal(grid.nearest(-14,0,14),undefined,'the edge of the radius is excluded')
+    for(let j=0;j<320;j++){
+      const left=(j*31.7)%(w+64)-32,top=(j*17.6)%(h+64)-32
+      const width=5+j%131,height=8+j%39,pad=j%2?7:6
+      let nearest,distance=14
+      for(const pin of pins){
+        const d=Math.hypot(left-pin.x,top-pin.y)
+        if(d<distance){nearest=pin;distance=d}
+      }
+      assert.equal(grid.nearest(left,top,14),nearest)
+      for(const every of [false,true]){
+        const overlaps=(every?pins:busy).some(p=>
+          p.x>left-pad&&p.x<left+width+pad&&p.y>top-pad&&p.y<top+height+pad)
+        assert.equal(grid.covers(left,top,width,height,every,pad),overlaps)
       }
     }
   }

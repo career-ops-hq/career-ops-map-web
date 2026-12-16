@@ -180,10 +180,55 @@
   #panel.entityDialog.shortSearch .entityBar{grid-area:1/1/2/-1}
   #panel.entityDialog.shortSearch .entityRail{grid-area:2/1/3/2}
   #panel.entityDialog.shortSearch .entityList{grid-area:2/2/3/-1}
-  #panel.entityDialog.shortSearch .entityRail[hidden]~.entityList{grid-column:1/-1}
+  #panel.entityDialog.shortSearch :where(.entityRail[hidden])~.entityList{grid-column:1/-1}
   #panel.entityDialog.shortSearch .entityCustomize{grid-area:3/1/4/2;align-self:center;min-height:44px}
   #panel.entityDialog.shortSearch .entityFoot{grid-area:3/2/4/-1}
   #panel.entityDialog.shortSearch .entityCustomize[hidden]~.entityFoot{grid-column:1/-1}
+}
+/* This replaces the title row when an existing search can be refined.
+   Keep the close button clear, even with translated labels or a larger font. */
+#panel.entityDialog #panelTitle.entityLive{padding:0;margin:0}
+.entityModes{
+  display:flex;flex:none;width:fit-content;max-width:calc(100% - 46px);
+  margin:8px 0 0;padding:2px;gap:2px;border-radius:26px;
+  background:#0e0c0a;box-shadow:inset 0 0 0 1px #ffcf8433
+}
+.entityModes button{
+  flex:1 1 auto;min-width:0;min-height:44px;padding:4px clamp(9px,3vw,16px);
+  font:530 14px/1.2 var(--font);color:var(--muted);border-radius:24px;
+  overflow-wrap:anywhere;outline-offset:-3px
+}
+.entityModes button[aria-pressed=true]{
+  color:#ffda99;background:#3a2a19;box-shadow:inset 0 0 0 1px #ffcb7659
+}
+@media(hover:hover){
+  .entityModes button:hover{color:var(--ink);background-color:#30251a}
+}
+#panel.entityDialog.compactSearch .entityModes{margin:0;max-width:100%}
+@container search-sheet (max-width:559.98px){
+  /* With a portrait keyboard and applied filters, share the second row.
+     Only the chips scroll horizontally. Keep suggestions and Submit on screen. */
+  #panel.entityDialog.shortSearch #contents:has(.entityModes):has(.entityRail:not([hidden])){
+    display:grid;grid-template-columns:fit-content(60%) minmax(0,1fr);
+    grid-template-rows:auto auto minmax(54px,1fr) auto;column-gap:6px
+  }
+  #panel.entityDialog.shortSearch :is(.entityBar,.entityList,.entityCustomize,.entityFoot){grid-column:1/-1}
+  #panel.entityDialog.shortSearch .entityModes button{font-size:13px;padding-inline:7px}
+  #panel.entityDialog.shortSearch .entityRail{align-self:center;max-width:100%}
+}
+@container search-sheet (min-width:560px){
+  /* With a landscape keyboard, keep the query, controls and first suggestion
+     independently reachable, even when the chips wrap. */
+  #panel.entityDialog.shortSearch #contents:has(.entityModes){
+    grid-template-columns:max(226px,30%) minmax(0,1fr);
+    grid-template-rows:auto auto minmax(44px,1fr) auto
+  }
+  #panel.entityDialog.shortSearch .entityModes{grid-area:2/1/3/2}
+  #panel.entityDialog.shortSearch .entityModes button{padding-inline:9px}
+  #panel.entityDialog.shortSearch .entityModes~.entityRail{grid-area:3/1/4/2;max-height:100%}
+  #panel.entityDialog.shortSearch .entityModes~.entityList{grid-area:2/2/4/-1}
+  #panel.entityDialog.shortSearch .entityModes~.entityCustomize,
+  #panel.entityDialog.shortSearch .entityModes~.entityFoot{grid-row:4/5}
 }
 .entityLive{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #panel .entityMap{padding-inline:16px;min-height:46px}

@@ -34,12 +34,15 @@ function storyOutline(points,tolerance){
   return result
 }
 
-const prepareStoryFlight=(()=>{
-  const outlines=new WeakMap(),patterns=new WeakMap()
+// Both story flights and the full explorer consume these levels. The
+// original coordinate buffer is shared even for reassigned market rings.
+const mapCoasts=(()=>{
+  const outlines=new WeakMap()
   let source
   // Build simplified coastline levels incrementally. A frame can always use the
   // source ring if its cheaper level is still pending.
   function prepare(rings){
+    if(!rings?.length||source===rings)return
     source=rings
     let index=0
     function slice(deadline){
@@ -47,7 +50,10 @@ const prepareStoryFlight=(()=>{
       const until=performance.now()+Math.min(2,deadline?.timeRemaining()??2)
       do{
         const ring=rings[index++]
-        if(ring.xyz.length>=24)outlines.set(ring,storyOutline(ring.xyz,.001))
+        if(ring.xyz.length>=24){
+          const normal=storyOutline(ring.xyz,.001)
+          outlines.set(ring.xyz,{normal,far:storyOutline(normal,.0035)})
+        }
       }while(index<rings.length&&performance.now()<until)
       if(index<rings.length)schedule()
     }
@@ -57,28 +63,13 @@ const prepareStoryFlight=(()=>{
     }
     schedule()
   }
-  function coastline(ring,radius){
-    return radius<=700?(outlines.get(ring)||ring.xyz):ring.xyz
+  function coastline(ring,radius,moving){
+    // At rest use the original coastline unless the maximum difference
+    // is below half a CSS pixel. Picking always uses the source vertices.
+    if(radius>(moving?1450:490))return ring.xyz
+    const levels=outlines.get(ring.xyz)
+    if(!levels)return ring.xyz
+    return moving&&radius<=350&&mapMotion.level?levels.far:levels.normal
   }
-  // Reuse a prepared dot tile while the camera remains on the same pattern scale.
-  // Avoid allocating a separate pattern for each country.
-  function dotPattern(ctx,gap){
-    const cached=patterns.get(ctx)
-    if(cached?.gap===gap)return cached.pattern
-    const stamp=document.createElement('canvas')
-    stamp.width=stamp.height=gap
-    const paint=stamp.getContext('2d')
-    paint.fillStyle='#ffcb7542'
-    paint.fillRect(0,0,1.3,1.3)
-    const pattern=ctx.createPattern(stamp,'repeat')
-    patterns.set(ctx,{gap,pattern})
-    return pattern
-  }
-  return (frame,scene)=>{
-    if(selected())return
-    if(shapes?.length&&shapes!==source)prepare(shapes)
-    if(scene<=1||scene>=4)return
-    frame.dotPattern=dotPattern
-    if(scene!==2&&scene!==3)frame.coastline=coastline
-  }
+  return {prepare,coastline}
 })()

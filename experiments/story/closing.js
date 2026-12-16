@@ -92,7 +92,16 @@ function closingWords(progress,age,together=age-closingTiming.alone-closingTimin
   const shared=$('#shared .wrap'),globe=$('#globeCanvas')
   const illuminateShare=createSharePulse()
   let heading,traveling=false,flightHeight=0
-  let shot,cut,prepared,lights
+  let shot,cut,prepared,lights,geometry
+  // Read the pinning geometry once for a camera pass. Subsequent animation
+  // frames write opacity and transforms, which must not force another
+  // layout read. A resize (including mobile browser chrome) invalidates it.
+  function flightGeometry(){
+    return geometry??={
+      w:sky.clientWidth,h:sky.clientHeight,H:scene.offsetHeight,
+      globe:globe.clientHeight,stage:stage.offsetHeight
+    }
+  }
   const identity=wrap.querySelector('.brand')
   let readingSince,togetherSince,copyPosition=0,copyFrame=0,nearby=false
   function finishWords(reset=true){
@@ -147,6 +156,7 @@ function closingWords(progress,age,together=age-closingTiming.alone-closingTimin
   function land(arrived=false){
     if(!traveling)return
     traveling=false
+    geometry=null
     shot=null
     if(!arrived){
       stop()
@@ -181,6 +191,7 @@ function closingWords(progress,age,together=age-closingTiming.alone-closingTimin
   function frame(now){
     raf=0
     if(document.hidden||selected()||(traveling?!shot:!visible))return stop()
+    if(moving())mapMotion.sample(now)
     // The idle callback can run before the queued camera update. On slower
     // displays the elapsed-time test alone would draw the old pose and the new
     // one on every tick. Let the story paint once, then resume idle rotation.
@@ -231,11 +242,11 @@ function closingWords(progress,age,together=age-closingTiming.alone-closingTimin
       }
       return
     }
-    const w=sky.clientWidth,h=sky.clientHeight,H=scene.offsetHeight
-    if(!w||!h||!H){atlas.cover(false);return land()}
-    const distance=anchors[lastChapter]-scrollY
-    const cap=rail?rail-globe.clientHeight:0
-    const shift=Math.max(0,stage.offsetHeight-distance)
+    const layout=flightGeometry(),{w,h,H}=layout
+    if(!w||!h||!H){geometry=null;atlas.cover(false);return land()}
+    const distance=anchors[lastChapter]-(paintedStoryY??scrollY)
+    const cap=rail?rail-layout.globe:0
+    const shift=Math.max(0,layout.stage-distance)
     if(!traveling){
       // Read visible faces once. The same paths run in reverse on scroll up.
       lights=Array.from(shared.querySelectorAll('.portrait'),el=>el.getBoundingClientRect())
@@ -301,9 +312,15 @@ function closingWords(progress,age,together=age-closingTiming.alone-closingTimin
     visible=entry.isIntersecting&&entry.intersectionRatio>=.12
     refresh()
   },{threshold:.12}).observe(sky)
-  const dimensions=new ResizeObserver(refresh)
+  const dimensions=new ResizeObserver(()=>{
+    geometry=null
+    if(traveling)drawStory()
+    refresh()
+  })
   dimensions.observe(sky)
   dimensions.observe(scene)
+  dimensions.observe(globe)
+  dimensions.observe(stage)
   new MutationObserver(refresh).observe(app,{attributes:true,attributeFilter:['class']})
   new MutationObserver(refresh).observe(dialog,{attributes:true,attributeFilter:['open']})
   document.addEventListener('visibilitychange',refresh)
@@ -364,20 +381,20 @@ function closingPlanet(earth,w,h,H){
     ctx.globalAlpha=1
   }
   atmosphere(base,cx,cy,radius,sx,sy,size,1,0)
-  const sprites=['#bd8e56','#edbd7e','#ffd18a','#fffae4'].map((ink,i)=>{
-    const stamp=node('canvas','')
-    stamp.width=stamp.height=48
-    const ctx=stamp.getContext('2d')
-    glow(ctx,24,24,24,['#c992341c','#ff9d392e','#ffad4944','#ff9e4388'][i])
-    disk(ctx,24,24,i===3?5:6,ink)
-    return stamp
+  const sprites=node('canvas','')
+  sprites.width=4*48;sprites.height=48
+  const stamp=sprites.getContext('2d')
+  ;['#bd8e56','#edbd7e','#ffd18a','#fffae4'].forEach((ink,i)=>{
+    glow(stamp,24+i*48,24,24,['#c992341c','#ff9d392e','#ffad4944','#ff9e4388'][i])
+    disk(stamp,24+i*48,24,i===3?5:6,ink)
   })
   const vector=(lat,lon)=>{
     const c=Math.cos(lat*rad)
     return [c*Math.sin(lon*rad),Math.sin(lat*rad),c*Math.cos(lon*rad)]
   }
-  const land=MapEngine.land.map(([lat,lon,l],i)=>[...vector(lat,lon),
-    l>.5?3:l>.27?2:l>.22?1:0,((i*73)%101)/101])
+  // Match the source globe exactly, reusing its immutable geographic
+  // vectors instead of rebuilding thousands of points at the transition.
+  const land=(globeGeometry??=prepareGlobeGeometry()).land
   // Illustrative connections between cities, independent of job counts.
   const hubs=[[40.42,-3.7],[51.51,-.13],[48.86,2.35],[30.04,31.24],[25.2,55.27],[19.08,72.88],
     [28.61,77.21],[41.01,28.98],[52.52,13.4],[6.52,3.38],[35.68,139.69],[31.23,121.47],
@@ -460,19 +477,22 @@ function closingPlanet(earth,w,h,H){
       atmosphere(g,cx,cy,radius,cx+radius*sunX,cy-radius*sunY,size,warmth,flare)
     }
     g.globalCompositeOperation='lighter'
-    for(const [x,y,z,level,seed] of land){
+    const onset=shot?.move??1
+    for(let i=0;i<land.length;i++){
+      const pt=land[i],x=pt[0],y=pt[1],z=pt[2]
       const v=x*s+z*c,depth=y*st+v*ct
       if(depth<.02)continue
       const u=cx+radius*(x*c-z*s),p=cy-radius*(y*ct-v*st)
-      if(p>h+20||u< -20||u>w+20)continue
+      if(p>h+32||p< -32||u< -32||u>w+32)continue
+      const light=pt[3],seed=((i*73)%101)/101
+      const level=light>.5?3:light>.27?2:light>.22?1:0
       // A soft wave starts on the sunlit side of the visible hemisphere.
       // The seed varies the onset without flicker when scrolling backwards.
-      const onset=shot?.move??1
       const wave=shot?ease((onset-.21*(1-(x*c-z*s))-.08*seed)/.49):1
       if(!wave)continue
       const r=size*(.35+.72*Math.sqrt(depth))*(level===3?5.8:4)
       g.globalAlpha=clamp(wave*Math.min(1,depth*5)*(.36+.51*seed+(level===3?.28:0))*(.22+.78*clamp((dawn-seed*.72)*4)))
-      g.drawImage(sprites[level],u-r,p-r,r*2,r*2)
+      g.drawImage(sprites,level*48,0,48,48,u-r,p-r,r*2,r*2)
     }
     g.lineWidth=Math.max(.85,size*.3)
     for(const [i,path] of paths.entries()){
@@ -491,14 +511,14 @@ function closingPlanet(earth,w,h,H){
       const [x,y]=project(path[j].map((n,d)=>blend(n,path[j+1][d],k-j)))
       g.globalAlpha=alpha*Math.sin(phase*Math.PI)
       const r=size*7
-      g.drawImage(sprites[3],x-r,y-r,r*2,r*2)
+      g.drawImage(sprites,144,0,48,48,x-r,y-r,r*2,r*2)
     }
     for(const [i,point] of hubs.entries()){
       const [x,y,z]=project(point)
       if(z<=0||x< -32||x>w+32||y>h+32)continue
       const pulse=(time*.36+i*.38)%1,r=size*9
       g.globalAlpha=connections*clamp(z*4)
-      g.drawImage(sprites[3],x-r,y-r,r*2,r*2)
+      g.drawImage(sprites,144,0,48,48,x-r,y-r,r*2,r*2)
       g.globalAlpha*=.72*(1-pulse)
       g.beginPath();g.arc(x,y,size*(2+5*pulse),0,tau)
       g.strokeStyle='#ffd38d';g.stroke()
@@ -533,7 +553,7 @@ function closingPlanet(earth,w,h,H){
           ctx.strokeStyle='#ffcd817a'
           ctx.lineWidth=1.2
           ctx.stroke()
-          ctx.drawImage(sprites[3],px-14,py-14,28,28)
+          ctx.drawImage(sprites,144,0,48,48,px-14,py-14,28,28)
         }
       }
     }

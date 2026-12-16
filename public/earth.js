@@ -1,3 +1,53 @@
+// The globe, regional map and closing shot share one display clock. Sample
+// their existing rAF timestamps once per tick, never run another animation
+// loop. Devices may change refresh rate or slow down mid-session. A short
+// window detects pressure, several healthy windows restore detail without
+// a visible oscillation. The camera, events and all job data stay unchanged.
+function createFramePacer(){
+  let last,level=0,healthy=0,interval=1000/60
+  let span=0,ticks=0,quick=0,fast=0,late=0,long=0
+  function reset(){
+    span=ticks=quick=fast=late=long=0
+  }
+  function sample(now){
+    if(!Number.isFinite(now)||last!=null&&now<=last)return
+    const dt=now-last
+    last=now
+    // A resumed tab or a static map is not evidence of a slow renderer.
+    if(!dt||dt>200){
+      reset()
+      healthy=0
+      return
+    }
+    ticks++
+    span+=dt
+    if(dt<9.8)fast++
+    if(dt<12.5)quick++
+    if(dt>interval*1.52)late++
+    if(dt>Math.max(32,interval*2.35))long++
+    if(span<300)return
+
+    // Estimate a sustainable 60/90/120 Hz cadence from real frames. Do
+    // not use a model, CPU count, memory hint or a persisted device tier.
+    const next=1000/(fast>=ticks*.5?120:quick>=ticks*.5?90:60)
+    if((late>=3&&late>=ticks*.13||long>=2)&&next<=interval){
+      level=Math.min(2,level+(long>=3?2:1))
+      healthy=0
+    }else if(!long&&late<=1){
+      healthy+=span
+      if(healthy>=2700){
+        level=Math.max(0,level-1)
+        healthy=0
+      }
+    }else healthy=0
+    interval=next
+    reset()
+  }
+  return {sample,get level(){return level},
+    report:()=>({level,hz:Math.round(1000/interval)})}
+}
+const mapMotion=createFramePacer()
+
 // Orthographic camera shared by the world mesh, coastlines and city markers.
 function globeProjection(lon,lat,r,cx,cy){
   const rad=Math.PI/180
@@ -33,7 +83,7 @@ function globeProjection(lon,lat,r,cx,cy){
 // visible arc. A straight join would cut across the face of the planet.
 function traceGlobeRing(b,project,v,r,cx,cy,clip){
   const {a,c,d,e}=project.axes
-  let first=-1,startAngle,lastAngle,behind=false,px,py
+  let first=-1,startX,startY,lastAngle,behind=false,px,py
   // Keep the entry and exit segments of every visible run. Vertices that
   // stay beyond the same screen edge can be joined outside the canvas
   // without changing the polygon's winding inside, even around islands.
@@ -53,7 +103,7 @@ function traceGlobeRing(b,project,v,r,cx,cy,clip){
     }
     if(pending)b.lineTo(cx+px,cy+py)
     if(first===-1){
-      b.moveTo(cx+x,cy+y);first=k;startAngle=Math.atan2(y,x)
+      b.moveTo(cx+x,cy+y);first=k;startX=x;startY=y
     }else{
       if(behind){
         lastAngle=Math.atan2(py,px)
@@ -69,9 +119,12 @@ function traceGlobeRing(b,project,v,r,cx,cy,clip){
   if(pending)b.lineTo(cx+px,cy+py)
   if(first>0){
     lastAngle=Math.atan2(py,px)
+    const startAngle=Math.atan2(startY,startX)
     b.arc(cx,cy,r,lastAngle,startAngle,Math.sin(startAngle-lastAngle)<0)
   }
-  b.closePath()
+  // Stroke the seam explicitly. Some canvas implementations recompute
+  // the bounds of the entire accumulated path for every closePath call.
+  b.lineTo(cx+startX,cy+startY)
 }
 
 // Natural Earth groups five overseas departments with France. The catalog
@@ -143,7 +196,7 @@ function containsPoint(box,x,y,pad=0){
 // label, obscure a nearby dot if avoidable, or run a line through a card.
 // Try a transient tooltip around the hovered point without changing the persistent
 // label layout. Leave room for both the card and its leader.
-function hoverBox(point,width,height,{left,right,top,bottom},placed,points){
+function hoverBox(point,width,height,{left,right,top,bottom},placed,points,compactCity=false){
   if(right-left<width||bottom-top<height)return
   let best,score=Infinity
   for(const gap of [16,40,72,112]){
@@ -153,8 +206,16 @@ function hoverBox(point,width,height,{left,right,top,bottom},placed,points){
       const box={x,y,width,height}
       const leader=labelLeader(point.x,point.y,box,7,placed)
       if(!leader)continue
-      const cost=Math.hypot(leader.x-point.x,leader.y-point.y)+
-        (points.some(p=>containsPoint(box,p.x,p.y,5))?80:0)
+      // In a dense phone view, avoid covering another major hub without
+      // sending a city's label across the country to escape a tiny dot.
+      let cost=Math.hypot(leader.x-point.x,leader.y-point.y)
+      if(compactCity){
+        for(const p of points){
+          if(!containsPoint(box,p.x,p.y,5))continue
+          cost+=p.r>3?86:6
+          if(cost>=score)break
+        }
+      }else if(points.some(p=>containsPoint(box,p.x,p.y,5)))cost+=80
       if(cost<score){score=cost;best={...box,leader}}
     }
     if(score<=gap)break
@@ -276,6 +337,7 @@ function mapPinch(canvas,zoom,cancel){
     touches.delete(ev.pointerId)
     if(touches.size<2)gap=0
   },true)
+  return ()=>touches.size>=2
 }
 
 // Snap the dimensions and the baseline in the local label bitmap. A moving
@@ -354,7 +416,9 @@ function makeEarth(canvas, select, still=false) {
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
   let w,h,r,cx,cy,dpr,dirty=true,suspended=false,paused=still||motion.matches
   let lon=-19,lat=25,zoom=1,goal=null,active='',over='',press=null
-  const flat=()=>!still&&innerWidth<1000&&document.body.classList.contains('exploring')
+  // Story frames have just changed CSS properties. Reading innerWidth
+  // before ruling out the explorer can force their layout synchronously.
+  const flat=()=>!still&&document.body.classList.contains('exploring')&&innerWidth<1000
   const defaultWorld={x:4,y:18,z:1.75,auto:true}
   let world,coasts,loadingCoasts,worldPose=defaultWorld,worldBridge,unfold,coastFailure=0
   // The regional renderer shares this promise. The opening scene never
@@ -477,6 +541,7 @@ function makeEarth(canvas, select, still=false) {
   function size(){
     const width=still?canvas.width:canvas.clientWidth,height=still?canvas.height:canvas.clientHeight
     if(!width||!height)return
+    resetNames()
     w=width;h=height
     dpr=still?1:Math.min(devicePixelRatio||1,w<550?1.6:1.75)
     background=surfaceFrame(base,w,h)
@@ -529,14 +594,37 @@ function makeEarth(canvas, select, still=false) {
     }
     ctx.restore()
   }
+  // Paint these small overlapping lights into a bounded atlas instead of
+  // allocating two new radial gradients per city every camera frame. The
+  // pin itself still uses the precise projected radius and coordinates.
+  let glowAtlas
+  function marketGlow(){
+    const atlas=document.createElement('canvas')
+    atlas.width=12*64;atlas.height=64
+    const paint=atlas.getContext('2d')
+    paint.globalCompositeOperation='lighter'
+    for(let i=0;i<12;i++){
+      const x=32+i*64
+      glow(paint,x,32,31,'rgba(255,147,36,'+(.07+(1+i*.42)*.045)+')')
+      glow(paint,x,32,31*2.7/5.7,'rgba(255,179,73,.50)')
+    }
+    return atlas
+  }
   function drawMarkets(g,opacity,reach,points=dots){
+    const stamp=still?null:glowAtlas??=marketGlow()
     g.globalCompositeOperation='lighter'
     for(let i=0;i<points.length;i++){
       const p=points[points.length-1-i]
       g.globalAlpha=opacity*(reach?clamp(1+reach(p.v)*5,0,1):clamp(light*2-i/points.length,0,1))
       const {x,y,s,n}=p
-      glow(g,x,y,s*5.7,'rgba(255,147,36,'+(.07+s*.045)+')')
-      glow(g,x,y,s*2.7,'rgba(255,179,73,.50)')
+      if(stamp){
+        const index=Math.max(0,Math.min(11,Math.round((s-1)/.42)))
+        const radius=s*5.7*32/31
+        g.drawImage(stamp,index*64,0,64,64,x-radius,y-radius,radius*2,radius*2)
+      }else{
+        glow(g,x,y,s*5.7,'rgba(255,147,36,'+(.07+s*.045)+')')
+        glow(g,x,y,s*2.7,'rgba(255,179,73,.50)')
+      }
       circle(g,x,y,s*.71,n>900?'#fff5cf':'#f9b350')
       if(n>5000)ring(g,x,y,s*1.88,'#ffcc7c80',.75)
     }
@@ -627,6 +715,10 @@ function makeEarth(canvas, select, still=false) {
     const radiance=spark>2.3?Math.min(1,(spark-2.3)*4,Math.max(0,(2.8-spark)*5)):0
     const reach=pt=>front-Math.hypot(pt[0]-source[0],pt[1]-source[1],pt[2]-source[2])
     const scale=Math.max(.56,r*(region.horizon?.0034:.0049))
+    // Group the dim, small dots into a few paths. The original points
+    // and radii never change. Waves, brighter lights and close-ups retain
+    // their individual opacity. Keep fallback canvases and posters exact.
+    const buckets=!still&&scale<3.75&&typeof Path2D==='function'?[]:null
     let ink
     for(const pt of land){
       const variation=pt[4]
@@ -636,7 +728,15 @@ function makeEarth(canvas, select, still=false) {
       const distance=source?reach(pt):1
       const flash=Math.max(0,1-Math.abs(distance)*8)
       const shine=distance>0?radiance*light*variation:0
-      b.globalAlpha=(.16+light*.43+variation*.24)*clamp(1+distance*4,.35,1)
+      const opacity=(.16+light*.43+variation*.24)*clamp(1+distance*4,.35,1)
+      if(buckets&&!flash&&!shine&&light<=.5){
+        const index=Math.round(opacity*32)
+        const path=buckets[index]??=new Path2D()
+        path.moveTo(x+size,y)
+        path.arc(x,y,size,0,tau)
+        continue
+      }
+      b.globalAlpha=opacity
       const color=flash>.45||shine>.34?'#fff5cd':light>.52?'#ffcd85':'#bc9156'
       if(color!==ink)b.fillStyle=ink=color
       b.beginPath();b.arc(x,y,size,0,tau);b.fill()
@@ -648,6 +748,10 @@ function makeEarth(canvas, select, still=false) {
         glow(b,x,y,Math.min(34,size*5.5),'#ffb053')
         if(shine>.43)ring(b,x,y,size*2.7,'#ffd895',1)
       }
+    }
+    if(buckets){
+      b.fillStyle='#bc9156'
+      buckets.forEach((path,index)=>{b.globalAlpha=index/32;b.fill(path)})
     }
     b.globalAlpha=1
     const points=marks.map(o=>{
@@ -688,7 +792,7 @@ function makeEarth(canvas, select, still=false) {
   }
   // Remember candidate positions across frames. Trial placements use the same
   // collision checks as the regional renderer.
-  function placeLabel(p,previous,temporary=false){
+  function placeLabel(p,previous,temporary=false,anchored=false){
     const left=p.x<cx, side=left?-1:1, small=w<520
     const x=p.x,y=p.y,amount=world&&small&&p.n>=10000?Math.round(p.n/1000)+'k':mapNumber(p.n)
     const name=(small&&p.name.length>(world?14:10))||p.name.length>21?p.code:p.name
@@ -709,6 +813,46 @@ function makeEarth(canvas, select, still=false) {
     }
     if(x<safe-80||y<frameView.top||y>frameView.bottom)return
     if(width>bounds.right-bounds.left||H>bounds.bottom-bounds.top)return
+    const moving=opening&&region.story&&!still&&!world
+    function candidate(X,Y,sx,sy,gap){
+      const box={x:moving?X:snap(X),y:moving&&follow?Y:snap(Y),width,height:H,side:[sx,sy,gap],...metrics}
+      if(moving&&X>bounds.left&&X+width<bounds.right)box.anchorX=X
+      box.leader=labelLeader(x,y,box,7,boxes)
+      if(!box.leader)return
+      // New labels need breathing room. A held label may consume that
+      // margin as perspective changes, but cannot cover a visible pin.
+      const clearance=world?3:5
+      if(!still&&dots.some(q=>containsPoint(box,q.x,q.y,anchored?Math.min(clearance,q.s+.5):clearance)))return
+      return box
+    }
+    const follow=!anchored&&previous&&slowRotation()&&previous.width===width&&previous.height===H&&
+      Math.hypot(previous.p.x-x,previous.p.y-y)<3
+    if(anchored){
+      // Follow the captured pose, never the rounded coordinates from the
+      // last frame. The same rule works on a flat map and a rotating globe.
+      const [sx,sy,gap=0]=previous.side
+      const X=clamp(previous.x+(x-previous.p.x),bounds.left,bounds.right-width)
+      const Y=clamp(previous.y+(y-previous.p.y),bounds.top,bounds.bottom-H)
+      const fixed=candidate(X,Y,sx,sy,gap)
+      if(fixed)return fixed
+      // A clamped side can put the line just inside a rounded corner.
+      // Give it a little clearance on the other axis, never flip sides.
+      if(sy&&(X===bounds.left||X===bounds.right-width)){
+        return candidate(X,clamp(Y+sy*3,bounds.top,bounds.bottom-H),sx,sy,gap)
+      }
+      if(sx&&(Y===bounds.top||Y===bounds.bottom-H)){
+        return candidate(clamp(X+sx*3,bounds.left,bounds.right-width),Y,sx,sy,gap)
+      }
+      // A neighbouring dot can approach from any side of a turning
+      // globe. Allow a small local adjustment before retiring the name.
+      if(!world){
+        for(const [dx,dy] of smallNudges){
+          const near=candidate(clamp(X+dx,bounds.left,bounds.right-width),clamp(Y+dy,bounds.top,bounds.bottom-H),sx,sy,gap)
+          if(near)return near
+        }
+      }
+      return
+    }
     const vert=y>cy?1:-1
     const sides=[[side,vert],[-side,vert],[side,-vert],[-side,-vert]]
     if(!still){
@@ -716,17 +860,6 @@ function makeEarth(canvas, select, still=false) {
       sides.push(...sides.map(([sx,sy])=>[sx,sy,small?22:34]))
       if(world)sides.push([0,-1,48],[0,1,48],[side,-1,48],[-side,-1,48])
     }
-    const moving=opening&&region.story&&!still&&!world
-    function candidate(X,Y,sx,sy,gap){
-      const box={x:moving?X:snap(X),y:moving&&follow?Y:snap(Y),width,height:H,side:[sx,sy,gap],...metrics}
-      if(moving&&X>bounds.left&&X+width<bounds.right)box.anchorX=X
-      box.leader=labelLeader(x,y,box,7,boxes)
-      if(!box.leader)return
-      if(!still&&dots.some(q=>containsPoint(box,q.x,q.y,world?3:5)))return
-      return box
-    }
-    const follow=previous&&slowRotation()&&previous.width===width&&previous.height===H&&
-      Math.hypot(previous.p.x-x,previous.p.y-y)<3
     if(previous)sides.unshift(previous.side)
     for(const [sx,sy,gap=0] of sides){
       const X=clamp(x+sx*((small?13:24)+gap)-width*(1-sx)/2,bounds.left,bounds.right-width)
@@ -823,8 +956,38 @@ function makeEarth(canvas, select, still=false) {
   }
   let boxes=[],layoutDots,tip,tipTarget
   const resting=new Map()
+  // Capture the country labels, including their order, at the beginning
+  // of a gesture. A country that clips or rotates behind the horizon can
+  // then come back on the same side if the visitor reverses the motion.
+  const smallNudges=[[0,-2],[0,2],[-2,0],[2,0],[0,-4],[0,4],[-4,0],[4,0]]
+  let heldNames,refillTimer,pinching=()=>false
+  function cancelRefill(){
+    if(refillTimer!=null)clearTimeout(refillTimer)
+    refillTimer=null
+  }
+  function resetNames(){
+    cancelRefill()
+    heldNames=null
+  }
+  function holdNames(){
+    if(!labels||still||controlled)return
+    cancelRefill()
+    if(!heldNames&&boxes.length)heldNames={anchors:boxes}
+    if(heldNames)heldNames.done=false
+  }
+  function refillNames(){
+    if(!heldNames)return
+    cancelRefill()
+    refillTimer=setTimeout(()=>{
+      refillTimer=null
+      if(!heldNames||press?.drag||pinching()||goal)return
+      heldNames.done=true
+      layoutDots=null
+      start()
+    },150)
+  }
   function layoutLabels(){
-    const previous=new Map(boxes.map(box=>[box.p.code,box]))
+    const last=boxes
     boxes=[];layoutDots=dots;tip=tipTarget=null
     // Count only the map's usable area, excluding the story copy and controls.
     const safe=frameView.safe??frameView.left
@@ -833,6 +996,24 @@ function makeEarth(canvas, select, still=false) {
     const density=world?17500:w<520?13000:story?52000:36000
     const limit=still?3:Math.max(3,Math.floor(area/density))
     const spacing=world?39:still?r*.50:clamp(Math.min(w,h)*.095,46,story?100:82)
+    const held=heldNames
+    if(held){
+      const live=new Map()
+      for(const p of dots)live.set(p.code,p)
+      for(const old of held.anchors){
+        const p=live.get(old.p.code)
+        if(!p||p.z<.18&&p.code!==active)continue
+        const fixed=placeLabel(p,old,false,true)
+        if(fixed){
+          if(old.appeared!=null)fixed.appeared=old.appeared
+          boxes.push(fixed)
+        }
+      }
+      // A very long pan can expose an entirely different continent.
+      // Refill there without waiting for the end of the drag.
+      if(!held.done&&boxes.length>=Math.min(3,held.anchors.length))return
+    }
+    const previous=new Map(last.map(box=>[box.p.code,box]))
     const selected=dots.find(p=>p.code===active)
     const rotating=slowRotation()&&!paused
     if(!rotating)resting.clear()
@@ -847,7 +1028,8 @@ function makeEarth(canvas, select, still=false) {
       const old=previous.get(p.code)
       const box=placeLabel(p,old)
       if(box){
-        if(rotating&&previous.size)box.appeared=old?old.appeared:clock
+        if(held&&!paused)box.appeared=clock
+        else if(rotating&&previous.size)box.appeared=old?old.appeared:clock
         boxes.push(box)
         if(retry!=null)resting.delete(p.code)
       }else if(rotating&&old){
@@ -855,9 +1037,12 @@ function makeEarth(canvas, select, still=false) {
         resting.set(p.code,clock+.32)
       }
     }
+    if(held?.done)resetNames()
+    else if(held&&boxes.length)held.anchors=boxes
   }
   function drawSignals(ctx,hot,dots,opacity){
     ctx.globalCompositeOperation='lighter'
+    const stride=still?1:1+mapMotion.level
     for(const {points,alpha,phase,speed} of hot){
       if(!alpha)continue
       const t=(clock*speed+phase)%1
@@ -868,7 +1053,9 @@ function makeEarth(canvas, select, still=false) {
       }
       ctx.globalAlpha=opacity*alpha*Math.min(1,t*20,(1-t)*20)
       const [x,y]=curve(t)
-      for(let j=0;j<12;j++)line(ctx,[curve(Math.max(0,t-j*.006)),curve(Math.max(0,t-(j+1)*.006))],'rgba(255,195,102,'+(.64-j*.052)+')',1.45)
+      // Reduce only the number of segments in the fading tail. Preserve
+      // both endpoints, the speed of the signal and its apparent length.
+      for(let j=0;j<12;j+=stride)line(ctx,[curve(Math.max(0,t-j*.006)),curve(Math.max(0,t-(j+stride)*.006))],'rgba(255,195,102,'+(.64-j*.052)+')',1.45)
       glow(ctx,x,y,7,'#ffb25d88');circle(ctx,x,y,1.6,'#ffe9b3')
     }
     ctx.globalAlpha=1
@@ -884,6 +1071,7 @@ function makeEarth(canvas, select, still=false) {
   // long pause and use the shortest longitude delta across ±180°.
   function render(now){
     frame=0
+    if(!still&&!paused)mapMotion.sample(now)
     const elapsed=prev?Math.max(0,(now-prev)/1000):0
     const dt=Math.min(.05,elapsed)
     prev=now
@@ -899,7 +1087,10 @@ function makeEarth(canvas, select, still=false) {
       const f=paused?1:1-Math.exp(-dt*6.6)
       const delta=((goal.lon-lon)%360+540)%360-180
       lon+=delta*f;lat+=(goal.lat-lat)*f;zoom+=(goal.zoom-zoom)*f;dirty=true
-      if(paused||Math.abs(delta)+Math.abs(goal.lat-lat)+Math.abs(goal.zoom-zoom)*60<.08)goal=null
+      if(paused||Math.abs(delta)+Math.abs(goal.lat-lat)+Math.abs(goal.zoom-zoom)*60<.08){
+        goal=null
+        refillNames()
+      }
     }
     const orbit=opening&&region?.story&&!controlled
     let between
@@ -998,7 +1189,11 @@ function makeEarth(canvas, select, still=false) {
           box.y=nextY
         }
         const highlighted=box.p===focus||box.p.code===active
-        if(!highlighted&&box.appeared!=null&&!paused)ctx.globalAlpha=alpha*clamp((clock-box.appeared)/.18,0,1)
+        if(!highlighted&&box.appeared!=null&&!paused){
+          const reveal=clamp((clock-box.appeared)/.18,0,1)
+          ctx.globalAlpha=alpha*reveal
+          if(world&&reveal<1)start()
+        }
         drawLabel(box,highlighted)
         ctx.globalAlpha=alpha
       }
@@ -1008,6 +1203,7 @@ function makeEarth(canvas, select, still=false) {
       }
       if(tip)drawLabel(tip,true)
     }else{
+      if(heldNames)resetNames()
       boxes=[];layoutDots=tip=tipTarget=null
     }
     ctx.globalAlpha=1
@@ -1041,8 +1237,11 @@ function makeEarth(canvas, select, still=false) {
       return
     }
     const dx=ev.clientX-press.x,dy=ev.clientY-press.y
-    if(!press.drag)press.drag=beginMapDrag(canvas,ev,press)
-    if(!press.drag)return
+    if(!press.drag){
+      press.drag=beginMapDrag(canvas,ev,press)
+      if(!press.drag)return
+      holdNames()
+    }
     if(press.world){moveWorld(press.world.change(dx,dy));return}
     lon=press.lon-dx/r*70;lat=clamp(press.lat+dy/r*70,-76,76)
     over='';dirty=true;start()
@@ -1057,15 +1256,16 @@ function makeEarth(canvas, select, still=false) {
       const land=code&&marks.find(p=>p.code===code)
       chooseTouchPoint(px,py,label?.p,dots,land,p=>select(p.code))
     }else if(!press.drag&&(press.hit||!storyCanvas(canvas)))select(press.hit?.code||'')
-    over='';press=null;start()
+    over='';press=null;refillNames();start()
   }
-  canvas.onpointercancel=()=>{press=null;start()}
-  canvas.onlostpointercapture=()=>{press=null}
+  canvas.onpointercancel=()=>{press=null;refillNames();start()}
+  canvas.onlostpointercapture=()=>{press=null;refillNames()}
   canvas.onkeydown=ev=>{
     if(ev.key==='+'||ev.key==='-'){ev.preventDefault();adjustZoom(ev.key==='+'?1.25:.8);return}
     if(ev.key==='Enter'){select(active);return}
     if(!ev.key.startsWith('Arrow'))return
     ev.preventDefault();goal=null
+    holdNames();refillNames()
     if(world){
       moveWorld(world.change(ev.key==='ArrowRight'?-65:ev.key==='ArrowLeft'?65:0,
         ev.key==='ArrowUp'?55:ev.key==='ArrowDown'?-55:0))
@@ -1078,6 +1278,7 @@ function makeEarth(canvas, select, still=false) {
   let intent,labelsAfter=-Infinity
   function adjustZoom(f,x=cx,y=cy,dx=0,dy=0){
     if(controlled||document.getElementById('explorer').hasAttribute('aria-busy'))return
+    holdNames();refillNames()
     if(flat()){
       if(w&&h)moveWorld((unfold&&world||worldViewport(w,h,worldPose)).change(dx,dy,f,x,y))
       return
@@ -1101,7 +1302,7 @@ function makeEarth(canvas, select, still=false) {
   if(!still){
   document.fonts?.ready.then(()=>{textWidth.clear();labelCache.clear();layoutDots=null;start()})
   if(!flagSheet.width)flagSheet.addEventListener('load',()=>{labelCache.clear();start()},{once:true})
-  mapPinch(canvas,adjustZoom,()=>{press=null})
+  pinching=mapPinch(canvas,adjustZoom,()=>{press=null})
   // Leave wheel input to native page scrolling while the story owns the canvas. The
   // dedicated explorer can translate a wheel gesture to zoom.
   canvas.addEventListener('wheel',ev=>{
@@ -1183,6 +1384,7 @@ function makeEarth(canvas, select, still=false) {
     },
     set(countries,code,center){
       intent=null
+      resetNames()
       resting.clear()
       preview='';over='';pointed='';tint=null
       marks=countries.map(p=>({...p,v:globeVector([p.lat,p.lon])}));active=code
@@ -1256,7 +1458,9 @@ function makeEarth(canvas, select, still=false) {
       if(lon!==x||lat!==y||zoom!==z||cy!==frameView.y+offset||detail>=1)dirty=true
       lon=x;lat=y;zoom=z;detail=opacity;goal=null
       if(opacity>=1){canvas.style.visibility=base.style.visibility='hidden';return}
-      if(w!==canvas.clientWidth||h!==canvas.clientHeight)size()
+      // The story's globe and city layers share a ResizeObserver-driven
+      // viewport. Only the explorer can change layout in the same gesture.
+      if(!region.story&&(w!==canvas.clientWidth||h!==canvas.clientHeight))size()
       cy=frameView.y+offset
       canvas.style.visibility=base.style.visibility=''
       render(now)

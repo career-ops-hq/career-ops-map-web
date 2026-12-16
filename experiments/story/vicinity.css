@@ -87,9 +87,7 @@ button.areaCard{
   }
   /* Leave the selector and the location trail clear on short split maps. */
   body.sceneTrial.exploring.hasVicinity #home .planetTools{top:min(50%,calc(100% - 150px))}
-  body.sceneTrial.exploring.hasVicinity #home .planetTools.shortMap{top:28px}
   .sceneTrial.exploring.hasVicinity .regional .trail{max-width:calc(100% - 62px)}
-  .hasVicinity .planet:has(.shortMap) .regional .trail{max-width:calc(100% - 154px);padding-inline:6px;gap:1px}
   .hasVicinity .planet:has(.shortMap) #clearCity{flex:none;width:44px;font-size:0}
   .hasVicinity .planet:has(.shortMap) #clearCity:before{content:'×';font-size:20px;margin:0;color:var(--gold)}
   .hasVicinity .regional #coverage{overflow:hidden;text-overflow:ellipsis}

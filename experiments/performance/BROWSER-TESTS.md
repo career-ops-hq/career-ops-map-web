@@ -68,3 +68,44 @@ button remain usable after the viewport changes.
   real devices, also check momentum scrolling and the last story links.
   [Chrome Device Mode](https://developer.chrome.com/docs/devtools/device-mode/)
   documents where simulation ends. Use a real device for frame timing.
+
+## Gestures with a full catalog
+
+Run these checks against a loopback server with a full edition and the story
+enabled. They exercise city counts and multi-location jobs that the demo
+does not guarantee. Use an installed Chrome channel and the Playwright
+WebKit and Firefox binaries. Adjust the port to match the server.
+
+```sh
+MAP_TEST_PORT=3304 node experiments/launch/touch-check.mjs
+MAP_TEST_PORT=3304 MAP_CPU_RATE=6 MAP_GESTURE_RUNS=3 node experiments/performance/map-gestures.mjs
+MAP_TEST_PORT=3304 node experiments/performance/map-gestures.mjs --webkit
+```
+
+The first command checks the country insets during a drag, after a zoom and
+after returning from a city. It also checks search drafts, the virtual
+keyboard layout and the position of the job actions after saving. Set
+`WIDTH=390` to isolate the narrow WebKit case. Chrome uses two simultaneous
+touch contacts for the pinch check. At each width it also pans the globe
+or flat world projection in small steps and checks the actual distance
+travelled by each country name. The 390 px WebKit case runs at both 1× and
+2× because border snapping can invalidate a previously safe label position.
+On desktop, the same test opens France and reads the names painted on the
+city canvas. It subtracts each town's projected position to separate a
+camera move from a label jump. First it pans 14 pixels and reverses. Then
+it follows a longer diagonal path in 60 steps, checking that the two busiest
+central cities keep their offsets through the drag and after release.
+Names may leave the frame at the edges. Run just the Chrome desktop case
+with `WIDTH=1440`.
+
+The timing test drives the same pointer paths on the world, Spain and the
+US at 360 × 712 CSS pixels and a device scale factor of 3. It verifies camera
+movement and times animation frame callbacks. It skips a run if an empty tab
+already stalls and marks a run unstable if the control changes afterwards.
+Use only records with `stable: true` and compare the same catalog, engine,
+viewport and CPU setting sequentially. Read `p95ms` and `over34ms` alongside
+`meanRAF`. A fast average can hide a handful of long frames.
+
+CPU slowdown applies to Chrome only. It cannot reproduce a phone's GPU,
+thermal limits or display. Repeat the gestures on the device before making
+a device-specific performance claim.

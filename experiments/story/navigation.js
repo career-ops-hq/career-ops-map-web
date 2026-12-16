@@ -31,8 +31,8 @@
 
   // Reserve only the floating control footprint during label placement.
   const originalFits=labelFits
-  let exclusion
-  const tools=planet.querySelector('.planetTools')
+  let exclusion,blocked
+  const tools=planet.querySelector('.planetTools'),region=planet.querySelector('.regional')
   const size=new ResizeObserver(([entry])=>{
     const {width:w,height:h}=entry.contentRect
     // Leave the first 50px clear for the floating location trail.
@@ -40,10 +40,13 @@
     tools.classList.toggle('shortMap',compact)
     const width=compact?136:44,height=compact?44:136
     exclusion={x:w-width-6,y:Math.max(56,(h-height)/2),width,height}
+    blocked=[exclusion]
   })
   size.observe(planet)
   labelFits=(box,placed,leader)=>{
-    if(exclusion&&atlas.flat()&&!originalFits(box,[exclusion],leader))return false
+    // On a very short country map the zoom buttons sit in the
+    // breadcrumb row, already outside the usable label area.
+    if(exclusion&&!originalFits(box,blocked,leader)&&(exclusion.height>44||region.hidden)&&atlas.flat())return false
     return originalFits(box,placed,leader)
   }
 })()

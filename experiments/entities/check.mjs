@@ -193,6 +193,7 @@ export async function checkEntities({w,d,$,js,wait,origin,request,layout,errors}
       for(const [width,height] of [[320,480],[375,633],[390,350],[430,724],[844,320],[1024,640],[1440,900],was]){
         w.innerWidth=width;w.innerHeight=height
         w.dispatchEvent(new w.Event('resize'))
+        await new Promise(resolve=>w.requestAnimationFrame(resolve))
         const {get}=layout(width,height)
         const [x,y,a,b]=get('keepKeywords'),[left,top,wide,tall]=get('entitySubmit')
         assert(x>=0&&y>=0&&x+a<=left+1&&y+b<=height+1&&left+wide<=width+1&&top+tall<=height+1,'Footer '+width+' '+JSON.stringify([get('keepKeywords'),get('entitySubmit')]))
@@ -317,7 +318,7 @@ export async function checkEntities({w,d,$,js,wait,origin,request,layout,errors}
   assert(find('Santander').querySelector('.countryFlag'))
   // Verify the input, menu and selected filters together. Each individual control
   // can fit its parent while covering another control.
-  function geometry(){
+  async function geometry(){
     if(!process.env.ENTITY_LAYOUT)return
     const was=[w.innerWidth,w.innerHeight]
     const sizes=[[320,258],[320,480],[375,633],[390,664],[430,724],[820,1180],[390,350],[720,450],
@@ -325,6 +326,7 @@ export async function checkEntities({w,d,$,js,wait,origin,request,layout,errors}
     for(const [width,height] of [...sizes,was]){
       w.innerWidth=width;w.innerHeight=height
       w.dispatchEvent(new w.Event('resize'))
+      await new Promise(resolve=>w.requestAnimationFrame(resolve))
       const keys=['panel','dismiss','entityBar','entityInput','entityOption','entityList','entitySubmit']
       if($('.entityRail .entityChip')){
         $('.entityRail .entityEdit').classList.add('dialogEdit')
@@ -342,7 +344,7 @@ export async function checkEntities({w,d,$,js,wait,origin,request,layout,errors}
     }
     console.log(sizes.length,'layouts checked, chips',d.querySelectorAll('.entityRail .entityChip').length)
   }
-  geometry()
+  await geometry()
   press('ArrowDown')
   assert.equal(input().getAttribute('aria-activedescendant'),options()[0].id)
   press('ArrowUp')
@@ -367,7 +369,7 @@ export async function checkEntities({w,d,$,js,wait,origin,request,layout,errors}
   await ready()
   assert.equal(d.querySelectorAll('.entityRail .entityChip').length,2)
   await search('Barcelona','Barcelona','Spain')
-  geometry()
+  await geometry()
   const n=$('.entityStatus').textContent
   console.log('Data engineer in Madrid + Barcelona',n)
   assert.match(n,/jobs$/)
@@ -404,6 +406,36 @@ export async function checkEntities({w,d,$,js,wait,origin,request,layout,errors}
   assert.equal(js('state.entities'),'[["role","Data engineer"]]')
   assert(js('last.vicinity.totals[0]===last.matches'))
   $('#find input').click();await ready()
+  // The main field starts over. A new search must not silently combine
+  // free text with either of the two visible structured filters.
+  assert.equal($('.newQuery').getAttribute('aria-pressed'),'true')
+  assert.equal($('.refineQuery').getAttribute('aria-pressed'),'false')
+  assert.equal(d.querySelectorAll('.entityRail .entityChip').length,0)
+  assert.match($('.refineQuery').getAttribute('aria-label'),/Madrid/)
+  assert.match($('.refineQuery').getAttribute('aria-label'),/Data engineer/)
+  const before=js('searchId(state)'),originalFilters={...js('state')}
+  type('Nurse')
+  $('.refineQuery').click()
+  assert.equal(input().value,'Nurse')
+  assert.equal(d.querySelectorAll('.entityRail .entityChip').length,2)
+  $('.newQuery').click()
+  assert.equal(input().value,'Nurse')
+  assert.equal(d.querySelectorAll('.entityRail .entityChip').length,0)
+  assert.equal(js('searchId(state)'),before)
+  press('Enter');await results()
+  assert.equal(js('state.q'),'Nurse')
+  assert(!js('state.country||state.city||state.entities'))
+  assert(js('last.matches>0'))
+  $('#find input').click();await ready()
+  type('Product Manager')
+  press('Enter');await results()
+  assert.equal(js('state.q'),'Product Manager')
+  assert(!js('state.country||state.city||state.entities'))
+  assert(js('last.matches>0'))
+  // Reopen the original role to exercise the edit/clear path as well.
+  await js('load')(originalFilters,true,{tab:'jobs'})
+  $('#find input').click();await ready()
+  $('.refineQuery').click();await ready()
   $('.entityRail .entityEdit').click()
   assert(input().value)
   $('.entityClear').click()
@@ -456,6 +488,7 @@ export async function checkEntities({w,d,$,js,wait,origin,request,layout,errors}
     for(const [width,height] of [[320,568],[390,664],[430,724],[844,390],[1024,640],[1440,900],[1842,944],was]){
       w.innerWidth=width;w.innerHeight=height
       w.dispatchEvent(new w.Event('resize'))
+      await new Promise(resolve=>w.requestAnimationFrame(resolve))
       const {get}=layout(width,height)
       const [x,y,a,b]=get('entityStrip')||[]
       const [left,top,wide,tall]=get(width<1000?'resultPane':'query')
