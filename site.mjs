@@ -11,7 +11,7 @@ import {mapEdition} from './map-edition.mjs'
 import {landRings} from './locations.mjs'
 import {compact,dictionaries,snapshot} from './snapshot.mjs'
 import {digest} from './artifacts.mjs'
-import {jobVolume,posterRevision} from './sharing.mjs'
+import {jobVolume,posterRevision,renderCover} from './sharing.mjs'
 import {storySources,searchSources} from './map-experience.mjs'
 
 // A fixed continental camera can make an entire island smaller than one
@@ -192,7 +192,8 @@ export function prepareSite(){
   }
   const landing=template(config),profile=template(deferred)
   const icons=landing.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g).join('')
-  const templates={landing,profile,icons}
+  // The cover is fetched only by social clients. Embed its URL, never its bytes.
+  const templates={landing,profile,icons,cover:asset('cover.png',renderCover(meta))}
   return {companies,directoryJS,css:paths.get('/style.css'),revision:posterRevision(),hints,logos,templates,page:makePage(templates),assets,land,initial,popular,asset}
 }
 

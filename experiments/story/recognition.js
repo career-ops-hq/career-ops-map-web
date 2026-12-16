@@ -45,23 +45,35 @@ function recognition(){
   $('#boardCount').after(builders)
 
   const links=node('div','','closingLinks')
-  function stat(url,value,label,path,cls){
-    const link=external('',url,cls||'statLink')
+  // Use the same vector star in the header and the credits. A typographic
+  // star may fall back to an emoji or sit below the counter's baseline.
+  const star='M12 2l3 6.4 7 1-5 5 .9 7-5.9-3.3-6 3.3 1-7-5-5 7-1z'
+  function symbol(path){
     const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
     icon.setAttribute('viewBox','0 0 24 24')
     icon.setAttribute('aria-hidden','true')
     const line=document.createElementNS(icon.namespaceURI,'path')
     line.setAttribute('d',path)
     icon.append(line)
+    return icon
+  }
+  function stat(url,value,label,path,cls){
+    const link=external('',url,cls||'statLink')
+    const icon=symbol(path)
     const number=node('strong',value)
     number.prepend(icon)
     link.append(number,' '+label)
     links.append(link)
   }
-  stat(repo,stars,'GitHub stars','M12 2l3 6.4 7 1-5 5 .9 7-5.9-3.3-6 3.3 1-7-5-5 7-1z')
+  stat(repo,stars,'GitHub stars',star)
   stat(all,count,'contributors','M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3a4 4 0 0 1 0 8m2 3a5 5 0 0 1 4 5v2')
   stat('https://discord.gg/8pRpHETxa4','5k+','on Discord','M21 11.5a9 9 0 0 1-13 8L3 21l1.5-5a9 9 0 1 1 16.5-4.5ZM8 12h.2m3.8 0h.2m3.8 0h.2','communityLink')
-  const nav=$('header nav a[href="'+repo+'"]')
-  if(nav)nav.replaceChildren('GitHub ',node('span','★ '+stars,'repoStars'))
+  const nav=$('#coreRepo')
+  if(nav){
+    const tally=node('span',stars,'repoStars')
+    tally.prepend(symbol(star))
+    nav.append(tally)
+    nav.setAttribute('aria-label','career-ops on GitHub · '+stars+' stars')
+  }
   return links
 }

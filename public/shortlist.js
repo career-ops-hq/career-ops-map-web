@@ -173,6 +173,7 @@ const shortlist=(()=>{
     panel('My shortlist',back)
     dialog.classList.add('shortlistPanel')
     const heading=$('#panelTitle')
+    heading.prepend(mark())
     $('#dismiss').before(heading)
     heading.focus({preventScroll:true})
     const intro=node('div','','chosenSummary')
@@ -184,7 +185,12 @@ const shortlist=(()=>{
       refresh()
       show(back,false)
     },'clearSelection')
-    intro.append(summary,clear)
+    // A single card already has its own Remove button. Replace the duplicate
+    // destructive action with the quickest way to find a second job.
+    const single=jobs.length===1
+    const moreJobs=action('Find another job →',another,'addAnother')
+    intro.append(summary)
+    if(!single)intro.append(clear)
     const list=node('ol','','chosenJobs')
     const map=places.length?selectionMap(places,selectPlace,previous?.view):null
     review={back,snapshot:()=>({view:map?.view(),list:list.scrollTop,panel:dialog.scrollTop})}
@@ -222,7 +228,10 @@ const shortlist=(()=>{
       const info=node('div','','chosenInfo')
       const link=external(job.title+' ↗',job.url,'chosenLink')
       link.onclick=()=>metric('original_posting_intent')
-      info.append(link,node('span',[job.company,job.remote?'Remote':'',job.posted].filter(Boolean).join(' · ')))
+      const company=node('span',job.company,'chosenEmployer')
+      const when=[job.remote?'Remote':'',job.posted?'Posted '+date(job.posted):''].filter(Boolean).join(' · ')
+      info.append(company,link)
+      if(when)info.append(node('span',when,'chosenWhen'))
       const points=places.filter(p=>p.jobs.has(job))
       const entry={job,row,points}
       if(points.length){
@@ -242,27 +251,48 @@ const shortlist=(()=>{
       entries.push(entry)
     }
     const overview=node('div','','shortlistGrid')
+    overview.classList.toggle('oneJob',single)
     if(map)overview.append(map.root)
     else overview.classList.add('noPlaces')
-    overview.append(list)
+    const stack=node('div','','shortlistStack')
+    stack.append(list)
+    if(single)stack.append(moreJobs)
+    overview.append(stack)
     const foot=node('div','','takeToCareer')
-    const status=node('p','Paste in your AI CLI inside career-ops to check for duplicates and add open jobs to Pending. You choose which to score.','shortlistHelp')
+    const caption=node('div','','shortlistGuide')
+    const status=node('p',single?
+      'Paste into your AI agent in career-ops. It checks that the job is open, then asks whether to score it.':
+      'Paste into your AI agent in career-ops. It checks for closed jobs and duplicates. You choose what to score.','shortlistHelp')
+    status.setAttribute('role','status')
+    caption.append(node('strong',single?'Review this job in career-ops':'Compare these jobs in career-ops'),status)
     const take=action('Copy for career-ops',async()=>{
-      if(await copy(text)&&take.isConnected){
+      if(await copy(text,{quiet:true})&&take.isConnected){
         metric('comparison_copied')
         take.textContent='Copied ✓'
-        status.textContent='Paste into your AI CLI inside your career-ops project. Your shortlist stays here until you clear it.'
+        status.textContent='Copied. Open your career-ops project and paste the instructions into your AI agent.'
       }
     },'primary copyComparison')
+    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    icon.setAttribute('aria-hidden','true')
+    icon.innerHTML='<use href="#copy"/>'
+    take.prepend(icon)
     take.setAttribute('aria-label','Copy '+count+' for career-ops')
     const text=selectionBrief(jobs)
     const preview=node('details','','comparisonText')
-    preview.append(node('summary','Preview instructions and '+jobs.length+(jobs.length===1?' link':' links')),node('pre',text))
-    const install=external('Get career-ops 2.0 ↗',github,'textLink')
-    install.onclick=()=>metric('github_install_intent')
+    const label=node('summary','Preview instructions')
+    label.append(node('span',' and '+jobs.length+(single?' link':' links'),'linkCount'))
+    preview.append(label,node('pre',text))
+    // Keep a regular guide link on the standalone explorer. The story edition
+    // can open setup in this same dialog and return to the exact shortlist.
+    const install=typeof showCareerSetup==='function'
+      ?action('Get career-ops 2.0 →',()=>showCareerSetup({saved:jobs,
+          back:returnToStep(()=>show(back,false),'.shortlistOptions .textLink')}),'textLink')
+      :external('Get career-ops 2.0 ↗',github,'textLink')
+    if(install.tagName==='A')install.onclick=()=>metric('github_install_intent')
+    else install.setAttribute('aria-haspopup','dialog')
     const more=node('div','','shortlistOptions')
     more.append(preview,install)
-    foot.append(status,take)
+    foot.append(caption,take)
     contents.append(intro,overview,foot,more)
     const notes=[store.persistent?'Saved in this browser.':'Storage unavailable. Changes are only in this tab.']
     if(unmapped)notes.push(unmapped+(unmapped===1?' job has':' jobs have')+' no mapped location.')
@@ -285,5 +315,5 @@ const shortlist=(()=>{
   })
   // A return visit can open a country or company directly with no job rows.
   if(chosen.size)refresh()
-  return {attach,start,actions,show,teardown,get active(){return !!chosen.size},get count(){return chosen.size}}
+  return {attach,start,actions,show,teardown,snapshot:()=>[...chosen.values()],get active(){return !!chosen.size},get count(){return chosen.size}}
 })()

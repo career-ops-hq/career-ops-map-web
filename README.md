@@ -21,6 +21,8 @@ Open [localhost on port 3211](http://127.0.0.1:3211/map). To use another port, r
 - Search for **Data engineer** in Madrid. Extend the radius to 25, 50 and 100 km. The map shows how many additional postings each radius brings into scope.
 - Select jobs in different cities, review them on the map or in a list and copy the original links for career-ops. The selection stays in this browser and never becomes part of a shared map URL.
 
+- **Get career-ops** opens installation instructions and a preview of the web app. Switching tabs keeps the same jobs on screen. Example scores illustrate the interface. Only the original links and review instructions are copied.
+
 The demo uses reserved example domains. The jobs and employer links are examples. Company submissions are disabled in the demo. Optional production media, contributor portraits, employer artwork, commercial data and private reports are excluded from this repository.
 
 ## Find your way through the code
@@ -31,6 +33,9 @@ The demo uses reserved example domains. The jobs and employer links are examples
 | Search box | [Suggestions and intent](experiments/entities/model.js), [controls](experiments/entities/search.js), [requests](public/data.js) |
 | Results and ranking | [Catalog](catalog.mjs), [candidate sets](search-results.mjs), [ranking](search-ranking.mjs), [location filters](search-geography.mjs) |
 | Comparing jobs | [Browser storage](public/selection-store.js), [review](public/shortlist.js), [selection map](public/selection-map.js) |
+| Getting started | [Install and waitlist dialog](experiments/story/setup.js), [dialog styles](experiments/story/setup.css) |
+| Employer contributions | [Submit a public link](public/intake.js), [receipt tests](test/intake.test.mjs) |
+| Public pages | [Sharing, social images and structured data](sharing.mjs), [profiles and sitemap](companies.mjs) |
 | Local fixtures | [Disposable environment](demo.mjs), [catalog generator](test/demo-catalog.mjs), [small search fixture](test/catalog-fixture.mjs) |
 | HTTP and deployment | [Handler](server.mjs), [search workers](search-service.mjs), [bundle builder](map-bundle.mjs), [same-origin container](deploy/origin/README.md) |
 | Optional search counts | [Categories](search-demand.mjs), [encryption](map-insights.mjs), [offline reader](usage-report.mjs), [operator guide in Spanish](MEDICION-MAPA.md) |
@@ -42,6 +47,10 @@ npm test
 ```
 
 The default suite uses synthetic inputs and runs mobile and desktop checks in a simulated browser with Canvas. It also checks the HTTP handler, shared images, search ranking, map filters, shortlist storage and optional demand counters. See [Contributing](CONTRIBUTING.md) for targeted tests, manual browser checks and the boundary between the demo and an operator deployment.
+
+## Employer suggestions
+
+On the hosted map, visitors can submit a public company website, careers page or job link. The map shows the cleaned address before sending it. The host owns `POST /api/v1/companies` and stores suggestions separately from the public catalog. A saved suggestion is pending review. It does not publish an employer or a job. An unrecognized board can still be a useful lead. Only show a receipt after the registry confirms storage. The standalone demo never forwards a submission.
 
 ## Privacy and data
 

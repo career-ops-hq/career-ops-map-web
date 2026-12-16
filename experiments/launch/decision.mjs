@@ -16,13 +16,19 @@ export async function checkDecision({w,d,$,js,wait,layout,type,ready,results,err
   }
   const clear=async()=>{
     $('.reviewSelection').click()
-    const ask=w.confirm
-    w.confirm=()=>false
-    $('.clearSelection').click()
-    assert(js('shortlist.active'))
-    w.confirm=()=>true
-    $('.clearSelection').click()
-    w.confirm=ask
+    if(d.querySelectorAll('.chosenJobs li').length===1){
+      assert(!$('.clearSelection'))
+      assert($('.addAnother'))
+      $('.removeChosen').click()
+    }else{
+      const ask=w.confirm
+      w.confirm=()=>false
+      $('.clearSelection').click()
+      assert(js('shortlist.active'))
+      w.confirm=()=>true
+      $('.clearSelection').click()
+      w.confirm=ask
+    }
     await results()
     assert.equal(w.localStorage.getItem(js('selectionKey')),null)
     assert(!$('.pickBar')&&$('.pickJob'))

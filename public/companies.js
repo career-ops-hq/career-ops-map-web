@@ -52,7 +52,7 @@ async function goCompany(c){
     await load(orgFilters(c),true,{push:false,tab:'jobs'})
   }else if(!selected())await explore(orgFilters(c),'jobs')
   else await load(orgFilters(c),true,{tab:'jobs'})
-  if(activeCompany?.id===c.id)$('#orgPane h2')?.focus({preventScroll:true})
+  if(activeCompany?.id===c.id)$('#orgPane h1')?.focus({preventScroll:true})
 }
 function orgLink(c,label){
   const a=node('a',label,'orgLink')
@@ -106,6 +106,15 @@ function employerBrief(card,context){
 function companyHeader(bundle){
   const pane=$('#orgPane')
   pane.replaceChildren()
+  // Company pages and the story share this document. Transfer the one H1
+  // only when moving between them, never on a filter or page change.
+  const current=$(bundle?'#home .hero > h1':'#home [data-home-heading]')
+  if(current){
+    const heading=node(bundle?'h2':'h1','')
+    if(bundle)heading.dataset.homeHeading=''
+    heading.append(...current.childNodes)
+    current.replaceWith(heading)
+  }
   pane.hidden=!bundle
   app.classList.toggle('hasCompany',!!bundle)
   activeCompany=bundle?.profile
@@ -128,7 +137,7 @@ function companyHeader(bundle){
     more.append(compact)
   }
   const h=node('div','','orgHeading')
-  const name=node('h2',c.name)
+  const name=node('h1',c.name)
   name.tabIndex=-1
   h.append(orgIcon(c),name,followButton(c.name,c.id))
   const stats=node('div','','orgStats')

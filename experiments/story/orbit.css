@@ -18,7 +18,7 @@
 .orbital #home .hero strong{font-weight:550;color:var(--ink)}
 .orbital:not(.exploring) #home #heroForm{max-width:608px;margin:2.1svh auto 1svh}
 .orbital:not(.exploring) #home :is(.tries,#welcome){justify-content:center;margin-inline:auto}
-.orbital:not(.exploring) #home :is(.scroll,.agentLink){margin-top:.65svh}
+.orbital:not(.exploring) #home .heroActions{justify-content:center;margin-top:.65svh}
 .orbital:not(.exploring) #home .bottom{right:auto;text-align:left}
 .orbital:not(.exploring) #home:before{background:radial-gradient(ellipse at 50% 85%,#60341555,transparent 65%)}
 .orbital .stage .orbitJobs{display:block;position:absolute;inset:0;pointer-events:none}
@@ -95,7 +95,8 @@
   .orbital.sceneTrial:not(.exploring) #home .hero .tries{gap:4px}
   .orbital.sceneTrial:not(.exploring) #home .scroll{margin-inline:0;text-align:center}
   .orbital.sceneTrial:not(.exploring) #home .agentLink{display:none}
-  .orbital.sceneTrial:not(.exploring) #home #welcome:not([hidden])~:is(.tries,.scroll){display:none}
+  .orbital.sceneTrial:not(.exploring) #home #welcome:not([hidden])~.tries,
+  .orbital.sceneTrial:not(.exploring) #home #welcome:not([hidden])~.heroActions .scroll{display:none}
   .orbital.sceneTrial:not(.exploring) #home .hero #welcome{flex-wrap:nowrap;overflow-x:auto;justify-content:safe center}
   .orbital.sceneTrial:not(.exploring) #home .hero #welcome>*{flex:none}
   .orbital.sceneTrial:not(.exploring) .stage.firstSky{pointer-events:none}
@@ -144,7 +145,7 @@
 #story #roleForm[aria-busy=true]{border-color:var(--gold);cursor:progress}
 #home .searchMenus{
   display:inline-flex;align-items:center;gap:6px;vertical-align:middle;
-  color:var(--gold);font-size:13px;min-height:36px;margin-right:20px
+  color:var(--gold);font-size:13px;min-height:36px
 }
 #home .searchMenus:hover{text-decoration:underline}
 #home .searchMenus .touchHint{display:none}
@@ -153,8 +154,7 @@
   #home .searchMenus .mouseHint{display:none}
 }
 @media(max-width:999px) and (orientation:portrait),(max-width:479px){
-  #home .searchMenus{margin:0 auto}
-  .orbital.sceneTrial:not(.exploring) #home .scroll{margin-inline:12px 0}
+  .orbital.sceneTrial:not(.exploring) #home .heroActions{column-gap:12px}
 }
 @media(max-height:400px) and (orientation:landscape){
   #home .searchMenus{min-height:25px;margin:0;font-size:12px}

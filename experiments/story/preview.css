@@ -26,7 +26,22 @@
 .sceneTrial:not(.exploring) header .brand i{font-size:20px;text-shadow:none}
 .sceneTrial:not(.exploring) header:has(.sceneRate) .brand b{display:none}
 .sceneTrial .sceneRate{margin:0 auto 0 8px;white-space:nowrap;color:var(--tint);font:10px/1.2 var(--mono)}
-.sceneTrial:not(.exploring) header nav{display:none}
+/* Keep setup one tap away without a second header row. The brand mark
+   remains the home link. Reset view and the optional FPS meter take priority
+   on a narrow phone, where setup is also available in Story options. */
+.sceneTrial:not(.exploring) header nav{display:flex;pointer-events:auto;margin:0 6px 0 auto}
+.sceneTrial:not(.exploring) header nav>:not(#coreSetup){display:none}
+.sceneTrial:not(.exploring) #coreSetup{display:inline-flex;min-height:44px;font-size:12px;padding:0 12px;color:var(--ink);gap:6px}
+@media(max-width:540px){
+  .sceneTrial:not(.exploring) header .brand b{display:none}
+  .sceneTrial:not(.exploring) header nav{margin-left:7px;margin-right:auto}
+  .sceneTrial:not(.exploring) header:has(.sceneRate) nav{display:none}
+}
+@media(max-width:389px){
+  .sceneTrial:not(.exploring) header:has(#resume:not([hidden])) nav{display:none}
+  .sceneTrial:not(.exploring) header:has(#resume:not([hidden])):not(:has(.sceneRate)) .brand b{display:inline}
+  .sceneTrial:not(.exploring) #coreSetup{padding:0 9px}
+}
 .sceneTrial:not(.exploring) .sceneTools{display:flex;align-items:center;gap:2px;pointer-events:auto}
 .sceneTrial:not(.exploring) .sceneTools .quiet{
   min-height:44px;min-width:44px;width:44px;padding:0;gap:0;border:0;
@@ -84,8 +99,8 @@
 .sceneLink{min-height:48px;display:flex;align-items:center;gap:12px;text-align:left;border-bottom:1px solid var(--line)}
 .sceneLink small{font:12px var(--mono);color:var(--muted)}
 .sceneLink[aria-current=step],.sceneLink[aria-current=step] small{color:var(--gold)}
-@media(max-width:390px){
-  .sceneTrial:not(.exploring) header:has(#resume:not([hidden])) .brand b{display:none}
+@media(max-width:370px){
+  .sceneTrial:not(.exploring) header:has(#resume:not([hidden])):not(:has(.sceneRate)) .brand b{display:none}
 }
 @media(max-width:355px){
   .sceneTrial:not(.exploring) header{padding-inline:9px}
@@ -152,8 +167,8 @@
   .sceneTrial:not(.exploring) .hero p{margin-inline:0}
   .sceneTrial:not(.exploring) #home h1{font-size:clamp(41px,min(13.5vw,7.3svh),82px);margin:10px 0 14px}
   .sceneTrial:not(.exploring) #heroForm{margin:14px 0 8px;max-width:520px}
-  .sceneTrial:not(.exploring) #home .scroll{display:inline-flex;margin:5px 0 0 14px}
-  .sceneTrial:not(.exploring) #home .agentLink{margin-top:5px}
+  .sceneTrial:not(.exploring) #home .heroActions{justify-content:flex-start;column-gap:14px;margin-top:5px}
+  .sceneTrial:not(.exploring) #home .scroll{display:inline-flex}
   .sceneTrial:not(.exploring) #story .number{font-size:11px;letter-spacing:.1em;margin-bottom:10px}
   .sceneTrial:not(.exploring) #story h2{font-size:clamp(36px,min(11.25vw,6.45svh),66px);line-height:1.04}
   .sceneTrial:not(.exploring) #story h2 br{display:inline}
@@ -200,7 +215,6 @@
 }
 @media(max-width:365px),(max-height:640px) and (orientation:portrait){
   .sceneTrial:not(.exploring) #home .agentLink{display:none}
-  .sceneTrial:not(.exploring) #home .scroll{margin-left:0}
   .sceneTrial:not(.exploring) #story .idea{font-size:11px}
   .sceneTrial:not(.exploring) #story h2{font-size:34px}
   .sceneTrial:not(.exploring) #story .number{margin-bottom:5px}

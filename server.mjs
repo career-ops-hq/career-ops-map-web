@@ -220,7 +220,7 @@ export async function serveMap(req,res){
         return await mapPage(documents.home)
       }
       res.setHeader('Cache-Control',publicPage)
-      return await mapPage(published.page(homeHead(origin,meta)))
+      return await mapPage(published.page(homeHead(origin,meta,published.templates.cover)))
     }
     if(url.pathname==='/map/companies'){
       if(container)documentHeaders()
@@ -289,7 +289,11 @@ export async function serveMap(req,res){
         return await send(req,res,bytes,'image/png')
       }
       charge(1)
-      return await mapPage(published.page(mapHead(url,origin,await getData(),filters)))
+      const page=published.page(mapHead(url,origin,await getData(),filters))
+      // Keep arbitrary searches out of the index while allowing crawlers
+      // to follow their public links. Private previews keep both restrictions.
+      if(container)res.setHeader('X-Robots-Tag','noindex')
+      return await mapPage(container?page.replace('name="robots" content="noindex,nofollow"','name="robots" content="noindex"'):page)
     }
     // Job ids are edition-local. A related-jobs response cannot be interpreted
     // safely by a tab with a different snapshot.

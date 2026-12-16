@@ -257,7 +257,7 @@ body:not(.exploring) .stage .planet .regional{opacity:1}
 .agentOrbits :is(ellipse,rect){stroke:#f6cb805c;stroke-width:1.1}
 /* Programmatic reading positions, outside the tab order. Keep the keyboard
    ring on the actionable elements that follow these headings. */
-#panelTitle:focus,#orgPane h2[tabindex="-1"]:focus,.journey section[tabindex="-1"]:focus{outline:none}
+#panelTitle:focus,#orgPane h1[tabindex="-1"]:focus,.journey section[tabindex="-1"]:focus{outline:none}
 #panelTitle.agentTitle{display:flex;align-items:center;gap:12px;min-width:0}
 #panelTitle.agentTitle img{
   box-sizing:border-box;flex:0 0 36px;width:36px;height:36px;object-fit:contain;display:block;

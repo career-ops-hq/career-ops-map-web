@@ -77,7 +77,7 @@ test('one click sends one board, omits tracking and opens the known employer',as
 test('unreadable, saved, paused and rate-limited replies never retry automatically',async t=>{
   for(const [value,pattern] of [
     [{paused:true},/couldn’t confirm/],[{results:[{status:'saved'}]},/saved for review/],
-    [{results:[{status:'unreadable'}]},/can’t read/],[{results:[{status:'not_accepted'}]},/can’t accept/],
+    [{results:[{status:'unreadable'}]},/saved for review/],[{results:[{status:'not_accepted'}]},/isn’t eligible/],
     [null,/Too many requests/]
   ]){
     const {type,calls,$}=form(t,undefined,{ok:!!value,status:value?200:429,json:async()=>value})
@@ -121,4 +121,71 @@ test('a saved receipt allows another submission only after a new gesture',async 
   assert($('form button').disabled)
   assert.equal($('.boardReply').textContent,'')
   assert.equal(calls.length,1)
+})
+
+// Unrecognized employer websites are valuable leads. Only a response from
+// the registry can acknowledge receipt. Do not equate that with publication.
+test('a company website gets a receipt even when the board is not recognized',async t=>{
+  for(const [input,clean,domain] of [
+    ['https://www.apple.com/careers/us/','https://www.apple.com/careers/us/','apple.com'],
+    ['https://stripe.com/careers/search?ref=ads#apply','https://stripe.com/careers/search','stripe.com'],
+    ['example.org','https://example.org/','example.org']
+  ]){
+    const {type,calls,$}=form(t,undefined,{ok:true,json:async()=>({results:[{status:'unreadable'}]})})
+    type(input)
+    assert.equal(calls.length,0)
+    $('form button[type=submit]').click()
+    await flush()
+    assert.equal(calls.length,1)
+    assert.deepEqual(JSON.parse(calls[0].body),{boards:[clean]})
+    assert.equal($('.boardHost').textContent,domain)
+    assert.match($('.boardReceipt').textContent,/saved for review/)
+    assert.doesNotMatch($('.boardReceipt').textContent,/already on the map|can’t read/)
+    assert.equal($('.boardReply button').textContent,'Add another company')
+    assert($('form').hidden)
+  }
+})
+test('using only the website is an explicit edit, never a submission of the private path',async t=>{
+  for(const suffix of ['a'.repeat(320),'login/account','profile/you%40example.org']){
+    const {type,calls,$}=form(t)
+    type('https://company.example/'+suffix+'?source=tracking')
+    const share=$('button[type=submit]'),replace=$('button[type=button]')
+    assert(share.disabled&&share.hidden)
+    assert(!replace.hidden)
+    assert.match(replace.textContent,/company\.example/)
+    replace.click()
+    assert.equal(calls.length,0)
+    assert.equal($('input').value,'https://company.example/')
+    assert(!share.hidden&&!share.disabled&&replace.hidden)
+    share.click()
+    await flush()
+    assert.equal(calls.length,1)
+    assert.deepEqual(JSON.parse(calls[0].body),{boards:['https://company.example/']})
+  }
+  const {type,calls,$}=form(t)
+  for(const input of ['mailto:me@example.com','https://user@acme.com/private','https://localhost/login','file:///jobs','https://127.0.0.1/secret']){
+    type(input)
+    assert($('button[type=submit]').disabled&&$('button[type=button]').hidden,input)
+  }
+  assert.equal(calls.length,0)
+})
+test('failed, paused, excluded or unexpected replies never show a saved receipt',async t=>{
+  for(const result of [{status:502},{ok:true,body:{paused:true}},{ok:true,body:{results:[{status:'other'}]}},
+    {ok:true,body:{results:[{status:'not_accepted'}]}}]){
+    const {type,calls,$}=form(t,undefined,{...result,json:async()=>result.body})
+    type('company.example/careers?ref=ads')
+    $('button[type=submit]').click()
+    await flush()
+    assert.equal(calls.length,1)
+    assert.doesNotMatch($('.boardReply').textContent,/saved for review|already on the map/)
+    if(result.body?.results?.[0]?.status==='not_accepted'){
+      assert.equal($('.boardReply').dataset.state,'excluded')
+      assert.match($('.boardReply').textContent,/website/)
+    }else{
+      assert(!$('form').hidden)
+      assert.equal($('input').value,'https://company.example/careers')
+      assert(!$('button[type=submit]').disabled)
+      assert.match($('.boardReply').textContent,/couldn’t confirm/)
+    }
+  }
 })

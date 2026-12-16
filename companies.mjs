@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {readFileSync as read,existsSync} from 'node:fs'
 import {identities,search,meta,cityDB,withPostingFacts} from './catalog.mjs'
 import {digest} from './artifacts.mjs'
-import {socialHead,renderImage} from './sharing.mjs'
+import {socialHead,renderImage,pageGraph} from './sharing.mjs'
 import links from './public/links.js'
 import {companySignals,connectCompanies} from './recommendations.mjs'
 import {loadImage} from '@napi-rs/canvas'
@@ -77,6 +77,7 @@ export function companyPage(site,item,origin,release=false){
   const description='Explore '+num(c.total)+(c.total===1?' job posting':' job postings')+' at '+c.name+' with '+num(c.markets)+(c.markets===1?' market':' markets')+' identified. '+num(c.remote)+' marked remote. Catalog '+meta.built.slice(0,10)+'.'
   const state={org:c.id,employer:c.name,exact:'1',view:'jobs'}
   const head=socialHead(root,media,title,description)+
+    pageGraph(origin,{path:c.path,name:title,description,company:c})+
     '<link rel="canonical" href="'+html(root)+'"><meta name="description" content="'+html(description)+'">'+
     '<meta name="map-state" content="'+html(JSON.stringify(state))+'">'+
     '<script type="application/json" id="company-seed">'+json({profile:c,data})+'</script>'
@@ -100,7 +101,10 @@ export function companyPage(site,item,origin,release=false){
     '<p>'+num(c.unplaced)+' without a country. A posting can cover multiple markets. Remote roles can have geographic restrictions.</p>'+
     '<h2>Job postings at '+html(c.name)+'</h2><p>'+num(c.dated)+' postings have a publication date. '+num(c.old)+' are over a year old. Check availability with the employer.</p><ul>'+jobs+'</ul>'+
     (peers?'<h2>Companies with similar roles</h2><ul>'+peers+'</ul>':'')+'<a href="/map/companies">Explore companies</a></article>'
-  let page=site.page(head,true).replace('<body>',()=>'<body>'+article)
+  // The hero stays in the document for “Back to story”. While the company
+  // is active its name is the only H1, both before and after hydration.
+  let page=site.page(head,true).replace('<h1>','<h2 data-home-heading>').replace('</h1>','</h2>')
+    .replace('<body>',()=>'<body>'+article)
   if(release&&c.seo)page=page.replace('noindex,nofollow','index,follow')
   return page
 }
@@ -108,9 +112,13 @@ export function companyPage(site,item,origin,release=false){
 // preview also receives the origin's noindex header.
 export function companyDirectory(site,origin,release=false){
   const companies=site.companies.index.filter(c=>c.seo)
+  const path='/map/companies',name='Explore companies'
+  const description='Browse hiring locations, remote job counts and common roles across '+companies.length+' employers on career-ops Map.'
+  const head=socialHead(origin+path,new URL(site.templates.cover,origin).href,name,description)+
+    pageGraph(origin,{path,name,description})
   const rows=companies.map(c=>'<a href="'+c.path+'" data-remote="'+c.remote+'"><img loading="lazy" '+(c.inset?'class="logoInset" ':'')+'src="'+c.logo+'" alt=""><span>'+html(c.name)+'</span><small>'+links.jobCountText(c.total)+'<br>'+num(c.markets)+(c.markets===1?' market':' markets')+'</small></a>').join('')
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="'+(release?'index,follow':'noindex,nofollow')+'"><link rel="canonical" href="'+origin+'/map/companies"><title>Explore companies | career-ops Map</title>'+site.templates.icons+
-    '<meta name="description" content="Browse hiring locations, remote job counts and common roles across '+companies.length+' employers on career-ops Map."><link rel="stylesheet" href="'+site.css+'"><script defer src="'+site.directoryJS+'"></script>'+
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="'+(release?'index,follow':'noindex,nofollow')+'"><link rel="canonical" href="'+origin+'/map/companies">'+head+site.templates.icons+
+    '<meta name="description" content="'+html(description)+'"><link rel="stylesheet" href="'+site.css+'"><script defer src="'+site.directoryJS+'"></script>'+
     '<main class="companyDirectory"><a href="/map">co · career-ops Map</a><h1>Explore companies</h1>'+
     '<p>This directory features employers with a reviewed profile and several mapped jobs. '+
     '<a href="/map#explore?view=jobs">Search all '+meta.boards.toLocaleString('en-US')+' job boards →</a></p>'+
@@ -120,7 +128,10 @@ export function companyDirectory(site,origin,release=false){
 export function companySitemap(site,origin,{includeHome=false}={}){
   const paths=['/map/companies',...site.companies.index.filter(c=>c.seo).map(c=>c.path)]
   if(includeHome)paths.unshift('/map')
-  return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(path=>'<url><loc>'+html(origin+path)+'</loc></url>').join('')+'</urlset>'
+  // Pin lastmod to the source catalog. A rebuild or a crawler visit must
+  // never claim that every job page changed today.
+  const day=new Date(meta.built).toISOString().slice(0,10)
+  return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(path=>'<url><loc>'+html(origin+path)+'</loc><lastmod>'+day+'</lastmod></url>').join('')+'</urlset>'
 }
 // Offline export of selected company posters. The live origin passes the same data
 // and local logo to poster-service.mjs on a cache miss.

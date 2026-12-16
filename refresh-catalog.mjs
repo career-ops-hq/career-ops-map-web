@@ -155,7 +155,11 @@ export async function finish(work){
   const id=key(info)
   const data=work+'/data/'
   assert.equal(info.inputs,fingerprint())
-  const corrections=correctLocations(data,info.built)
+  // A brand refresh can reuse an already corrected, sealed catalog. Preserve
+  // its evidence only if both databases remain byte-for-byte identical.
+  const parent=edition(info.parent).manifest
+  const reuse=parent?.hash===info.hash
+  const corrections=reuse?parent.corrections:correctLocations(data,info.built)
   const brands=new DatabaseSync(data+'brands.sqlite')
   brands.exec('create table edition(id text not null)')
   brands.prepare('insert into edition values(?)').run(id)
@@ -168,6 +172,7 @@ export async function finish(work){
     const file=name+'.sqlite'
     renameSync(data+file,out+file)
     files[name]=await checksum(out+file)
+    if(reuse&&name!=='brands')assert.deepEqual(files[name],parent.files[name],name+' changed in a brand refresh')
   }
   const slugs=makeSlugs(out,info.parent)
   write(out+'manifest.json',JSON.stringify({schema:1,id,...info,stats,corrections,files,slugs},null,2)+'\n',{flush:true})

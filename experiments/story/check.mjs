@@ -943,7 +943,7 @@ async function checkScreens(){
       assert.equal($('#'+startID).getBoundingClientRect().top,0)
       assert(d.body.classList.contains('sceneEnded'))
     }else{
-      assert.equal($('#expandMap').textContent,({career:'Install career-ops',opportunity:'Explore jobs',city:'Explore jobs'})[startID]||'Explore map')
+      assert.equal($('#expandMap').textContent,({career:'Get career-ops',opportunity:'Explore jobs',city:'Explore jobs'})[startID]||'Explore map')
       assert.equal(w.scrollY,js('anchors')[sections.indexOf(startID)])
     }
     js('goToChapter(0)')
@@ -952,6 +952,13 @@ async function checkScreens(){
   }
   assert($('footer#open')&&!$('#open .number'))
   assert.equal(d.querySelectorAll('footer#open details').length,3)
+  const repo='https://github.com/career-ops-hq/career-ops'
+  assert.equal($('#coreRepo').href,repo)
+  assert($('#coreRepo svg use')&&$('#coreRepo .repoStars svg'))
+  for(const href of [repo+'-map-web',repo+'/tree/main/employers']){
+    assert($('#open .insideLinks a[href="'+href+'"]'))
+    assert($('#open details a[href="'+href+'"]'))
+  }
   assert(!d.querySelector('a[href*="logo.dev"]'))
   assert.equal(js('chapters[lastChapter].id'),'close')
   // The product signs the final chapter. Keep the decorative monogram out
@@ -1089,14 +1096,17 @@ async function checkScreens(){
       if(c)write(out+name+'-'+(selector.includes('scenery')?'paint':'labels')+'.png',c.toBuffer('image/png'))
     }
     if(name==='home'){
-      assert.match(d.title,/shared map of who’s hiring/)
+      assert.equal(d.title,js('full.total')>=2000000?
+        "Who's hiring: search millions of job postings | career-ops Map":
+        'The shared map of who’s hiring. | career-ops Map')
+      assert.match($('meta[property="og:title"]').content,/shared map of who’s hiring/)
       assert.match($('#home h1').textContent,/Built by the people looking/)
       assert.match($('meta[property="og:description"]').content,/Built by the people looking/)
       assert(!$('#home .pinJob'))
       assert(js('storyModel.pulses.length>0&&storyModel.pulses.every(p=>p.n>0)'))
     }
     if(name==='shared'){
-      assert.equal($('#shared a.primary').href,$('#open a').href)
+      assert.equal($('#shared a.primary').href,$('#open [data-add-board]').href)
       assert($('.regional').hidden)
       assert(!$('#alone'))
     }
@@ -1151,14 +1161,14 @@ async function checkScreens(){
       assert.equal(rows[0].getAttribute('aria-pressed'),'true')
       assert.equal(rows[0].querySelector('.matchScore').textContent,'4.8')
       assert.equal($('.matchVerdict').textContent,'Apply first')
-      assert.equal(d.querySelectorAll('.matchLogo').length,3)
-      assert(d.querySelectorAll('.matchLogo img').length>0)
+      assert.equal(d.querySelectorAll('#career .matchLogo').length,3)
+      assert(d.querySelectorAll('#career .matchLogo img').length>0)
       assert.equal($('.matchSummary button:last-child').title,rows[0].title)
-      for(const img of d.querySelectorAll('.matchLogo img')){
+      for(const img of d.querySelectorAll('#career .matchLogo img')){
         const logo=await w.fetch(img.src)
         assert(logo.ok&&logo.headers.get('content-type').includes('image'))
       }
-      assert.equal($('#expandMap').textContent,'Install career-ops')
+      assert.equal($('#expandMap').textContent,'Get career-ops')
       assert.match($('.matchNote').textContent,/Sample fit scores/)
       assert.match($('.matchBoard').getAttribute('aria-label'),/fictional candidate/)
       await wait(()=>!$('.matchRoutes').hidden&&$('.fitPoint'),'missing geographic scores')
@@ -1181,7 +1191,7 @@ async function checkScreens(){
       $('#expandMap').click()
       assert.match($('#contents').textContent,/npx @santifer\/career-ops init/)
       assert($('#contents').textContent.includes(rows[2].querySelector('.matchTitle').textContent))
-      assert(!$('#contents').textContent.includes('3.2/5'))
+      assert(!$('#contents .setupHandoff').textContent.includes('3.2/5'))
       assert.match($('#contents').textContent,/Compare 3 jobs/)
       assert.equal([...d.querySelectorAll('#contents .copy')].at(-1).textContent.split('https://').length,4)
       $('#panel').close()
@@ -1205,7 +1215,7 @@ async function checkScreens(){
       $('#resume').click()
       await delay(55)
       $('#agentInstall').click()
-      assert.match($('#panelTitle').textContent,/Install career-ops/)
+      assert.match($('#panelTitle').textContent,/Get career-ops/)
       $('#panel').close()
       const satellites=[...d.querySelectorAll('.agentMoon')]
       assert.equal(satellites.length,8)
@@ -1301,7 +1311,7 @@ async function checkScreens(){
     await js("updateStory('NoSuchPostxyz789',{cc:'US'})")
     await wait(()=>$('.matchEmpty')&&!$('.matchRow')&&$('.matchRoutes').hidden,'empty market')
     assert($('.matchSummary').hidden)
-    assert(!$('.matchLogo'))
+    assert(!$('#career .matchLogo'))
   }
   meta(1200,800)
   assert(!d.body.classList.contains('sceneTrial'))

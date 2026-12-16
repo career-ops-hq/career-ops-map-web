@@ -82,15 +82,14 @@ function makePoster(data,filters,shapes,portrait=false,branding){
     write(data.remote.toLocaleString('en-US')+' marked remote'+unplaced,443,muted,'18px Mono,monospace')
   }
   else write([filters.from?'Remote from '+filters.from:'',filters.since?'Added since '+new Date(Number(filters.since)*1000).toISOString().slice(0,10):'',filters.scope?'Title only':'',filters.remote?'Remote':'',filters.week?'Posted in 7 days':''].filter(Boolean).join(' · '),414,muted,'18px Mono,monospace')
-  const bottom=portrait?1090:500
+  const bottom=portrait?1124:534
   write('Catalog as of '+day,bottom,white,'20px Mono,monospace')
-  write('GeoNames · Natural Earth',bottom+34,muted,'16px Mono,monospace')
   // The Latin font subset has no arrow glyph. A small path stays identical
   // on the server and in the browser, including on the scaled, tall card.
   const prompt=branding?(countries.length?'Explore jobs on the map':'Browse job postings'):'What about your profession?'
-  write(prompt,bottom+84,gold,'500 24px Inter,sans-serif')
+  write(prompt,bottom+50,gold,'500 24px Inter,sans-serif')
   g.save()
-  g.translate(54+g.measureText(prompt).width,bottom+76)
+  g.translate(54+g.measureText(prompt).width,bottom+42)
   g.strokeStyle=gold;g.lineWidth=2;g.lineCap='round';g.lineJoin='round'
   g.beginPath();g.moveTo(0,0);g.lineTo(17,0)
   g.moveTo(10,-7);g.lineTo(17,0);g.lineTo(10,7);g.stroke()

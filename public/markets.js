@@ -117,20 +117,43 @@ function distanceTo(a,b){
 function nearMarkets(place,rows){
   return rows.filter(r=>r.code!==place.code).sort((a,b)=>distanceTo(place,a)-distanceTo(place,b)).slice(0,2)
 }
-// Only request device coordinates after an explicit action. Resolve the country on
-// the local land mesh and use the point to choose a nearby city.
+// A blocked iframe or header can produce the same PERMISSION_DENIED as a
+// visitor declining the prompt. Detect policy first so we don't ask people to
+// change their device settings when those settings cannot fix the problem.
+function locationBlock(){
+  if(window.isSecureContext===false)return 'Location requires HTTPS. Choose a country or browse cities.'
+  const policy=document.permissionsPolicy||document.featurePolicy
+  if(policy?.allowsFeature?.('geolocation')===false)return 'Location is disabled on this page. Choose a country or browse cities.'
+  if(!navigator.geolocation?.getCurrentPosition)return 'Location is unavailable in this browser. Choose a country or browse cities.'
+}
+function locationError(code){
+  if(code===1)return 'Location access is off. Allow it in your browser or choose a country.'
+  if(code===3)return 'Location timed out. Try again or choose a country.'
+  return 'Location unavailable. Choose a country or browse cities.'
+}
+
+// Resolve the country on this device. A country chosen manually while the
+// prompt is open takes precedence, even if the request eventually succeeds.
 $('#locate').onclick=async()=>{
   const run=++locationRun
+  const message=$('#marketSource')
+  const block=locationBlock()
+  if(block){message.textContent=block;return}
   $('#locate').disabled=true
-  $('#marketSource').textContent='Checking location on this device…'
+  message.textContent='Checking location on this device…'
   try{
     const {coords}=await new Promise((ok,fail)=>navigator.geolocation.getCurrentPosition(ok,fail,
       {maximumAge:300000,timeout:8500,enableHighAccuracy:false}))
+    if(run!==locationRun||selected())return
     const cc=countryAt(await cityShapes(),[coords.longitude,coords.latitude])
-    if(!mapConfig.codes.includes(cc))throw Error()
-    if(run===locationRun&&!selected())await updateStory(undefined,{cc,chosen:true,point:{lat:coords.latitude,lon:coords.longitude}})
-  }catch{
-    if(run===locationRun)$('#marketSource').textContent='Location unavailable. Choose a country above or browse cities.'
+    if(run!==locationRun||selected())return
+    if(!mapConfig.codes.includes(cc)){
+      message.textContent='No country found at this location. Choose a country or browse cities.'
+      return
+    }
+    await updateStory(undefined,{cc,chosen:true,point:{lat:coords.latitude,lon:coords.longitude}})
+  }catch(error){
+    if(run===locationRun)message.textContent=locationError(error?.code)
   }finally{if(run===locationRun)$('#locate').disabled=false}
 }
 
@@ -184,33 +207,43 @@ async function localExample(world,global,example,opts,get,signal){
     else data=await get(local)
   }
   if(opts.point)source=city?'Nearest city with matches · location stays on device':'Located on this device'
-  return {place,city:city||null,local,data,widen,source,titles:market?.titles||[]}
+  const localChoice=!!city&&(!!opts.point||String(city.id)===wanted)
+  return {place,city:city||null,local,data,widen,source,localChoice,titles:market?.titles||[]}
 }
 
-// A posting can name several cities or none. Compare each city's own
-// count to the national total. Subtraction would invent a location for
-// the unplaced listings and miss multi-location employers.
-function cityInsight(caption,city,places,total){
-  const other=places.find(p=>p.id!==city.id)
-  const lead=city.n>=(other?.n||0)
-  const share=Math.round(100*city.n/total)
-  const percent=total>=10&&share>0&&share<100?' ('+share+'%)':''
-  const location=flagLabel(node('strong',''),city.country,cityLabel(city))
-  if(total===1)caption.append('The only posting lists ',location,'.')
-  else if(city.n===total)caption.append('All '+fmt(total)+' postings list ',location,'.')
-  else caption.append(location,' is listed in ',node('strong',fmt(city.n)+' of '+fmt(total)+' postings'),percent,'.')
-  if(!other){
-    const rest=total-city.n
-    if(rest>0)caption.append(rest===1?' One has no mapped city.':' The other '+fmt(rest)+' have no mapped city.')
-    return
+// The CTA opens the selected city. Lead with its count and name the wider
+// market separately. Jobs can list more than one city, so never add the counts.
+function cityInsight(caption,model){
+  const {place,city,filters,data,localChoice}=model
+  const role=filters.scope==='title'&&filters.q?.length<=30?filters.q:''
+  const label=role?fmt(city.n)+' '+role+(city.n===1?' job':' jobs'):jobCountText(city.n)
+  caption.append(node('strong',label+' in '+cityLabel(city)))
+  const context=node('span','','cityContext')
+  context.append(fmt(data.countryCount)+' across ',flagLabel(node('bdi',''),place.code,place.name))
+  const cities=data.local.places
+  const other=cities.find(p=>p.id!==city.id)
+  if(other){
+    // With an explicit city, prefer an alternative in reach of our radius
+    // controls. A country example instead shows another large hiring city.
+    let alternative=other,km
+    if(localChoice){
+      let nearest=Infinity
+      for(const p of cities){
+        if(p.id===city.id)continue
+        const d=distanceTo(city,p)
+        if(d<nearest){nearest=d;alternative=p}
+      }
+      const distance=12742*Math.asin(Math.sqrt(Math.min(1,nearest)))
+      if(distance<=100)km=Math.round(distance)
+      else alternative=other
+    }
+    context.append(' · '+fmt(alternative.n)+' in '+cityLabel(alternative))
+    if(km){
+      context.append(' ('+fmt(km)+' km)')
+      context.title='Straight-line distance between city centers'
+    }
   }
-  const km=Math.round(12742*Math.asin(Math.sqrt(Math.min(1,distanceTo(city,other)))))
-  const distance=km?', about '+fmt(km)+' km away,':''
-  const name=cityLabel(other)
-  const relation=!lead?' leads with ':other.n===city.n?' also has ':' is next with '
-  const alternative=node('span',' '+name+distance+relation+fmt(other.n)+'.')
-  if(km)alternative.title='Straight-line distance between city centers'
-  caption.append(alternative)
+  caption.append(context)
 }
 
 // Keep empty markets, explicit searches and example fallbacks distinct in the copy
@@ -230,7 +263,7 @@ function cityCopy(model){
   else if(!count)caption.append('No matches for “'+topic+'”. Your filters are still active.')
   else{
     if(widen)caption.append('No Data scientist titles here. Showing all roles. ')
-    if(city)cityInsight(caption,city,places,count)
+    if(city)cityInsight(caption,model)
     else caption.append(fmt(count)+(count===1?' posting':' postings')+' nationwide. No city information available.')
   }
   const options=$('#options')

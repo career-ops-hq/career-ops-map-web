@@ -49,7 +49,7 @@
     if(stacked.matches)box.append(action(mapFolded?'Show map':'Hide map',run(()=>fold.click())))
     if(!resume.hidden)box.append(action('Reset view',run(()=>resume.click())))
     box.append(action('Search from your AI agent ↗',run(()=>$('nav [data-agent]').click())))
-    box.append(action('career-ops 2.0',run(()=>goToChapter(chapters.indexOf($('#career')),true))))
+    box.append(action('Get career-ops 2.0 →',()=>$('#coreSetup').click(),'primary'))
     const title=node('h3','Chapters')
     const list=node('div','','sceneIndex')
     chapters.forEach((section,i)=>{

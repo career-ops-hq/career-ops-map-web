@@ -42,6 +42,21 @@ function needsInset(bytes,ctx){
   return transparent>16*16*255*.1
 }
 
+// Some approved transparent marks contain white lettering. Composite those
+// once during packaging so small search rows, OG cards and full profiles show
+// the same contrast. The provider file and its original color samples stay intact.
+export function darkTile(bytes){
+  const image=new Image()
+  image.src=bytes
+  if(!image.width||!image.height)throw Error('Missing icon pixels')
+  const tile=createCanvas(192,192),g=tile.getContext('2d')
+  const scale=156/Math.max(image.width,image.height)
+  g.fillStyle='#252735';g.fillRect(0,0,192,192)
+  const w=image.width*scale,h=image.height*scale
+  g.drawImage(image,(192-w)/2,(192-h)/2,w,h)
+  return tile.toBuffer('image/webp',95)
+}
+
 // A prepared release supplies the domain and brand maps directly. Local builds
 // derive them from the edition-specific registry and approved files.
 export function logoStore(built,{root='data/logos',secret=process.env.LOGO_DEV_SECRET_KEY,
@@ -69,8 +84,9 @@ export function logoStore(built,{root='data/logos',secret=process.env.LOGO_DEV_S
         readFileSync(dir+type+'.webp'):undefined
       const icon=entry.initials?monogram(entry.initials):local('logo')
       if(!icon)continue
-      const logo=asset(entry.initials?'initials.webp':'logo.webp',icon)
-      const inset=needsInset(icon,sample)||undefined
+      const tile=entry.darkIcon?darkTile(icon):icon
+      const logo=asset(entry.initials?'initials.webp':'logo.webp',tile)
+      const inset=!entry.darkIcon&&needsInset(icon,sample)||undefined
       const wordmark=!entry.skipMark&&local('brandmark')
       const mark=wordmark?asset('brandmark.webp',wordmark):undefined
       const derived=!profile.colors.length&&!!entry.iconColors?.length

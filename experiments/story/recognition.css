@@ -1,6 +1,9 @@
 /* Project links and contributor portraits sit above the closing horizon. Reserve
    avatar dimensions while the local images decode. */
-.repoStars{font:12px var(--mono);color:var(--gold);white-space:nowrap}
+#coreRepo{gap:7px;line-height:1;white-space:nowrap}
+#coreRepo>svg{width:17px;height:17px}
+.repoStars{display:inline-flex;align-items:center;gap:4px;font:12px/1 var(--mono);color:var(--gold)}
+.repoStars svg{width:13px;height:13px;fill:currentColor;stroke-width:1}
 #shared #boardCount{margin-bottom:6px}
 .builders{display:flex;align-items:center;margin-bottom:16px;flex-wrap:wrap}
 .portrait,.personLink{display:flex;align-items:center}
