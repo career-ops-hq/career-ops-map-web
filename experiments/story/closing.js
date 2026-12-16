@@ -13,9 +13,12 @@ function closingWords(progress,age){
 // Keep the incoming globe's orientation through the horizon shot. A single
 // visible canvas owns the approach, the last frame and the continuing turn.
 ;(()=>{
+  // The cover build reuses closingPlanet with a fixed clock, without a DOM.
+  if(typeof document==='undefined')return
   const section=$('#close'),wrap=section.querySelector('.wrap')
   const controls=node('div','','closingActions')
-  const install=action('Get career-ops 2.0',()=>$('#career .installOps').click(),'primary')
+  const install=action('Get career-ops 2.0',()=>$('#coreSetup').click(),'primary')
+  install.setAttribute('aria-haspopup','dialog')
   const agent=section.querySelector('[data-agent]')
   agent.textContent='Connect my agent'
   controls.append(install,agent)

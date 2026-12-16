@@ -2,7 +2,7 @@
 // This path is opt-in. The static export and private preview remain independent.
 import {isIP} from 'node:net'
 import {companyDirectory,companySitemap} from './companies.mjs'
-import {homeHead,jobVolume} from './sharing.mjs'
+import {homeHead,mapDescription} from './sharing.mjs'
 
 export function containerOptions({site,api,env=process.env,argv=process.argv}){
   if(!argv.includes('--public-container'))return null
@@ -37,8 +37,8 @@ export function containerOptions({site,api,env=process.env,argv=process.argv}){
 // Keep Buffer identity so repeated origin requests reuse the gzip representation.
 export function publicDocuments(bundle,site,meta){
   const canonical='<link rel="canonical" href="'+site+'/map">'
-  const description='<meta name="description" content="Explore '+jobVolume(meta)+' from employers’ job boards. Search by role, company or city, compare locations and open the original posting.">'
-  const home=bundle.page(homeHead(site,meta)+canonical+description)
+  const description='<meta name="description" content="'+mapDescription(meta)+'">'
+  const home=bundle.page(homeHead(site,meta,bundle.templates.cover)+canonical+description)
     .replace('name="robots" content="noindex,nofollow"','name="robots" content="index,follow"')
   if(!home.includes('name="robots" content="index,follow"'))throw Error('Missing public landing robots tag')
   return {

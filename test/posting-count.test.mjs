@@ -15,8 +15,14 @@ test('display posting totals without rounding up or counting distinct addresses'
     const meta={total,unique:total-4000,version:'test'}
     assert.equal(links.postingCount(total,true),short)
     assert.equal(jobVolume(meta),number+' job postings')
-    const head=homeHead('https://example.org',meta)
-    assert.equal(head.split(number+' job postings from employers’ job boards').length,3)
+    const cover='/map-assets/brand-cover.png'
+    const head=homeHead('https://example.org',meta,cover)
+    assert.equal(head.split('https://example.org'+cover).length,3)
+    const headline=total>=2000000?'Millions of job postings':number+' job postings'
+    // The catalog schema can repeat the descriptive copy. Check each social
+    // channel directly rather than counting strings across the whole head.
+    for(const tag of ['property="og:description"','name="twitter:description"'])
+      assert(head.includes(tag+' content="Built by the people looking. '+headline+' from employers’ job boards'))
   }
   assert.equal(jobVolume({total:1}),'1 job posting')
 })

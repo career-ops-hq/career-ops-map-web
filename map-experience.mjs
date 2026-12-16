@@ -52,7 +52,7 @@ export function storySources(published,{release=false}={}){
     areas[code]=published.asset('subdivisions.json',JSON.stringify(area))
   }
   const areaFile=published.asset('subdivision-index.json',JSON.stringify(areas))
-  const scripts=['flights.js','preview.js','navigation.js','comparison.js','showcase.js','recognition.js','pulse.js','closing.js',
+  const scripts=['flights.js','preview.js','navigation.js','comparison.js','setup.js','showcase.js','recognition.js','pulse.js','closing.js',
     'subdivisions.js','destinations.js','vicinity.js','sharing.js','orbit.js'].map(file)
   // Job titles and thumbnails change with the catalog. Keep them out of the
   // long-lived release script. A stale or missing deck must never let a card
@@ -66,7 +66,7 @@ export function storySources(published,{release=false}={}){
     'const storyIcons='+JSON.stringify(icons)+',storyExtra='+JSON.stringify(extra)+',storyPeople='+JSON.stringify(people)+',openingJobs='+JSON.stringify(jobs)+';'
   return {
     deck,
-    css:['preview.css','showcase.css','vicinity.css','orbit.css','recognition.css','pulse.css'].map(file).join('\n'),
+    css:['preview.css','showcase.css','vicinity.css','orbit.css','recognition.css','pulse.css','setup.css'].map(file).join('\n'),
     js:declarations+'\nconst subdivisionIndex='+JSON.stringify(areaFile)+';\n'+scripts.join('\n;\n')
   }
 }

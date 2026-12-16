@@ -63,6 +63,12 @@ function returnToStep(render,selector){
   }
 }
 function panel(title,back,job){
+  // Back can move from setup to a previous step without closing the dialog.
+  // Remove its toolbar title first to keep aria-labelledby unambiguous.
+  if(dialog.classList.contains('setupPanel')){
+    dialog.querySelector('.dialogBar #panelTitle')?.remove()
+    dialog.classList.remove('setupPanel')
+  }
   if(dialog.classList.contains('shortlistPanel'))shortlist.teardown()
   const followup=dialog.open&&!!back&&dialog.classList.contains('jobFlow')
   dialog.classList.toggle('jobFlow',!!job||followup)

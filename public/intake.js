@@ -1,6 +1,6 @@
 'use strict'
 // Prepare the public address without a lookup. On explicit submission the
-// registry decides whether the employer is known, new or cannot be accepted.
+// registry distinguishes public employer leads from recognized job boards.
 ;(()=>{
   const byHost=new Map(Object.entries({
     'applicantpro.com':'/jobs/','prevueaps.ca':'/jobs/','careers.hibob.com':'/jobs',
@@ -13,7 +13,7 @@
   const segment=s=>s&&/^[\w.-]{1,100}$/.test(s)&&s!=='.'&&s!=='..'?s:''
   // Recognize a single public address. Never accept credentials or raw input
   // as a form field to post. Reject private paths containing an email or token.
-  function boardAddress(input){
+  function companyURL(input){
     const value=input.trim()
     if(!value||value.length>4096||/[\s\\]/.test(value))return ''
     let u
@@ -22,6 +22,13 @@
     if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.port)return ''
     const h=u.hostname.replace(/\.$/,'')
     if(!/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+$/.test(h)||/\.(local|internal|localhost)$/.test(h))return ''
+    u.hostname=h
+    return u
+  }
+  function boardAddress(input){
+    const u=companyURL(input)
+    if(!u)return ''
+    const h=u.hostname
     const parts=u.pathname.split('/').filter(Boolean)
     const [first,second,third,fourth]=parts.map(segment)
     const base='https://'+h
@@ -87,8 +94,13 @@
     panel('Add a company')
     const form=node('form','','boardForm'),url=node('input','')
     url.type='text';url.inputMode='url';url.id='boardLink';url.autocomplete='off'
-    url.spellcheck=false;url.autocapitalize='none';url.placeholder='https://…';url.maxLength=4096
-    const label=node('label','Paste a link to a job or a company’s careers page')
+    url.enterKeyHint='send'
+    url.spellcheck=false;url.autocapitalize='none';url.placeholder='https://company.com';url.maxLength=4096
+    const intro=node('p','Know a company that’s hiring? Share its website, careers page or a job posting.','boardIntro')
+    const label=node('label','Company or job link')
+    const field=node('div','','boardLinkField')
+    field.innerHTML='<svg aria-hidden="true"><use href="#link"/></svg>'
+    field.append(url)
     label.htmlFor=url.id
     const address=node('output','')
     address.id='boardAddress'
@@ -98,29 +110,55 @@
     submit.type='submit';submit.disabled=true
     const reply=node('div','','boardReply')
     reply.setAttribute('role','status')
-    let busy=false,request,shown=''
+    // A long listing or an account-specific path need not lose the company.
+    // Offer a local edit to the bare website. It never submits the original
+    // path, and still needs an explicit Share gesture after the edit.
+    const site=action('',()=>{
+      if(!root||busy)return
+      url.value=root
+      update()
+      url.focus()
+    },'boardSite')
+    site.type='button'
+    site.hidden=true
+    let busy=false,request,shown='',root=''
     function update(){
+      if(busy)return
       const clean=boardAddress(url.value)
+      const source=!clean&&companyURL(url.value)
+      root=source&&source.pathname!=='/'?boardAddress('https://'+source.hostname+'/'):''
+      site.hidden=!root
+      submit.hidden=!!root
+      site.textContent=root?'Use only '+source.hostname+' →':''
       shown=clean
       address.textContent=clean?clean===url.value.trim()?'':'Link to share · '+clean:
+        root?'This path is too long or may contain private details. You can share just the website.':
         url.value?'Enter a public web address without private details.':''
+      url.setAttribute('aria-invalid',String(!!url.value&&!clean))
       submit.disabled=!clean||busy
+      reply.removeAttribute('data-state')
+      submit.textContent='Share this link →'
       reply.replaceChildren()
     }
     url.oninput=update
-    form.append(label,url,address,submit)
-    const note=node('p','Only the public link goes to career-ops.org. It may be kept for review even if we can’t read it. Leave out personal details.')
+    form.append(label,field,address,submit,site)
+    const note=node('p','Only the public link is sent for review. Leave out personal details.','boardNote')
     const help=external('How to add a company ↗',guide)
-    contents.append(form,reply,note,help)
-    function done(message,jobs){
-      form.hidden=note.hidden=help.hidden=true
+    contents.append(intro,form,reply,note,help)
+    function done(message,description,jobs,eligible=true){
+      intro.hidden=form.hidden=note.hidden=help.hidden=true
+      reply.dataset.state=eligible?'received':'excluded'
       const again=action('Add another company',()=>{
-        form.hidden=note.hidden=help.hidden=false
+        intro.hidden=form.hidden=note.hidden=help.hidden=false
         url.value=''
         update()
         url.focus()
       },'textLink')
-      reply.replaceChildren(node('p',message),...[jobs,again].filter(Boolean))
+      const host=node('bdi',new URL(shown).hostname.replace(/^www\./,''),'boardHost')
+      const receipt=node('div','','boardReceipt')
+      receipt.append(host,node('strong',message))
+      if(description)receipt.append(node('p',description))
+      reply.replaceChildren(receipt,...[jobs,again].filter(Boolean))
       ;(jobs||again).focus({preventScroll:true})
       dialog.scrollTop=0
     }
@@ -128,16 +166,18 @@
     form.onsubmit=async event=>{
       event.preventDefault()
       const board=boardAddress(url.value)
-      if(!board||busy||submit.disabled)return
+      if(!board||busy||submit.disabled||form.hidden)return
       if(board!==shown){update();return}
       url.value=board
       address.textContent=''
       busy=url.readOnly=submit.disabled=true
       url.blur()
-      submit.textContent='Checking…'
+      submit.textContent='Sending…'
       request=new AbortController()
       const timer=setTimeout(()=>request.abort(),10000)
-      reply.textContent='Checking this board…'
+      reply.textContent=''
+      reply.removeAttribute('data-state')
+      form.setAttribute('aria-busy','true')
       let complete=false
       try{
         const res=await fetch('/api/v1/companies',{method:'POST',credentials:'omit',
@@ -149,29 +189,35 @@
         }
         if(!res.ok)throw Error()
         const data=await res.json(),result=data.results?.[0]
-        if(!form.isConnected)return
+        if(!form.isConnected||request.signal.aborted)return
         if(data.paused||!result)throw Error()
         if(result.status==='known'&&typeof result.name==='string'&&result.name){
           const employer=result.name
-          done('Good news! '+employer+' is already on the map.',
+          done('Good news! '+employer+' is already on the map.','',
             action('See its jobs →',()=>{dialog.close();explore({employer,exact:'1'},'jobs')},'primary'))
           complete=true
-        }else if(result.status==='saved'){
-          done('Thanks. It’s saved for review.')
+        }else if(result.status==='saved'||result.status==='unreadable'){
+          // For a sanitized HTTP(S) URL the intake route commits the lead
+          // before replying. 'unreadable' means its ATS wasn't recognized,
+          // not that persistence failed. Do not ask for a second submission.
+          done('Thanks. Your link is saved for review.',result.status==='unreadable'?
+            'We’ll look for this company’s job board. You don’t need to send another link.':
+            'We’ll check this job board before adding it to the map.')
           complete=true
-        }else if(result.status==='unreadable'||result.status==='not_accepted'){
-          reply.textContent=result.status==='unreadable'?
-            'We can’t read this link. Try the company’s careers page instead.':
-            'We can’t accept this job board. Try a direct link to the employer’s careers page.'
+        }else if(result.status==='not_accepted'){
+          // Rejected sources can be recorded without being admitted as boards.
+          done('Link received. This job board isn’t eligible.',
+            'You can share the employer’s own website so we can look for its job listings.',null,false)
           complete=true
         }else throw Error()
       }catch{
         reply.textContent='We couldn’t confirm this link. Try again later or use the guide below.'
       }finally{
         clearTimeout(timer)
+        form.removeAttribute('aria-busy')
         busy=url.readOnly=false
-        submit.textContent='Share this link →'
-        submit.disabled=complete
+        submit.textContent=complete?'Share this link →':'Try again →'
+        submit.disabled=complete||!boardAddress(url.value)
       }
     }
   }

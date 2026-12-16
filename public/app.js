@@ -170,8 +170,9 @@ function toast(text){
   el.textContent=text
   timer=setTimeout(()=>el.textContent='',2500)
 }
-async function copy(text){
-  try{await navigator.clipboard.writeText(text);toast('Copied');return true}
+async function copy(text,{quiet=false}={}){
+  // A control with its own status should not add a toast that shifts the dialog.
+  try{await navigator.clipboard.writeText(text);if(!quiet)toast('Copied');return true}
   catch{
     // HTTP previews may lack the Clipboard API. Keep the selection inside the active dialog.
     const active=document.activeElement
@@ -187,7 +188,7 @@ async function copy(text){
     }catch{}finally{
       field.remove();active?.focus({preventScroll:true})
     }
-    if(copied){toast('Copied');return true}
+    if(copied){if(!quiet)toast('Copied');return true}
     prompt('Copy this text',text)
     return false
   }
@@ -326,7 +327,7 @@ function backToStory(){
 // including the saved scroll offset, without scheduling another navigation.
 function exitMap(id='',y=storyScroll,start){
   finishEntrance()
-  document.title='The shared map of who’s hiring. | career-ops Map'
+  document.title=mapTitle(full?.total)
   pending?.abort();cityRequest?.abort()
   $('#explorer').removeAttribute('aria-busy')
   if(!restoring&&selected()){

@@ -503,17 +503,46 @@ dialog :is(.primary,.quiet){margin:8px 8px 4px 0;max-width:100%;white-space:norm
 dialog .textLink{display:block;margin:13px 0}
 dialog .copy{display:grid;text-align:left;gap:6px;margin:12px 0;width:100%;font-size:13px}
 dialog code{white-space:pre-wrap;color:var(--ink);font-size:12px;min-width:0}
-form.boardForm{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:18px;
+/* Intake is one form or its receipt. Keep the public address visible and
+   distinguish a saved lead from an employer already present in the catalog. */
+#panel:has(.boardForm){background:radial-gradient(ellipse at 0 0,#45281255,transparent 58%),#15120f;width:min(516px,94vw)}
+#panel:has(.boardForm) .dialogBar{background:transparent;padding:10px 12px 0}
+#panel:has(.boardForm) #contents{padding:0 31px 25px}
+#panel:has(.boardForm) h2{display:flex;align-items:center;gap:12px;font-size:clamp(25px,3vw,32px)}
+#panel:has(.boardForm) h2:before{content:"";width:34px;height:34px;flex:none;background:url(/career-ops.svg) center/contain no-repeat}
+#panel .boardIntro{font-size:15px;line-height:1.55;color:#d4cbbe;margin:17px 0 22px;text-wrap:pretty}
+form.boardForm{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;
   padding:0;border:0;background:none;box-shadow:none}
-.boardForm input:focus{border-color:var(--gold);box-shadow:0 0 0 3px #f8af4624}
-.boardForm label{font-size:15px;line-height:1.55}
-.boardForm input{font-size:16px;min-height:48px;width:100%;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:#100e0c}
+.boardForm label{font-size:14px;line-height:1.55;font-weight:550}
+.boardLinkField{display:flex;align-items:center;gap:10px;padding:0 14px;border:1px solid #55432e;border-radius:13px;background:#0d0b09}
+.boardLinkField svg{width:18px;height:18px;color:var(--gold)}
+.boardLinkField:focus-within{border-color:var(--gold);box-shadow:0 0 0 3px #f8af4624}
+.boardForm input{font-size:16px;min-height:50px;width:100%;border:0;padding:0;background:transparent;outline:0}
 .boardForm output{font:12px/1.6 var(--mono);color:var(--gold);overflow-wrap:anywhere}
 .boardForm output:empty{display:none}
-#panel .boardForm button{margin:0;min-height:48px}
-.boardReply:not(:empty){border-left:2px solid var(--gold);margin-block:18px;padding-left:14px;font-size:15px;line-height:1.5}
+.boardForm .boardSite{color:var(--gold);border:1px solid var(--rim,#ffda9547);border-radius:24px;
+  padding:10px 16px;font-weight:550;overflow-wrap:anywhere;white-space:normal}
+#panel .boardForm button{margin:8px 0 0;min-height:48px}
+#panel .boardNote{color:var(--muted);font-size:13px;line-height:1.5;margin:16px 0 0}
+#panel .boardNote+.textLink{display:inline-flex;align-items:center;font:13px var(--font);margin:3px 0 0;min-height:44px}
+.boardReply:not(:empty){margin-top:16px;color:#ffca89;font-size:14px}
+.boardReceipt{margin:20px auto 16px;padding:18px 19px;border:1px solid #aaffd02d;border-radius:15px;background:#6be4af0b;color:var(--ink)}
+.boardReceipt strong,.boardHost{display:block}
+.boardReceipt strong{font-size:20px;letter-spacing:-.03em;line-height:1.25}
+#panel .boardReceipt p{font-size:14px;color:#cfc8bd;margin:9px 0 0}
+.boardHost{color:#a7f1d7;font:13px var(--mono);margin-bottom:13px;overflow-wrap:anywhere}
+.boardHost:before{content:"✓";display:inline-grid;place-items:center;vertical-align:middle;border-radius:50%;
+  margin-right:8px;width:23px;height:23px;font:600 14px var(--font);background:#a7f1d71a}
+[data-state=excluded] .boardReceipt{background:#ffcb8410;border-color:var(--line)}
+[data-state=excluded] .boardHost{color:var(--gold)}
+[data-state=excluded] .boardHost:before{content:"i";background:#ffcb8415}
+#panel .boardReply .primary{width:100%;margin:0 0 6px}
+#panel .boardReply .textLink{margin:0 auto;min-height:44px;font:14px var(--font)}
 @media(max-width:600px){
-  #panel:has(.boardForm){margin:max(10px,env(safe-area-inset-top,0px)) auto auto;height:calc(100dvh - max(10px,env(safe-area-inset-top,0px)));max-height:none}
+  #panel:has(.boardForm){width:100%;margin:auto auto 0;max-height:calc(100dvh - max(10px,env(safe-area-inset-top,0px)))}
+  #panel:has(.boardForm) #contents{padding:0 20px calc(13px + env(safe-area-inset-bottom,0px))}
+  #panel:has(.boardForm) .dialogBar{padding-top:6px;position:static}
+  #panel .boardIntro{margin:14px 0}
 }
 dialog .sharePreview{width:100%;margin:16px 0 6px;border-radius:12px;border:1px solid var(--line)}
 dialog .shareCaption{white-space:pre-line;font-size:15px;line-height:1.5;border-left:2px solid var(--gold);padding-left:14px;margin:18px 0}
@@ -680,7 +709,10 @@ body:not(.exploring) #home:before,body:not(.exploring) #home:after{position:fixe
 #close .wrap{width:90%;margin:auto}
 #roleForm input{min-width:0}
 #story .wrap :is(input,button,a){scroll-margin-block:calc(var(--rail) + 16px) 20px}
-#home .agentLink,#home .scroll{margin-top:8px}
+/* Keep each action intact on narrow screens. The row owns spacing so a
+   button, a text link and a link with an SVG align on the same centre. */
+#home .heroActions{display:flex;align-items:center;flex-wrap:wrap;column-gap:20px;margin-top:8px}
+#home .heroActions :is(.agentLink,.scroll){margin:0}
 #home .scroll{vertical-align:middle;font-size:12px}
 #story :focus-visible,.results :focus-visible{outline-offset:1px}
 #story .wrap:focus{outline:none}
@@ -724,8 +756,7 @@ body:not(.exploring) #home:before,body:not(.exploring) #home:after{position:fixe
   .hero{max-width:550px;text-align:center}
   .overline,.tries{justify-content:center}
   .hero p{margin-inline:auto}
-  #home .scroll{margin-left:12px}
-  #home :is(.agentLink,.scroll){margin-top:4px}
+  #home .heroActions{justify-content:center;column-gap:12px;margin-top:4px}
   .bottom{display:none}
   .stage{
     height:var(--rail);background:radial-gradient(ellipse at 50% 40%,#21170c 0%,var(--bg) 72%);
@@ -754,7 +785,7 @@ body:not(.exploring) #home:before,body:not(.exploring) #home:after{position:fixe
   #close{min-height:0}
 }
 @media(max-width:399px){
-  #home .scroll{display:flex;width:fit-content;margin-inline:auto}
+  #home .scroll{display:flex;width:fit-content}
 }
 @media(max-width:375px){
   .stage .planetTools .quiet{font-size:12px;padding-inline:10px}
@@ -1027,6 +1058,7 @@ img.logoInset{--logo-pad:3px}
 #marketSource:empty{display:none}
 #cityText{margin-block:14px;overflow-wrap:anywhere}
 #cityText strong{color:var(--ink);font-weight:550}
+#cityText .cityContext{display:block;font-size:.88em;margin-top:3px}
 #city .textLink,#opportunity .textLink{display:inline-block;margin:8px 14px 0 0}
 #city .primary{margin-right:16px}
 #options,#roleIdeas{max-width:520px}
@@ -1104,7 +1136,7 @@ dialog .brandMark.darkMark{background:#24252a}
 /* The identity panel scrolls with the results. The active employer remains in the filters. */
 #orgPane,.orgBrief{border-bottom:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
 .orgHeading,.orgActions,.orgRow{display:flex;align-items:center;gap:12px}
-.orgHeading h2{flex:1;font:600 clamp(21px,2vw,30px)/1.08 var(--font);letter-spacing:-.05em;min-width:0}
+.orgHeading h1{flex:1;margin:0;font:600 clamp(21px,2vw,30px)/1.08 var(--font);letter-spacing:-.05em;min-width:0}
 .orgHeading .follow{margin-left:auto}
 .orgIcon,.companyDirectory img{display:block;width:40px;height:40px;object-fit:contain;flex:none;background:#fff;border-radius:10px;padding:var(--logo-pad,0);margin:0}
 .orgBanner{display:block;width:100%;height:auto;max-height:clamp(70px,12vh,135px);object-fit:cover;border-radius:12px;margin-bottom:14px}
@@ -1168,7 +1200,7 @@ body:has(#company-fallback)>:is(header,main,footer){display:none}
  .orgStat{min-height:35px}
  .orgStat span{font-size:11px}
  .orgHeading .orgIcon{width:32px;height:32px}
- .orgHeading h2{font-size:19px}
+ .orgHeading h1{font-size:19px}
  #orgPane{padding-block:6px}
  .orgStats{margin-block:5px 0}
  .orgActions :is(summary,.textLink){min-height:28px;padding-block:5px}
@@ -1202,7 +1234,7 @@ body:has(#company-fallback)>:is(header,main,footer){display:none}
 .companyDirectory #employers{margin:8px 0 42px}
 #employers small{text-align:right;line-height:1.55}
 #employers a{min-height:72px}
-#employers a span,.orgHeading h2,.orgRow span{min-width:0;overflow-wrap:anywhere}
+#employers a span,.orgHeading h1,.orgRow span{min-width:0;overflow-wrap:anywhere}
 
 /* Explorer on touch screens. Keep the story and its gestures independent. */
 .phoneOnly,button.phoneOnly{display:none}
@@ -1351,6 +1383,9 @@ footer#open{
 #open h2{font-size:clamp(32px,3.3vw,56px);line-height:1.12;letter-spacing:-.05em}
 #open p{margin:9px 0 0;font-size:15px;line-height:1.6;max-width:60ch}
 .insideNotes details{border-bottom:1px solid var(--line)}
+.insideNotes p a{color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:#ffd28970}
+.insideNotes p a:hover{color:var(--gold);text-decoration-color:currentColor}
+.insideLinks svg{width:16px;height:16px;margin-right:6px}
 .insideNotes details[open]{padding-bottom:18px}
 .insideNotes summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;list-style:none;font-weight:550}
 .insideNotes summary::-webkit-details-marker{display:none}
@@ -1489,12 +1524,13 @@ footer#open{
   scroll-padding-top:57px;scrollbar-width:thin
 }
 #panel.shortlistPanel .dialogBar{
-  gap:10px;min-height:54px;padding:10px 16px 3px 26px;background:#1c1813;border:0
+  gap:12px;min-height:65px;padding:9px 16px 9px 26px;background:#1a1612;border-bottom:1px solid var(--line)
 }
 .shortlistPanel .dialogBar #panelBack:not([hidden]){order:-1}
 .shortlistPanel #dismiss,.shortlistPanel #panelBack{min-height:44px;min-width:44px}
 #panel.shortlistPanel #contents{padding:4px 26px 20px}
-.shortlistPanel #panelTitle{font-size:clamp(23px,3vw,34px)}
+.shortlistPanel #panelTitle{display:flex;align-items:center;gap:11px;font-size:clamp(22px,2.4vw,28px)}
+.shortlistPanel #panelTitle svg{width:24px;height:24px;color:var(--gold);fill:#ffcc7c20}
 .chosenSummary,.shortlistOptions,.takeToCareer{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .chosenSummary{min-height:44px;font:12px/1.35 var(--mono);color:var(--gold)}
 .clearSelection{font:13px/1 var(--font);color:var(--muted);min-height:44px}
@@ -1503,6 +1539,18 @@ footer#open{
   height:clamp(228px,42dvh,438px);min-width:0
 }
 .shortlistGrid.noPlaces{grid-template-columns:minmax(0,1fr);grid-template-areas:'jobs';height:auto;max-height:42dvh}
+.shortlistStack{grid-area:jobs;min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px;max-height:100%}
+.shortlistGrid.noPlaces .shortlistStack{max-height:42dvh}
+.addAnother{min-height:44px;flex:none;border-radius:12px;border:1px dashed #ffda9840;font:14px var(--font);color:var(--gold)}
+.addAnother:hover{background:#ffcb8410;border-color:var(--gold)}
+@media(min-width:681px) and (min-height:621px){
+  .shortlistGrid.oneJob:not(.noPlaces){height:clamp(260px,34dvh,312px)}
+  .oneJob:not(.noPlaces) .chosenJobs{flex:1;display:grid}
+  .oneJob .chosenJobs li{grid-template-columns:46px minmax(0,1fr) 44px;align-content:center;gap:15px;padding:16px 10px 16px 20px}
+  .oneJob .chosenMark{width:46px;height:46px;border-radius:12px}
+  .oneJob .chosenLink{font-size:clamp(17px,1.4vw,21px);line-height:1.28;margin:5px 0 7px;text-wrap:pretty}
+  .oneJob .chosenInfo .chosenEmployer{font-size:15px}
+}
 .selectedMap{
   grid-area:map;display:grid;grid-template-rows:minmax(0,1fr) auto;position:relative;
   border-radius:17px;overflow:hidden;border:1px solid var(--line);
@@ -1520,17 +1568,22 @@ footer#open{
 .placeCaption strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .placeCaption small{display:block;font:11px/1.55 var(--mono);color:var(--muted)}
 .chosenJobs{
-  grid-area:jobs;list-style:none;padding:0 4px 0 0;margin:0;
+  list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:9px;min-height:0;
   overflow:auto;position:relative;overscroll-behavior:contain;
-  scrollbar-color:#483e30 transparent;scrollbar-width:thin;border-block:1px solid var(--line)
+  scrollbar-color:#483e30 transparent;scrollbar-width:thin
 }
 .chosenJobs li{
   display:grid;grid-template-columns:32px minmax(0,1fr) 44px;
-  gap:10px;align-items:start;padding:12px 0 4px 9px;border-bottom:1px solid var(--line);
-  border-left:2px solid transparent
+  gap:12px;align-items:start;padding:14px 5px 9px 14px;flex:none;
+  border:1px solid var(--line);border-radius:15px;background:#ffffff03;
+  transition:background-color .2s,border-color .2s
 }
-.chosenJobs li:last-child{border-bottom:0}
-.chosenJobs .inPlace{border-left-color:#9af5d6;background:linear-gradient(90deg,#9af5d60e,transparent)}
+.chosenJobs .inPlace{border-color:#9af5d64d;background:linear-gradient(125deg,#9af5d610,#9af5d602)}
+.chosenInfo{min-width:0}
+.chosenInfo .chosenEmployer{color:#ebdac4;font-size:13px;font-weight:540;margin:0 0 4px}
+.chosenJobs .locatePick{display:flex;gap:6px;align-items:center;border:0;background:none}
+.chosenJobs .locatePick:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
+.removeChosen{border-radius:50%;width:44px;height:44px;color:#c1b6a6;font-size:21px}
 .chosenJobs li::marker{content:''}
 .chosenMark{background:#ffcc8119;color:var(--gold);position:relative;overflow:hidden;
   width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font:12px var(--mono)}
@@ -1540,8 +1593,12 @@ footer#open{
 .chosenInfo .missingPlace{margin-block:5px 9px}
 .locatePick{font-size:13px;line-height:1.35;text-align:left;color:var(--gold);min-height:44px}
 .locatePick[aria-pressed=true]{color:#a7f1d7}
-.takeToCareer{margin-top:14px}
-#panel .takeToCareer .copyComparison{min-height:48px;flex:none;margin:0;padding:10px 20px}
+.takeToCareer{margin-top:20px;padding:17px 18px;border:1px solid #ffc16a3b;border-radius:16px;background:linear-gradient(104deg,#ec862016,#fba64003)}
+.shortlistGuide strong{display:block;color:#ffeed3;letter-spacing:-.02em;font-size:16px;margin-bottom:4px}
+.shortlistGuide{min-width:0}
+#panel .shortlistOptions{margin-top:4px}
+#panel .shortlistOptions button.textLink{cursor:pointer}
+#panel .takeToCareer .copyComparison{min-height:48px;min-width:min(100%,204px);flex:none;margin:0;padding:10px 20px}
 #panel .shortlistHelp{font-size:14px;max-width:55ch;margin:0;color:#e3dac7}
 .shortlistOptions{flex-wrap:wrap;gap:4px 14px}
 #panel .shortlistOptions .textLink,.comparisonText summary{display:flex;align-items:center;min-height:44px;font-size:13px;color:var(--gold);margin:0}
@@ -1575,19 +1632,43 @@ footer#open{
     grid-template-areas:'map' 'jobs';height:clamp(325px,calc(100dvh - 355px),740px);gap:10px
   }
   .selectedPlaces{padding-block:1px}
-  .chosenJobs li{grid-template-columns:28px minmax(0,1fr) 44px;gap:8px;padding:10px 0 1px 5px}
+  .chosenJobs li{grid-template-columns:30px minmax(0,1fr) 44px;gap:8px;padding:9px 0 1px 10px}
+  .shortlistStack{gap:5px}
+  .shortlistPanel #panelTitle svg{width:19px;height:19px}
+  .shortlistPanel #panelTitle{gap:6px}
+  .chosenInfo .chosenEmployer{margin-bottom:1px;font-size:12px}
+  .chosenInfo .chosenWhen{font-size:12px}
+  .oneJob .addAnother{font:13px var(--font);min-height:44px}
+  .shortlistGuide strong{display:none}
   .chosenMark{width:28px;height:28px}
-  .takeToCareer{flex-direction:column;align-items:stretch;gap:9px}
+  .takeToCareer{flex-direction:column;align-items:stretch;gap:9px;margin-top:12px;padding:0;border:0;background:none}
   .takeToCareer .copyComparison{order:-1}
   #panel .shortlistHelp{font-size:13px}
   #panel .takeToCareer .copyComparison{width:100%}
-  #panel .shortlistOptions .textLink,.comparisonText summary{font-size:12px}
+  #panel .shortlistOptions .textLink,.comparisonText summary{font:13px var(--font)}
+}
+/* Let a single review sheet fit its contents. A long selection keeps the
+   scrollable list so the chosen location and copy action remain reachable. */
+@media(max-width:680px) and (min-height:621px){
+  #panel.shortlistPanel:has(.oneJob){height:fit-content}
+  .shortlistGrid.oneJob:not(.noPlaces){
+    grid-template-rows:clamp(182px,30dvh,290px) auto;height:auto
+  }
+  .oneJob .chosenJobs{max-height:clamp(136px,calc(70dvh - 357px),320px)}
+  .oneJob .chosenJobs li{grid-template-columns:38px minmax(0,1fr) 44px;gap:11px;padding:13px 4px 5px 13px}
+  .oneJob .chosenMark{width:38px;height:38px}
+  .oneJob .chosenLink{font-size:17px;margin:3px 0}
+  .oneJob .chosenInfo .chosenEmployer{font-size:14px}
+  .oneJob .addAnother{margin-top:4px}
+  .oneJob+.takeToCareer{margin-top:17px}
 }
 @media(max-height:620px){
   .chosenJobs{overscroll-behavior:auto}
   #panel.shortlistPanel .dialogBar{min-height:44px;padding-block:0}
   .chosenSummary{min-height:40px}
-  .takeToCareer{margin-top:8px}
+  .takeToCareer{margin-top:8px;padding:0;border:0;background:none}
+  .shortlistGuide strong{display:none}
+  .shortlistStack{gap:1px}
   .shortlistGrid:not(.noPlaces){height:clamp(144px,calc(92dvh - 175px),248px)}
 }
 @media(max-height:620px) and (max-width:680px){
@@ -1595,6 +1676,14 @@ footer#open{
     height:clamp(242px,calc(100dvh - 200px),324px);
     grid-template-rows:minmax(120px,1fr) minmax(110px,.9fr)
   }
+}
+@media(max-height:620px) and (max-width:680px) and (orientation:portrait){
+  .shortlistGrid.oneJob:not(.noPlaces){height:auto;grid-template-rows:clamp(118px,23dvh,145px) auto}
+  .oneJob .chosenJobs{max-height:160px}
+  .oneJob .shortlistStack{gap:7px}
+}
+@media(max-width:370px){
+  .comparisonText .linkCount{display:none}
 }
 @media(max-height:445px) and (max-width:680px) and (orientation:landscape){
   .shortlistGrid:not(.noPlaces){

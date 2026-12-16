@@ -1,6 +1,6 @@
 import {readFileSync as read} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-import {createCanvas,GlobalFonts,loadImage} from '@napi-rs/canvas'
+import {createCanvas,GlobalFonts,loadImage,Path2D} from '@napi-rs/canvas'
 import {digest} from './artifacts.mjs'
 import links from './public/links.js'
 
@@ -34,13 +34,13 @@ export function resolveMap(url,cities,meta){
 const escape=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 // Keep social card dimensions and image location in the server HTML. Most link
 // unfurlers never run the client scripts.
-export function socialHead(page,image,headline,description){
+export function socialHead(page,image,headline,description,pageTitle){
   const title=headline+' | career-ops Map'
   const tags={'og:type':'website','og:title':title,'og:description':description,'og:url':page,'og:image':image,
     'og:image:type':'image/png','og:image:width':1200,'og:image:height':630,'og:image:alt':headline,
     'twitter:card':'summary_large_image','twitter:title':title,'twitter:description':description,
     'twitter:image':image,'twitter:image:alt':headline}
-  return '<title>'+escape(title)+'</title>\n'+Object.entries(tags).map(([k,v])=>
+  return '<title>'+escape(pageTitle||title)+'</title>\n'+Object.entries(tags).map(([k,v])=>
     '<meta '+(k.startsWith('og:')?'property':'name')+'="'+k+'" content="'+escape(v)+'">').join('\n')
 }
 
@@ -48,10 +48,47 @@ export function jobVolume({total}){
   return links.postingCount(total)+(total===1?' job posting':' job postings')
 }
 
+// Use the canonical URL as the page identifier so the site's hasPart link
+// refers to this exact node. Only the employer registry has its own license.
+// Never describe a search page or the employer's jobs as licensed content.
+export function pageGraph(origin,{path,name,description,modified,company}){
+  const url=origin+path
+  const trail=[['career-ops',origin+'/'],['Map',origin+'/map']]
+  if(path!=='/map')trail.push(['Companies',origin+'/map/companies'])
+  if(company)trail.push([company.name,url])
+  const crumbs={'@type':'BreadcrumbList','@id':url+'#breadcrumbs',
+    itemListElement:trail.map(([name,item],i)=>({'@type':'ListItem',position:i+1,name,item}))}
+  const page={'@type':path==='/map/companies'?'CollectionPage':'WebPage','@id':url,
+    name,description,url,breadcrumb:{'@id':crumbs['@id']}}
+  const graph=[page,crumbs]
+  if(path==='/map'){
+    page.mainEntity={'@id':url+'#catalog'}
+    graph.push({'@type':'Dataset','@id':page.mainEntity['@id'],name:'career-ops Map job catalog',
+      description,url,creator:{'@id':origin+'/#organization'},dateModified:modified,isAccessibleForFree:true})
+  }else if(company){
+    const domain=company.domain
+    page.about={'@type':'Organization',name:company.name}
+    // An unverified or malformed domain is never a company URL.
+    if(typeof domain==='string'&&/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/i.test(domain))
+      page.about.url='https://'+domain+'/'
+  }
+  // JSON-LD is an HTML script element, even though its contents are data.
+  // Escape every opening bracket that could end it inside an employer name.
+  const json=JSON.stringify({'@context':'https://schema.org','@graph':graph}).replaceAll('<','\\u003c')
+  return '<script type="application/ld+json">'+json+'</script>'
+}
+
+export function mapDescription(meta){
+  return 'Explore '+jobVolume(meta)+' from employers’ job boards. Search by role, company or city, compare locations and open the original posting.'
+}
+
 export function homeHead(origin,meta,cover){
-  // The cover uses the world poster, without turning the landing page into a search.
-  return socialHead(origin+'/map',cover||origin+'/map/all-roles/world/preview.png?v='+encodeURIComponent(meta.version),
-    'The shared map of who’s hiring.', 'Built by the people looking. '+jobVolume(meta)+' from employers’ job boards. Companies use AI to shortlist candidates. Who makes your shortlist?')
+  // Small demonstration catalogs should never inherit production-scale claims.
+  const volume=meta.total>=2000000?'Millions of job postings':jobVolume(meta)
+  const name=links.mapTitle(meta.total)
+  return socialHead(origin+'/map',new URL(cover,origin).href,
+    'The shared map of who’s hiring.', 'Built by the people looking. '+volume+' from employers’ job boards. Companies use AI to shortlist candidates. Who makes your shortlist?',name)+
+    pageGraph(origin,{path:'/map',name,description:mapDescription(meta),modified:meta.built})
 }
 
 export function mapHead(url,origin,data,filters){
@@ -88,6 +125,78 @@ const drawingFonts=[['Inter-latin','Inter'],['JetBrainsMono-400','Mono'],['Instr
 export function posterRevision(){
   const files=['sharing.mjs','public/flags.png',...drawingScripts,...drawingFonts.map(([path])=>path)]
   return digest(files.map(path=>digest(read(path))).join('|'))
+}
+
+// Give the landing page its own narrative and content-addressed PNG.
+// Render at build time from the map's own projection and the bundled fonts.
+// Search, employer and posting previews keep the individual result counts.
+export function renderCover(meta){
+  const W=1200,H=630
+  const card=createCanvas(W,H),g=card.getContext('2d')
+  const ink='#fffbf3',orange='#ffab58'
+  g.fillStyle='#0a0908';g.fillRect(0,0,W,H)
+  const glow=g.createRadialGradient(600,474,80,600,464,615)
+  glow.addColorStop(0,'rgba(133,70,19,0.17)');glow.addColorStop(1,'rgba(151,86,23,0)')
+  g.fillStyle=glow;g.fillRect(0,0,W,H)
+  // Seed the stars so the resource digest is stable across builds.
+  let seed=73
+  const random=()=>{seed=seed*16807%2147483647;return seed/2147483647}
+  for(let i=0;i<1180;i++){
+    const s=.45+1.12*random()
+    g.fillStyle='rgba(255,230,190,'+random()*.43+')'
+    g.fillRect(random()*W,random()*H,s,s)
+  }
+  for(const [path,name] of drawingFonts)GlobalFonts.registerFromPath(path,name)
+  // Paint a single instant of the final shot. The camera, cities, routes,
+  // dot density and light falloff are shared with the interactive story.
+  const earth=createCanvas(W,H)
+  earth.style={}
+  const clamp=x=>Math.max(0,Math.min(x,1))
+  const env={devicePixelRatio:1,clamp,ease:t=>clamp(t)**2*(3-2*clamp(t)),blend:(a,b,t)=>a+(b-a)*t,
+    node:()=>createCanvas(1,1)}
+  env.window=env
+  const files=['public/map-engine.js','public/earth.js','experiments/story/closing.js']
+  const code=files.map(f=>read(f,'utf8')).join('\n;')
+  const planet=runInNewContext(code+'\n;closingPlanet',env)
+  // Frame the sunset below the copy and let the dawn sequence finish.
+  const draw=planet(earth,W,333,H)
+  draw(9.15,18)
+  g.drawImage(earth,0,0)
+  // A shallow glow follows the limb. Keep text above it for small link cards.
+  const flare=g.createRadialGradient(0,0,0,0,0,152)
+  flare.addColorStop(0,'rgba(255,235,173,.76)')
+  flare.addColorStop(.095,'rgba(255,197,97,.40)')
+  flare.addColorStop(.38,'rgba(248,154,57,.15)')
+  flare.addColorStop(1,'rgba(246,139,17,0)')
+  g.save();g.globalCompositeOperation='lighter'
+  g.translate(W/2,337);g.scale(1,.4)
+  g.fillStyle=flare;g.fillRect(-152,-152,304,304)
+  g.restore()
+
+  function line(text,x,y,font,color,spacing=0){
+    g.fillStyle=color;g.font=font;g.letterSpacing=spacing+'px'
+    g.fillText(text,x,y)
+    g.letterSpacing='0px'
+  }
+
+  // Reuse the two outlines of the official mark instead of approximating
+  // the type with system fonts in a headless runtime.
+  const mark=read('public/career-ops.svg','utf8')
+  g.save();g.translate(439,34);g.scale(.46,.46)
+  g.fillStyle=mark.match(/<rect [^>]*fill="([^"]+)"/)[1]
+  g.beginPath();g.roundRect(0,0,96,96,14);g.fill()
+  for(const [,d,color] of mark.matchAll(/<path d="([^"]+)" fill="([^"]+)"/g)){
+    g.fillStyle=color
+    g.fill(new Path2D(d))
+  }
+  g.restore()
+  line('career-ops.org/map',494,67,'650 29px Inter',ink,-1)
+  g.textAlign='center'
+  line('The shared map of who’s hiring.',W/2,158,'720 72px Inter',ink,-3)
+  line('Built by the people looking.',W/2,232,'italic 61px Serif',orange,-.65)
+  const volume=meta.total>=2000000?'Millions of jobs':'Explore jobs'
+  line(volume+' · Free · No account',W/2,289,'500 31px Inter','#eee2d1',-.5)
+  return card.toBuffer('image/png')
 }
 
 // Reuse the browser's still camera and typography, including for crawlers without JS.

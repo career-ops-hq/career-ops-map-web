@@ -4,8 +4,13 @@ function placeSlug(text){
   return text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')
 }
+// A search can be literally “company” or “api”. Keep it in q instead of
+// generating a URL that could later resolve to a directory or employer.
+// Previously shared role paths remain readable by the origin.
+const reservedMapPaths=new Set(['company','companies','job','jobs','places','data','about','guide','api'])
 function mapPath(s,data,view,job){
-  const role=placeSlug(s.q)||'all-roles'
+  const slug=placeSlug(s.q)
+  const role=slug&&!reservedMapPaths.has(slug)?slug:'all-roles'
   const city=data.city
   const area=city?city.slug:s.country?'country-'+s.country.toLowerCase():s.remote?'remote':'world'
   const p=new URLSearchParams()
@@ -77,4 +82,9 @@ function postingCount(total,compact=false){
 function jobCountText(n,remote=false){
   return n.toLocaleString('en-US')+(remote?' remote':'')+(n===1?' job':' jobs')
 }
-if(typeof module!=='undefined')module.exports={placeSlug,mapPath,socialLinks,mapKey,postingCount,jobCountText}
+// Match the server title when a visitor returns from the explorer. Demo
+// and smaller catalogs must not advertise millions of jobs.
+function mapTitle(total){
+  return (total>=2_000_000?"Who's hiring: search millions of job postings":'The shared map of who’s hiring.')+' | career-ops Map'
+}
+if(typeof module!=='undefined')module.exports={placeSlug,mapPath,socialLinks,mapKey,postingCount,jobCountText,mapTitle}

@@ -74,6 +74,33 @@ try{
   const config=JSON.parse(home.match(/<script id="map-data" type="application\/json">(.*?)<\/script>/)[1])
   // These must be true before scripts run, including on a phone.
   const world=config.initial['']
+  function schema(html,path,kind='WebPage'){
+    assert.equal((html.match(/<h1(?:\s|>)/g)||[]).length,1,path)
+    const block=html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)
+    assert(block,path)
+    const graph=JSON.parse(block[1])['@graph']
+    const page=graph.find(x=>x['@id']===site+path)
+    assert.equal(page['@type'],kind)
+    const trail=graph.find(x=>x['@id']===page.breadcrumb['@id'])
+    assert.equal(trail.itemListElement.at(-1).item,page.url)
+    assert(!graph.some(x=>x['@type']==='JobPosting'||x.license))
+    return {page,graph}
+  }
+  const catalog=schema(home,'/map').graph.find(x=>x['@type']==='Dataset')
+  assert.equal(catalog.creator['@id'],site+'/#organization')
+  assert.equal(catalog.dateModified,world.meta.built)
+  assert.equal(catalog.isAccessibleForFree,true)
+  if(world.meta.total>=2000000)assert(home.includes('<title>Who&#39;s hiring: search millions of job postings | career-ops Map</title>'))
+  const card=new URL(home.match(/property="og:image" content="([^"]+)"/)[1])
+  assert.equal(card.origin,site)
+  assert.match(card.pathname,/^\/map-assets\/[a-f0-9]{24}-cover\.png$/)
+  assert(home.includes('name="twitter:image" content="'+card.href+'"'))
+  const social=await read(card.pathname)
+  assert.equal(social.h['content-type'],'image/png')
+  assert.match(social.h['cache-control'],/immutable/)
+  assert.equal(social.raw.readUInt32BE(16),1200)
+  assert.equal(social.raw.readUInt32BE(20),630)
+  if(world.meta.total>=2000000)assert(home.includes('Built by the people looking. Millions of job postings'))
   assert(home.includes('<a href="/map/companies">'))
   assert(home.includes('<a href="https://career-ops.org/" class="brand"'))
   assert(home.includes('id="catalogDay" datetime="'+world.meta.built.slice(0,10)+'"'))
@@ -90,7 +117,7 @@ try{
   // The host website handles this POST. Do not mount the Mac relay in
   // the public container, or let a preview fallback slip into the bundle.
   assert(home.includes('data-add-board'))
-  for(const label of ['/api/v1/companies','Good news!','Share this link','See its jobs'])assert(js.text().includes(label),label)
+  for(const label of ['/api/v1/companies','Good news!','saved for review','Share this link','See its jobs','waitlist?ref=map','setupWebTab'])assert(js.text().includes(label),label)
   assert.doesNotMatch(js.text(),/preview only|copy clean link/i)
   await read('/api/v1/companies',405,{},'POST')
   assert.doesNotMatch(js.text(),/api\/map-insights|MAP_DEMAND_|BLOB_READ_WRITE_TOKEN|map-owner\.pem/)
@@ -109,7 +136,12 @@ try{
   const sitemap=await read('/map-sitemap.xml'),directory=await read('/map/companies')
   assert(sitemap.h['content-type'].startsWith('application/xml'))
   assert.equal(directory.h['x-robots-tag'],'index, follow')
+  schema(directory.text(),'/map/companies','CollectionPage')
+  assert(directory.text().includes('property="og:image" content="'+card.href+'"'))
   const locations=new Set([...sitemap.text().matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]))
+  const dates=[...sitemap.text().matchAll(/<lastmod>(.*?)<\/lastmod>/g)].map(m=>m[1])
+  assert.equal(dates.length,locations.size)
+  assert(dates.every(date=>date===world.meta.built.slice(0,10)))
   assert(locations.has(site+'/map')&&locations.has(site+'/map/companies'))
   const {index}=bundle.companies
   assert.equal(locations.size,index.filter(x=>x.seo).length+2)
@@ -129,6 +161,9 @@ try{
     const row=await read(c.path)
     assert.equal(row.h['x-robots-tag'],c.seo?'index, follow':'noindex, nofollow')
     assert(row.text().includes('content="'+(c.seo?'index,follow':'noindex,nofollow')+'"'))
+    const {about}=schema(row.text(),c.path).page
+    assert.equal(about['@type'],'Organization')
+    assert.equal(about.name,c.name)
     assert(row.text().includes('href="'+site+c.path+'"'))
     assert(row.text().includes(site+c.path+'/preview.png?v='))
     if(c.total===1)assert(row.text().includes('jobs worldwide · 1 posting | career-ops Map'))
@@ -177,8 +212,9 @@ try{
   assert.equal((await read('/api/places?q=Madrid')).h['cache-control'],'no-store')
   const share=await read('/map/data-engineer/madrid')
   assert.equal(share.h['cache-control'],'no-store')
-  assert.equal(share.h['x-robots-tag'],'noindex, nofollow')
-  assert(share.text().includes('name="robots" content="noindex,nofollow"'))
+  assert.equal(share.h['x-robots-tag'],'noindex')
+  assert(share.text().includes('name="robots" content="noindex"'))
+  assert(!share.text().includes('application/ld+json'))
   assert(share.text().includes(site+'/map/data-engineer/madrid/preview.png'))
   const phrase=new URLSearchParams({remote:'1',entities:'[["role","Solutions Engineer"]]',v:config.version})
   const remote=(await read('/api/map?country=ES&city=2510911&'+phrase)).json()
