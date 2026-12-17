@@ -11,19 +11,34 @@ const shared=home+'/private-role/secret-city?q=private&job=123#explore?employer=
 const exclude='career-ops.map.excludeSearches'
 const sdk='/_vercel/insights/script.js'
 
-function visit(t,{url=shared,referrer,setup=()=>{}}={}){
+const tick=()=>new Promise(resolve=>setImmediate(resolve))
+const policy=value=>new Response(null,{headers:{'X-Map-Allow-Counts':value,'Cache-Control':'private, no-store'}})
+
+async function visit(t,{url=shared,referrer,setup=()=>{},hint,reply=()=>policy('1')}={}){
   const {window:w}=new JSDOM('<p id="searchPrivacy"></p>',{
     url,referrer,runScripts:'outside-only',pretendToBeVisual:true
   })
   t.after(()=>w.close())
+  const checks=[]
+  w.fetch=async(path,options)=>{
+    checks.push({path,options})
+    return reply()
+  }
   setup(w)
   const counter=w.eval(source+'\n;searchCounts')
-  return {w,counter,scripts:()=>w.document.querySelectorAll('script[src="'+sdk+'"]')}
+  if(hint)counter.observeHint(hint)
+  await new Promise(resolve=>w.addEventListener('load',resolve,{once:true}))
+  await tick()
+  return {w,counter,checks,scripts:()=>w.document.querySelectorAll('script[src="'+sdk+'"]')}
 }
 
-test('one fixed view per map document, including a search with sensitive terms in its path',t=>{
+test('one fixed view per map document, including a search with sensitive terms in its path',async t=>{
   for(const url of [home,home+'/',home+'?q=private#explore?city=123',shared]){
-    const {w,scripts}=visit(t,{url,referrer:'https://github.com/'})
+    const {w,scripts,checks}=await visit(t,{url,referrer:'https://github.com/'})
+    assert.equal(checks.length,1)
+    assert.equal(checks[0].path,'/map-country.json')
+    assert.deepEqual({...checks[0].options},{method:'HEAD',credentials:'omit',
+      cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',priority:'low'})
     assert.equal(scripts().length,1)
     const [script]=scripts()
     assert.equal(script.dataset.disableAutoTrack,'1')
@@ -50,21 +65,21 @@ test('one fixed view per map document, including a search with sensitive terms i
   assert.match(html.split('<link')[0],/<meta name="referrer" content="no-referrer">/)
 })
 
-test('private contexts, company traffic and sensitive referrers never load the SDK',t=>{
+test('private contexts, company traffic and sensitive referrers never load the SDK',async t=>{
   for(const url of ['http://127.0.0.1:3211/map','https://preview.vercel.app/map',
     'https://career-ops.org.example.com/map','http://career-ops.org/map',
     home+'/company/private',home+'/companies',home+'/role/area/preview.png']){
-    const {w,scripts}=visit(t,{url})
+    const {w,scripts}=await visit(t,{url})
     assert.equal(scripts().length,0,url)
     assert.equal(w.vaq,undefined)
   }
   for(const referrer of ['https://source.example/path','https://source.example/?q=secret',
     home+'?employer=secret']){
-    assert.equal(visit(t,{referrer}).scripts().length,0)
+    assert.equal((await visit(t,{referrer})).scripts().length,0)
   }
 })
 
-test('opt-outs, unavailable storage, prior identity or another SDK prevent the first request',t=>{
+test('opt-outs, unavailable storage, prior identity or another SDK prevent the first request',async t=>{
   for(const setup of [
     w=>w.localStorage.setItem(exclude,'yes'),
     w=>{w.careerOpsMapAnalytics=false},
@@ -75,19 +90,21 @@ test('opt-outs, unavailable storage, prior identity or another SDK prevent the f
     w=>w.localStorage.setItem('__va_attribution','{"userId":"demo"}'),
     w=>{w.va=()=>{}},w=>{w.vai=true},w=>{w.vaq=[]}
   ]){
-    const {scripts}=visit(t,{setup})
+    const {scripts,checks}=await visit(t,{setup})
+    assert.equal(checks.length,0)
     assert.equal(scripts().length,0,setup.toString())
   }
 })
 
-test('changes in privacy settings during the script download cancel the queued view',t=>{
+test('changes in privacy settings during the script download cancel the queued view',async t=>{
   for(const stop of [
     w=>w.document.querySelector('.insightsChoice input').click(),
+    w=>w.localStorage.setItem(exclude,'yes'), // another tab, before the storage event
     w=>w.dispatchEvent(new w.CustomEvent('map:consent',{detail:false})),
     w=>w.dispatchEvent(new w.StorageEvent('storage',{key:exclude,newValue:'yes'})),
     w=>Object.defineProperty(w.navigator,'globalPrivacyControl',{value:true})
   ]){
-    const {w,counter}=visit(t)
+    const {w,counter}=await visit(t)
     const filter=w.vaq[0][1]
     stop(w)
     assert.equal(counter.allowed(),false)
@@ -95,10 +112,32 @@ test('changes in privacy settings during the script download cancel the queued v
   }
 })
 
-test('a background tab or prerender must become visible before counting',t=>{
+test('a view rejected while hidden retries once on return unless excluded meanwhile',async t=>{
+  for(const optOut of [false,true]){
+    const {w,scripts}=await visit(t)
+    assert.equal(scripts().length,1)
+    const filter=w.vaq[0][1]
+    let active=false
+    Object.defineProperty(w.document,'visibilityState',{get:()=>active?'visible':'hidden'})
+    const views=[]
+    w.va=(type,view)=>{
+      assert.equal(type,'pageview')
+      assert.deepEqual({...view},{path:'/map',route:'/map'})
+      const clean=filter({type,url:shared})
+      if(clean)views.push(clean.url)
+    }
+    assert.equal(filter({type:'pageview',url:shared}),null)
+    if(optOut)w.localStorage.setItem(exclude,'yes')
+    for(active of [true,false,true])w.document.dispatchEvent(new w.Event('visibilitychange'))
+    assert.deepEqual(views,optOut?[]:[home])
+    assert.equal(scripts().length,1)
+  }
+})
+
+test('a background tab or prerender must become visible before counting',async t=>{
   for(const prerender of [true,false]){
     let active=false
-    const {w,scripts}=visit(t,{setup(w){
+    const {w,scripts}=await visit(t,{setup(w){
       Object.defineProperty(w.document,'visibilityState',{get:()=>prerender||active?'visible':'hidden'})
       Object.defineProperty(w.document,'prerendering',{get:()=>prerender&&!active})
     }})
@@ -106,6 +145,38 @@ test('a background tab or prerender must become visible before counting',t=>{
     active=true
     w.document.dispatchEvent(new w.Event('prerenderingchange'))
     w.document.dispatchEvent(new w.Event('visibilitychange'))
+    await tick()
     assert.equal(scripts().length,1)
   }
+})
+
+test('reuse the country response and respect an HTTP-only exclusion',async t=>{
+  for(const flag of ['0','1']){
+    const response=Response.json({country:'ES'},{headers:policy(flag).headers})
+    const {w,counter,checks,scripts}=await visit(t,{hint:Promise.resolve(response)})
+    assert.equal(checks.length,0)
+    assert.equal(scripts().length,Number(flag))
+    assert.equal(counter.allowed(),flag==='1')
+    assert.equal(w.document.querySelector('#searchPrivacy input').disabled,flag==='0')
+    // The map still needs this body to render its example.
+    assert.deepEqual(await response.json(),{country:'ES'})
+  }
+})
+
+test('no view when the private eligibility check fails or a preference changes in flight',async t=>{
+  for(const reply of [()=>policy('0'),()=>new Response(),()=>policy('unknown'),
+    ()=>new Response(null,{status:500,headers:policy('1').headers}),
+    ()=>new Response(null,{headers:{'X-Map-Allow-Counts':'1'}}),
+    ()=>{throw Error('offline')}]){
+    const {w,scripts,checks}=await visit(t,{reply})
+    assert.equal(checks.length,1)
+    assert.equal(scripts().length,0)
+    assert.equal(w.vaq,undefined)
+  }
+  const {promise,resolve}=Promise.withResolvers()
+  const {w,scripts}=await visit(t,{reply:()=>promise})
+  w.document.querySelector('#searchPrivacy input').click()
+  resolve(policy('1'))
+  await tick()
+  assert.equal(scripts().length,0)
 })

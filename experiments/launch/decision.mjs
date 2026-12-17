@@ -177,12 +177,20 @@ export async function checkDecision({w,d,$,js,wait,layout,type,ready,results,err
   $('#items .result').click()
   assert.equal($('.originalPosting').href,chosen[0].url)
   $('#contents .primary').click()
+  const completion=()=>$('.evaluationLinks button:last-child')
+  assert(completion().hidden)
   const original=clipboard
   $('#contents .copy').click()
   // The fake clipboard sees the write before the browser promise resolves.
   await wait(()=>clipboard!==original&&$('.copyEvaluation').textContent==='Copied ✓','single job handoff')
   assert.match(clipboard,/Use career-ops 2\.0/)
   assert.equal(JSON.parse(clipboard.slice(clipboard.indexOf('\n')+1)).url,chosen[0].url)
+  assert(!completion().hidden)
+  $('.scoreHelp').click()
+  $('#panelBack').click()
+  assert(!completion().hidden)
+  assert.equal($('.copyEvaluation').textContent,'Copied ✓')
+  assert(!js('device.evaluated'))
   $('.promptPreview').open=true
   $('.evaluationSetup').click()
   assert.equal($('#setupLocalTab').getAttribute('aria-selected'),'true')
@@ -192,8 +200,12 @@ export async function checkDecision({w,d,$,js,wait,layout,type,ready,results,err
   $('#panelBack').click()
   assert($('.promptPreview').open)
   assert.equal(d.activeElement,$('.evaluationSetup'))
+  assert(!completion().hidden)
   $('#panelBack').click()
   assert.equal(d.activeElement,$('.evaluateJob'))
+  $('.evaluateJob').click()
+  assert(completion().hidden)
+  $('#panelBack').click()
   assert.equal(own().length,1)
   await close()
   // The unplaced, single posting can be opened from map-only. Ordinary

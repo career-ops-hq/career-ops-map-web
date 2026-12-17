@@ -242,7 +242,10 @@ function detail(c,context,record=true,previous,restoreId){
     const assessment=node('section','','jobAssessment')
     const heading=node('h3','Is this job right for you?')
     const copy=node('p','Your agent compares this role with your CV and explains its 1–5 fit score.')
-    const evaluate=action('Evaluate with career-ops',()=>evaluateJob(c.url,c,returnToStep(back,'.evaluateJob'),true,ctx),'primary evaluateJob')
+    const evaluate=action('Evaluate with career-ops',()=>{
+      metric('evaluation_intent')
+      evaluateJob(c.url,c,returnToStep(back,'.evaluateJob'),ctx)
+    },'primary evaluateJob')
     evaluate.append(controlIcon('arrow'))
     assessment.append(heading,copy,evaluate)
     contents.append(shortlist.actions(c,back),assessment)
@@ -326,10 +329,11 @@ $('#explainScore').onclick=()=>explainScore()
 let reviewForEvaluation
 // Keep the job, guide and scoring help in the original dialog. Copying is
 // the only handoff. Never run an evaluation or infer completion from a copy.
-function evaluateJob(originalURL,card,back,record=true,context){
-  if(record)metric('evaluation_intent')
+function evaluateJob(originalURL,card,back,context,handoff={copied:false}){
   panel('Evaluate this job',back)
-  const again=()=>evaluateJob(originalURL,card,back,false,context)
+  // Only nested steps share this copy state. Opening an evaluation from a
+  // job starts a new handoff, even if the visitor chooses the same posting.
+  const again=()=>evaluateJob(originalURL,card,back,context,handoff)
   const summary=node('div','','evaluationJob')
   if(card.logo)summary.append(orgIcon({
     logo:(card.logo.startsWith('/map-icons/')?mapConfig.api:'')+card.logo,inset:card.brand?.inset
@@ -351,11 +355,9 @@ function evaluateJob(originalURL,card,back,record=true,context){
   help.setAttribute('role','status')
   const prompt=action('Copy for career-ops',async()=>{
     if(!await copy(request,{quiet:true}))return
+    handoff.copied=true
     metric('evaluation_prompt_copied')
-    if(!prompt.isConnected)return
-    prompt.textContent='Copied ✓'
-    help.textContent='Open your career-ops project and paste the instructions into your AI agent to start the evaluation.'
-    if(!device.evaluated)report.hidden=false
+    if(prompt.isConnected)showCopied()
   },'primary copy copyEvaluation')
   prompt.prepend(controlIcon('copy'))
   const preview=node('details','','promptPreview')
@@ -385,7 +387,13 @@ function evaluateJob(originalURL,card,back,record=true,context){
     e.currentTarget.textContent='Evaluation marked complete'
     e.currentTarget.disabled=true
   },'textLink')
+  function showCopied(){
+    prompt.textContent='Copied ✓'
+    help.textContent='Open your career-ops project and paste the instructions into your AI agent to start the evaluation.'
+    report.hidden=!!device.evaluated
+  }
   report.hidden=true
+  if(handoff.copied)showCopied()
   actions.append(report)
 }
 $('[data-github]').onclick=()=>metric('github_install_intent')

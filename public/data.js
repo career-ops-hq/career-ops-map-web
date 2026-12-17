@@ -80,7 +80,11 @@ async function readJSON(path,signal,confirmed=false){
     path=path.slice(0,split)
   }
   let res
-  try{res=await fetch(path,options)}
+  try{
+    const request=fetch(path,options)
+    if(path==='/map-country.json')searchCounts.observeHint(request)
+    res=await request
+  }
   catch(error){
     if(dynamic&&!signal?.aborted&&error.name!=='AbortError')mapHealth('busy')
     throw error

@@ -71,7 +71,9 @@ Hosts can enable weekly search counts. They are off by default in a new installa
 
 On `https://career-ops.org`, the [map](public/usage.js) uses Vercel Web Analytics to estimate daily visitors. Opening the map or a shared search sends at most one page view for `/map` when the tab becomes visible. The URL sent to Analytics omits the original path, query and fragment. The company directory and company profiles are excluded. Changing a filter, opening a job or copying a shortlist sends no Analytics event.
 
-[Vercel](https://vercel.com/docs/analytics/privacy-policy) processes request metadata to estimate visitors, including the browser, device and approximate country. A referring site may also be visible. Vercel discards the visitor session after 24 hours. The map sets no analytics cookies and keeps weekly search counts separate. The same browser signals and exclusion setting apply to future visits and searches. Local demos, previews and other hosts never load this script.
+The map checks your exclusion setting, Do Not Track and Global Privacy Control before loading Analytics. The [server](server.mjs) also checks the HTTP headers, so a signal can reach the map even when JavaScript cannot see it. If the map cannot confirm that visits are allowed, it skips the page view. Local demos, previews and other hosts never load this script.
+
+[Vercel](https://vercel.com/docs/analytics/privacy-policy) processes request metadata to estimate visitors, including the browser, device and approximate country. A referring site may also be visible. Vercel discards the visitor session after 24 hours. The map sets no analytics cookies and keeps weekly search counts separate.
 
 ### What people look for and where employers are hiring
 

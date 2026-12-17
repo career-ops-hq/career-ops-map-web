@@ -132,7 +132,17 @@ try{
     const row=await read('/map-country.json',200,{'x-vercel-ip-country':country})
     assert.equal(row.json().country,expected)
     assert.equal(row.h['cache-control'],'private, no-store')
+    assert.equal(row.h['x-map-allow-counts'],'1')
   }
+  for(const headers of [{},{dnt:'1'},{'sec-gpc':'1'},{dnt:'0, 1'},{dnt:'0'}]){
+    for(const method of ['GET','HEAD']){
+      const row=await read('/map-country.json',200,headers,method)
+      assert.equal(row.h['x-map-allow-counts'],headers.dnt?.includes('1')||headers['sec-gpc']?'0':'1')
+      assert.equal(row.h['cache-control'],'private, no-store')
+      if(method==='HEAD')assert.equal(row.bytes,0)
+    }
+  }
+  assert.equal(h['x-map-allow-counts'],undefined)
   const sitemap=await read('/map-sitemap.xml'),directory=await read('/map/companies')
   assert(sitemap.h['content-type'].startsWith('application/xml'))
   assert.equal(directory.h['x-robots-tag'],'index, follow')

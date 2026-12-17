@@ -286,7 +286,7 @@ const EntitySearch=(()=>{
     const picked=[],chunks=[]
     const empty={picked:[],chunks:[]}
     // A final state abbreviation in "Portland, OR" is not a disjunction.
-    const statement=rest.replace(/,\s*OR$/,'')
+    const statement=rest.replace(/,\s*OR$/i,'')
     if(!rest||rest.length>160||/\b(?:no|not|without|sin|except|excepto|menos|or|o)\b/i.test(statement)||/["*]/.test(rest))return empty
     const request=remoteRequest(rest)||localRequest(rest)
     if(request)rest=request.rest
