@@ -58,6 +58,10 @@ if(process.env.MAP_DEMAND_PUBLIC_KEY&&!usage)console.warn('Private search counts
 const classify=usage&&searchDimensions({terms:published.demandTerms?.(),companies:identities,places:cityDB,
   countries:published.initial[''].countries.map(c=>c.code)})
 const sizes=usage&&new WeakMap()
+// A prepared result needs no worker tokens, but a burst of repeated reads
+// should not skew the weekly report. Limit only the observations, after
+// successful delivery. The address stays in this process's bounded bucket.
+const countLimit=usage&&quota(40,40)
 const searches=searchService(published.indexBytes,undefined,perf)
 const responses=responseCache(192,12*1024*1024,perf?.count,usage&&((body,result)=>{
   if(Number.isSafeInteger(result.matches))sizes.set(body,result.matches)
@@ -111,6 +115,12 @@ async function send(req,res,bytes,type,key){
   }
   res.end(req.method==='HEAD'?undefined:bytes)
 }
+// The browser may send a preference only as a request header. Use the same
+// rule for visit eligibility and search counts, including repeated headers.
+function excludesCounts(headers){
+  return [headers.dnt,headers['sec-gpc']].some(value=>value&&/(?:^|,)\s*1\s*(?:,|$)/.test(value))
+}
+
 // Tests call the same handler without binding a socket. Start with private headers
 // and opt in to public caching only on verified routes.
 export async function serveMap(req,res){
@@ -136,8 +146,7 @@ export async function serveMap(req,res){
       if(status){res.writeHead(status);return res.end()}
       // The marker is deliberately excluded from cache keys, workers and
       // shared links. Both browser signals also work without any client UI.
-      confirmed=usage&&url.pathname==='/api/map'&&req.headers.dnt!=='1'&&
-        req.headers['sec-gpc']!=='1'&&isResultsRequest(params)
+      confirmed=usage&&url.pathname==='/api/map'&&!excludesCounts(req.headers)&&isResultsRequest(params)
       params.delete('action')
       url.search=params.toString()
     }
@@ -189,8 +198,15 @@ export async function serveMap(req,res){
     const audio=/^\/audio\/map-ambient-loop\.(webm|m4a)$/.exec(url.pathname)
     if(audio)return sendAudio(req,res,audio[1],read('public/audio/map-ambient-loop.'+audio[1]))
     if(url.pathname==='/map-country.json'){
+      // This response is private even when the map HTML is served from a CDN.
+      // A HEAD request can check the policy without looking up a country.
+      res.setHeader('Cache-Control','private, no-store')
+      res.setHeader('X-Map-Allow-Counts',excludesCounts(req.headers)?'0':'1')
+      if(req.method==='HEAD'){
+        res.writeHead(200,{'Content-Type':'application/json'})
+        return res.end()
+      }
       const country=container?container.country(req):process.env.MAP_PREVIEW_COUNTRY
-      if(container)res.setHeader('Cache-Control','private, no-store')
       return await send(req,res,published.assets.get(published.hints[country])||'{}','application/json')
     }
     if(container&&url.pathname==='/map-sitemap.xml'){
@@ -348,6 +364,7 @@ export async function serveMap(req,res){
       // timing includes compression, but not the user's network or rendering.
       if(confirmed)res.once('finish',()=>{
         if(res.statusCode!==200)return
+        try{countLimit(client)}catch{return}
         const elapsed=performance.now()-started
         try{
           // Pre-encoded popular examples bypass the usual object encoder.

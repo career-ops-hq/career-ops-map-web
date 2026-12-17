@@ -55,7 +55,11 @@ function socialLinks(mapURL,text){
 function mapKey(input){
   const p=new URLSearchParams(input)
   const keys=['q','entities','scope','employer','org','week','remote','from','exact','since','insights','count']
-  if(p.get('cities')==='world')keys.push('cities')
+  if(p.get('cities')==='world'){
+    keys.push('cities')
+    // The animation's strongest 40 cities can never satisfy a Cities tab.
+    if(p.get('pulses')==='1')keys.push('pulses')
+  }
   else if(p.get('discover')==='1')keys.push('discover')
   else{
     keys.push('country','city')

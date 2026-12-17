@@ -93,7 +93,7 @@ export function withPostingFacts(data){
   stamp(data.featured)
   return data
 }
-function engine(){
+export function searchIndex(){
   return index??=resultsIndex(db,searchColumns(),cityDB,coords,meta)
 }
 const hasWords=db.prepare('select 1 from words where words match ? limit 1')
@@ -114,7 +114,7 @@ function withLiterals(q,titleOnly,extra){
 // titles, so there is no need to expand unmatched fragments or rank job lists.
 export function titleReach(title){
   const {expr}=keywordQuery(title,true)
-  const index=engine()
+  const index=searchIndex()
   const {total,countries}=index.facets(index.select(expr,0,withLiterals(title,true,null)))
   return {total,markets:countries.length}
 }
@@ -152,9 +152,16 @@ function search(params){
   if(extra)terms.push(...extra.terms)
   extra=withLiterals(q,titleOnly,extra)
   const expr=terms.join(' AND ')
-  const index=engine()
+  const index=searchIndex()
   const selection=index.select(expr,since,extra)
-  if(params.get('cities')==='world')return index.region(selection,'').local
+  if(params.get('cities')==='world'){
+    const local=index.region(selection,'').local
+    // The globe consumes the same ordering as the Cities tab, including
+    // its id tie-break. Avoid transferring every city and the dictionary
+    // to light just the first 40. Never truncate the cached full result.
+    if(params.get('pulses')==='1')return {places:local.places.slice(0,40).map(({id,lat,lon,n})=>({id,lat,lon,n}))}
+    return local
+  }
   if(params.get('discover')==='1')return index.discover(selection)
   const code=params.get('country')||''
   const offset=Math.min(meta.total,Math.max(0,parseInt(params.get('offset'))||0))
@@ -166,10 +173,11 @@ function search(params){
   const compare=params.get('compare')
   const other=compare&&cityDB.place(compare)
   if(compare&&city&&(!other||city.id===other.id))throw Error('Choose two different cities')
+  if(countOnly&&!city)return {matches:index.count(selection,code)}
   // A city link already names its country. A saved alert or insight needs
   // neither a fresh country scan nor a full set of map markers.
   if(city&&!radius&&(countOnly||insights)){
-    const ids=index.inCity(selection.ids,city,countOnly&&other)
+    const ids=index.selectedCity(selection,city,countOnly&&other)
     return countOnly?{matches:ids.length}:index.insights(ids,selection)
   }
   const showPlaces=iso.includes(code)&&(!countOnly&&!insights||!!radius)

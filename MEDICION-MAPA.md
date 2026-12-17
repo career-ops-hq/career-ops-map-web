@@ -2,6 +2,26 @@
 
 El informe responde a tres preguntas. ¿Qué profesiones, empresas y zonas busca la gente? ¿Dónde faltan resultados? ¿Cuánto tarda en responder el buscador? La unidad es una **búsqueda que llegó al servidor**, nunca una persona. La instalación inicial tiene desactivada la recogida de recuentos.
 
+## Visitas al mapa en Vercel
+
+En el proyecto de Vercel que sirve **career-ops.org** abre **Analytics** y selecciona la ruta **/map** en producción. La web principal recibe la medición del navegador aunque otro despliegue sirva el mapa. El recuento empieza cuando se publica la integración. Los registros HTTP anteriores permiten estudiar solicitudes, pero no reconstruir visitantes únicos.
+
+- **Páginas vistas.** [El navegador](public/usage.js) solicita el script del mismo dominio al hacerse visible la portada o una búsqueda compartida. Desactiva la navegación automática y permite una sola vista por documento. Una recarga puede sumar otra. El directorio, las fichas de empresa y las previsualizaciones quedan fuera.
+- **Visitantes.** [Vercel](https://vercel.com/docs/analytics/privacy-policy) estima visitantes mediante una huella temporal derivada de la petición. La sesión caduca a las 24 horas. El navegador, el dispositivo, el país aproximado de la conexión y el sitio de procedencia pueden aparecer en el panel. El país elegido en una búsqueda pertenece al informe de demanda y puede ser distinto.
+- **Privacidad.** El filtro [beforeSend](https://vercel.com/docs/analytics/redacting-sensitive-data) sustituye la dirección entera por `https://career-ops.org/map`. Una búsqueda compartida puede llevar texto incluso en la ruta. La página desactiva la cabecera de referencia de los recursos y omite la medición cuando la referencia externa incluye una ruta o parámetros. El SDK descarta las referencias internas. Si el navegador impide comprobar el almacenamiento o ya existe una identidad de Analytics, se omite la vista.
+- **Exclusiones.** El mapa comprueba la preferencia local, GPC, Do Not Track y la señal del anfitrión antes de solicitar el script y al procesar el evento. Una exclusión posterior no borra vistas anteriores. Bloquear el script deja operativo el buscador. El mapa no activa cookies de Analytics ni eventos personalizados.
+- **Cabeceras HTTP.** El [servidor](server.mjs) también comprueba `DNT` y `Sec-GPC` en la respuesta privada de `/map-country.json`. El mapa reutiliza esa petición. Si no empezó o se canceló al cambiar de escena, pide solo las cabeceras mediante `HEAD` una vez tras la carga. Una denegación explícita nunca provoca un reintento. El proxy debe conservar ambas señales, `Cache-Control: private, no-store` y `X-Map-Allow-Counts`. Solo el valor `1` en una respuesta correcta y sin almacenamiento permite cargar Analytics. El valor `0`, un error o la ausencia de esa cabecera impiden el envío de la vista. Comprueba ambos métodos con y sin cada señal al cambiar de proxy.
+
+Si el navegador impide leer el almacenamiento, el mapa omite la vista y mantiene el control de los recuentos semanales en la pestaña actual. DNT y GPC excluyen ambos recuentos.
+
+Una denegación impide medir la vista durante toda la vida de ese documento. Si cambia la señal HTTP y una nueva respuesta privada confirma el cambio, las búsquedas posteriores pueden volver a contar. El servidor comprueba la señal en cada petición. Si el navegador permite leer una exclusión guardada pero impide eliminarla, el control permanece marcado y explica qué ha ocurrido.
+
+Para evitar que una ráfaga distorsione el informe, cada proceso del servidor admite hasta 40 observaciones seguidas por dirección de red y recupera 40 por minuto. El límite se aplica también a los resultados precalculados. Al agotarse, el usuario sigue recibiendo los resultados disponibles. La dirección solo interviene en el límite en memoria y queda fuera del informe.
+
+El panel y el informe privado tienen coberturas y unidades distintas. Las visitas carecen de un identificador común con las búsquedas. Dividir los recuentos semanales entre las visitas no permite calcular la proporción de visitantes que buscó empleo.
+
+Para comprobar la integración sin enviar datos, ejecuta `node --test test/pageviews.test.mjs test/usage.test.mjs`. En pruebas de navegador intercepta las solicitudes a `/_vercel/insights/` antes de abrir la página. Comprueba el cuerpo y las cabeceras de la vista, incluidos los enlaces con ruta, parámetros y fragmento. Los cambios de escena y de filtro deben dejar el número de vistas en uno.
+
 ## Abrir el informe en el equipo propietario
 
 Usa un checkout de confianza con las dependencias instaladas. Para sincronizar producción necesitas la CLI de Vercel con acceso al proyecto y la clave privada original en este equipo. Define MAP_REPORT_PROJECT y MAP_REPORT_SCOPE en tu terminal con los nombres de tu proyecto y equipo. En macOS, el siguiente comando sincroniza, genera los tres ficheros y abre el HTML en Chrome.

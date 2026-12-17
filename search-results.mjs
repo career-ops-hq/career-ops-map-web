@@ -39,7 +39,12 @@ export function resultsIndex(db,columns,cityDB,coords,meta){
     if(hit)return hit
     const set=matching(expr,extra,columns.spellings)
     const area=geo.areaMask(extra)
-    // An edition has dense ids. Allocate the unfiltered range once, lazily.
+    // A prepared country count and most country pages can use a market
+    // total and its postings directly. Defer the dense array of all ids
+    // (four bytes per job) until a query actually needs the whole range.
+    if(!set.sql&&!area&&!since&&!extra?.age&&!extra?.countries?.length){
+      return selections.put(key,{key,worldwide:true,facets:columns.worldFacets,get ids(){return allIds()}},0)
+    }
     let ids
     if(!set.sql&&area&&!extra.regions.length)ids=cityIds(extra.cities)
     else{
@@ -56,21 +61,32 @@ export function resultsIndex(db,columns,cityDB,coords,meta){
   function facets(selection){
     return selection.facets??=geo.facets(selection)
   }
+  function marketSize(selection,cc){
+    const data=facets(selection)
+    return cc==='XX'?data.unplaced:data.countries.find(c=>c.code===cc)?.n||0
+  }
+  // A country count for the unfiltered catalog needs no posting list.
+  // Keep the normal filtered path for scoped, multi-country city links.
+  function count(selection,cc){
+    if(selection.worldwide)return cc?marketSize(selection,cc):meta.total
+    return region(selection,cc,false).ids.length
+  }
   function region(selection,cc,withCities=true){
     if(!cc&&!withCities)return selection
     const key=cc+'|'+selection.key
     let result=regions.get(key)
     if(!result){
-      let ids=selection.ids
-      if(cc&&ids===world){
-        // Most countries have a small posting list. FTS can read just their
-        // ids, whereas very large lists are cheaper to filter in memory.
-        const n=cc==='XX'?facets(selection).unplaced:facets(selection).countries.find(c=>c.code===cc)?.n||0
-        if(n<ids.length/10){
+      let ids
+      if(cc&&selection.worldwide){
+        // Sparse markets are cheaper to read from the index. Above about
+        // one posting in 128, the compact geography scan wins locally.
+        // Neither path has to create a second array of every job id.
+        const n=marketSize(selection,cc)
+        if(n<meta.total/128){
           const tag=cc==='XX'?'unplaced':'c'+cc
           ids=Uint32Array.from(readIds(db,{sql:'select rowid from words where words match ? order by rowid',args:['tags:'+tag]}))
-        }else ids=geo.inCountry(ids,cc,n)
-      }else ids=geo.inCountry(ids,cc)
+        }else ids=geo.marketIds(cc,n)
+      }else ids=geo.inCountry(selection.ids,cc)
       result={key,ids}
     }
     if(withCities&&!result.local)result.local=geo.cities(result.ids,cc,selection)
@@ -89,8 +105,11 @@ export function resultsIndex(db,columns,cityDB,coords,meta){
     const ids=km===100?area.cards:subset(area.cards,(_,i)=>area.bands[i]<=km,area.totals[km])
     return {ids,towns:area.towns,totals:area.totals}
   }
+  function selectedCity(selection,place,other){
+    return selection.worldwide?cityIds(other?[place.id,other.id]:[place.id]):inCity(selection.ids,place,other)
+  }
   function compare(selection,place){
-    const ids=inCity(selection.ids,place)
+    const ids=selectedCity(selection,place)
     let n=0
     for(const id of ids)n+=remote[id]
     return {...place,n:ids.length,remote:n}
@@ -100,10 +119,10 @@ export function resultsIndex(db,columns,cityDB,coords,meta){
       employers:summary.discovery(selection.ids),version:meta.version}
   }
   function insights(ids,selection){
-    if(ids===selection.ids)return selection.insights??=summary.insights(ids)
+    if(ids===(selection.worldwide?world:selection.ids))return selection.insights??=summary.insights(ids)
     return summary.insights(ids)
   }
   const featured=ids=>ids.find(id=>start[id+1]-start[id]>1)
-  return {select,facets,region,nearby,compare,discover,featured,page,
-    inCity,insights,employers:summary.employers}
+  return {select,facets,count,region,nearby,compare,discover,featured,page,
+    inCity,selectedCity,insights,employers:summary.employers}
 }

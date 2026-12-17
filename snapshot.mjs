@@ -35,6 +35,16 @@ function generate(){
   }
   const example=world.countries.find(p=>markets[p.code]?.places.length)||world.countries[0]||all.countries[0]
   const country=example?.code
+  // The country payload already carries the cities. Include just the
+  // missing fields for the comparison's first page, never a site-wide
+  // list of cards. The primary market is already in the landing HTML.
+  for(const [code,market] of Object.entries(markets)){
+    if(!market.place.n||code===country)continue
+    const role=world.countries.some(p=>p.code===code)
+    const key=links.mapKey({...(role?filters:{}),country:code})
+    const {matches,cards,local}=search(new URLSearchParams(key))
+    market.sample={key,version:meta.version,matches,cards,mapped:local.mapped}
+  }
   if(country){
     const local=save(initial,{...filters,country})
     const city=local.local.places[0]?.id
@@ -52,7 +62,10 @@ function generate(){
   save(popular,{remote:1})
   save(popular,{entities:JSON.stringify([['mode','hybrid']])})
   save(popular,{discover:1})
-  for(const country of ['US','ES'])save(popular,{country})
+  // Global hiring trends and unplaced jobs are catalog views available
+  // directly from the map. Neither depends on a visitor's search history.
+  save(popular,{insights:1})
+  for(const country of ['US','ES','XX'])save(popular,{country})
   return {initial,popular,markets,country}
 }
 

@@ -39,12 +39,42 @@ test('offer distinct occupations and respect a place, its country and its radius
   assert.equal(plans('teacher within 50 km of Madrid')[0].radius,'50')
   assert.deepEqual(plans('teacher in London, Spain'),[])
 })
+test('city qualifiers distinguish a country from a US state and preserve ambiguity',()=>{
+  const places=rows.concat([
+    {type:'country',name:'Canada',cc:'CA',value:'CA',aliases:['CA']},
+    {type:'region',name:'California',cc:'US',value:'US.CA'},
+    {type:'region',name:'Oregon',cc:'US',value:'US.OR'},
+    {type:'region',name:'New York',cc:'US',value:'US.NY'},
+    {type:'city',name:'New York City',cc:'US',region:'New York',value:'6'},
+    {type:'city',name:'San Francisco',cc:'US',region:'California',value:'7'},
+    {type:'city',name:'Portland',cc:'US',region:'Oregon',value:'8'},
+    {type:'city',name:'London',cc:'US',region:'California',value:'9'}
+  ].map(index))
+  const cities=q=>interpretations('Teacher in '+q,()=>places,places).map(entries=>filters(entries).city)
+  assert.deepEqual(cities('San Francisco, CA'),['7'])
+  assert.deepEqual(cities('San Francisco, California'),['7'])
+  assert.deepEqual(cities('San Francisco, NY'),[])
+  assert.deepEqual(cities('New York, NY'),['6'])
+  assert.deepEqual(cities('Portland, OR'),['8'])
+  assert.deepEqual(cities('Portland, or'),['8'])
+  assert.deepEqual(cities('Portland, Or'),['8'])
+  assert.deepEqual(cities('London, CA'),['3','9'])
+  assert.deepEqual(cities('London or Madrid'),[])
+  assert.deepEqual(cities('London OR Portland, or'),[])
+  assert.deepEqual(plans('teacher in London UK'),plans('teacher in London, UK'))
+  assert.deepEqual(plans('teacher in Madrid Spain'),plans('teacher in Madrid, Spain'))
+  assert.deepEqual(plans('teacher in Madrid UK'),[])
+  assert.deepEqual(plans('teacher in Madrid Spain tomorrow'),[])
+})
 test('remote eligibility, listing country, employers and residual terms stay distinct',()=>{
   assert.deepEqual(plans('trabajo en remoto desde España'),[{from:'ES'}])
   assert.deepEqual(plans('remote jobs from Spain'),[{from:'ES'}])
   assert.deepEqual(plans('remote jobs in Spain'),[{remote:'1',country:'ES'}])
   assert.deepEqual(plans('ingeniera de datos en remoto desde España'),[{from:'ES',entities:'[["role","Data engineer"]]'}])
   assert.deepEqual(plans('jobs at Acme'),[{employer:'Acme',exact:'1'}])
+  assert.deepEqual(plans('empleo en Acme en España'),[{employer:'Acme',exact:'1',country:'ES'}])
+  assert.deepEqual(plans('empleo en Acmec en España'),[])
+  assert.deepEqual(plans('empleo en Madrid'),plans('jobs in Madrid'))
   assert.deepEqual(plans('Staff Platform Artist in Spain'),[{q:'Staff Platform Artist',country:'ES'}])
   assert.deepEqual(plans('Python engineer in Spain'),[{country:'ES',entities:'[["role","Python engineer"]]'}])
   assert.deepEqual(plans('Unknown software engineer in Spain'),[{country:'ES',q:'Unknown software engineer'}])
@@ -54,6 +84,16 @@ test('remote eligibility, listing country, employers and residual terms stay dis
     assert.deepEqual(plans(q),[],q)
 })
 test('never propose a country because a programming language lost punctuation',()=>{
+  for(const name of ['C++ developer','C# engineer','F# developer','.NET developer']){
+    const input=name+' in Spain'
+    // Even a skill alias matching the normalized token cannot erase "++".
+    const extra=rows.concat(index({type:'skill',name:name.split(' ')[0]}))
+    const [entries]=interpretations(input,()=>extra,extra)
+    assert.deepEqual(filters(entries),{q:name,country:'ES'})
+    assert.equal(model.submission(0,[{entries,count:15}]),'choose')
+    assert.equal(model.submission(1,[{entries,count:15}]),'literal')
+    assert.equal(model.submission(0,[{entries,count:0}]),'literal')
+  }
   for(const q of ['C++','C#','F#','.NET','.NET Core','Go']){
     assert(rank(rows,q).every(e=>e.type==='skill'),q)
     assert.deepEqual(plans(q),[])
@@ -74,13 +114,19 @@ test('a suggested search never replaces an existing constraint or makes an impli
   assert.equal(refine([{...uk,radius:'50'}],[{...uk,radius:'25'}]),undefined)
   assert.deepEqual(filters(refine([uk],[{type:'text',name:'Kotlin'}],true)),{country:'GB',city:'2',q:'Kotlin',scope:'title'})
 })
-test('Enter keeps positive literals, typos and unresolved words, and never swaps cities',()=>{
+test('Enter prioritizes explicit filters over scattered words, keeps typos and never swaps cities',()=>{
   const read=(text,counts)=>model.interpretations(text,()=>rows,rows).map((entries,i)=>({entries,count:counts[i]}))
   const madrid=read('ingeniero de datos en madrid',[63,0])
   assert.equal(madrid.length,2)
   assert.equal(model.submission(0,madrid),'open')
-  assert.equal(model.submission(3,madrid),'literal')
-  assert.equal(model.submission(0,read('ingeniero de datos en Madrid',[0,0])),'literal')
+  assert.equal(model.submission(3,madrid),'open')
+  assert.equal(model.submission(3,read('ingeniero de datos en Madrid',[0,0])),'literal')
+  assert.equal(model.submission(3,read('ingeniero de datos en Madrid',[63,1])),'choose')
+  assert.equal(model.submission(3,read('Data engineer in Madird',[63,0])),'literal')
+  assert.equal(model.submission(3,read('Unusual job in Madrid',[63,0])),'literal')
+  assert.equal(model.submission(3,read('Acme in Spain',[0])),'open')
+  assert.equal(model.submission(3,read('Acme in Spain',[])),'literal')
+  assert.equal(model.submission(0,read('ingeniero de datos en Madrid',[0,0])),'open')
   assert.equal(model.submission(0,read('ingeniero de datos en Madrid',[0,2])),'choose')
   assert.equal(model.submission(0,read('ingeniero de datos en Madrid',[63,2])),'choose')
   assert.equal(model.submission(0,read('ingeniero de datos en Madrid',[63])),'choose')
@@ -88,6 +134,83 @@ test('Enter keeps positive literals, typos and unresolved words, and never swaps
   assert.equal(model.submission(0,read('Data engineer in Madird',[63,0])),'literal')
   assert.equal(model.submission(0,read('Unusual job in Madrid',[63,0])),'literal')
   assert.equal(model.submission(undefined,madrid),'literal')
+})
+
+test('known roles retain seniority across languages and introductions',()=>{
+  const actual=text=>plans(text,'ES')[0]
+  const role=name=>({city:'4',country:'ES',entities:JSON.stringify([['role',name]])})
+  for(const name of ['ingeniero de datos senior','ingeniera sénior de datos','Senior data engineer',
+    'Sr. Data Engineer','ing. de datos sr.','busco trabajo en ingeniería de datos senior',
+    'Busco un empleo como ingeniera de datos sénior','quiero trabajar de ingeniero de datos sénior',
+    'I am looking for a job as Senior data engineer']){
+    assert.deepEqual(actual(name+' en Madrid'),role('Senior data engineer'),name)
+  }
+  assert.deepEqual(actual('junior data engineer in Madrid'),role('Junior data engineer'))
+  assert.deepEqual(actual('ingeniero de datos senior de plataforma en Madrid'),
+    {city:'4',country:'ES',q:'ingeniero de datos senior de plataforma'})
+  assert.equal(model.anyLevel('Sr. Data Engineer'),'Data engineer')
+  assert.equal(model.anyLevel('Senior Project Manager'),'Project manager')
+  assert.equal(model.anyLevel('Senior PM'),undefined)
+  assert.equal(model.anyLevel('Senior Data Engineer - Platform'),undefined)
+  assert.equal(model.anyLevel('Lead'),undefined)
+})
+test('explicit remote residence, employer region and preferences require a review',()=>{
+  const read=q=>interpretations(q,()=>rows,rows)
+  const target={from:'ES',entities:'[["role","Senior data engineer"]]'}
+  for(const q of [
+    'Soy ingeniera de datos sénior, vivo en Madrid, España y quiero trabajar en remoto para empresas europeas, preferiblemente con Python.',
+    'Vivo en Madrid y busco trabajo en remoto como ingeniero de datos senior para empresas europeas, preferiblemente con Python.',
+    'I am a senior data engineer, I live in Madrid, Spain and want to work remotely for European companies, ideally with Python.',
+    'Senior data engineer remote from Spain for European companies, preferably with Python'
+  ]){
+    const plans=read(q)
+    assert.deepEqual(plans.map(filters),[target,{...target,entities:'[["role","Senior data engineer"],["skill","Python"]]'}],q)
+    const note=plans[0].find(e=>e.type==='from').review
+    assert.equal(note.employers,'Europe')
+    assert.equal(note.prefer,'Python')
+    assert.equal(model.submission(undefined,plans.map(entries=>({entries,count:7}))),'choose')
+    assert(!JSON.stringify(filters(plans[0])).includes('Madrid'))
+  }
+  assert.deepEqual(read('Data engineer remote from London').map(a=>filters(a).from),['CA','GB'])
+  assert.equal(read('Data engineer remote from London, UK')[0].find(e=>e.type==='from').review.city,'London')
+  for(const q of ['Data engineer from Madrid','Data engineer remote from Madird',
+    'Data engineer remote from Spain, ideally with something unknown',
+    'Soy alguien, vivo en Madrid y quiero trabajar en remoto','I am a data engineer, I live in London and do not want to work remotely']){
+    assert.deepEqual(read(q),[],q)
+  }
+})
+test('a stated home city suggests where to look without assuming remote eligibility',()=>{
+  const expected=plans('data engineer in Madrid')
+  for(const q of ['Soy ingeniera de datos y vivo en Madrid','I am a data engineer, I live in Madrid.',
+    'Vivo en Madrid y busco trabajo como ingeniero de datos','Vivo en Madrid, soy ingeniero de datos']){
+    const options=interpretations(q,()=>rows,rows)
+    assert.deepEqual(options.map(filters),expected,q)
+    assert(options.every(entries=>entries.some(e=>e.review?.local)))
+    assert.equal(model.submission(undefined,options.map(entries=>({entries,count:7}))),'choose')
+  }
+  for(const q of ['Soy alguien y vivo en Madrid','Soy ingeniero de datos y vivo en Madird',
+    'Vivo en Madrid y soy Acme','Soy ingeniera de datos y vivo en Madrid o Londres']){
+    assert.deepEqual(plans(q),[],q)
+  }
+})
+
+test('explicit locations can precede a job title and single keywords keep their spelling',()=>{
+  assert.deepEqual(plans('ofertas en Madrid para ingenieras de datos'),plans('data engineer in Madrid'))
+  assert.deepEqual(plans('jobs in Madrid for data engineers'),plans('data engineer in Madrid'))
+  assert.deepEqual(plans('ofertas en Madrid para Acme'),plans('jobs at Acme in Madrid'))
+  assert.deepEqual(plans('Busco trabajo en prácticas en Madrid'),plans('prácticas en Madrid'))
+  const entries=interpretations('administrativo en Madrid',()=>rows,rows,'ES')[0]
+  assert.deepEqual(filters(entries),{city:'4',country:'ES',q:'administrativo'})
+  assert.equal(model.submission(0,[{entries,count:2}]),'choose')
+  assert.equal(model.submission(1,[{entries,count:2}]),'choose')
+  assert.equal(model.submission(2,[{entries,count:2}]),'literal')
+  assert.equal(model.submission(0,[{entries,count:0}]),'literal')
+  const local=interpretations('administrativa en Madrid',()=>rows,rows,'ES')[0]
+  const alt=model.localTitles(local)
+  assert.deepEqual(filters(alt.next),{city:'4',country:'ES',entities:'[["role","Administrativa"],["role","Administrativo"]]'})
+  assert.equal(filters(local).q,'administrativa')
+  assert.equal(model.localTitles(interpretations('administrativa in London',()=>rows,rows)[0]),undefined)
+  assert.equal(model.localTitles(interpretations('otra cosa en Madrid',()=>rows,rows)[0]),undefined)
 })
 
 test('a missing preposition is a request for confirmation, never an automatic filter',()=>{
@@ -111,6 +234,10 @@ test('a missing preposition is a request for confirmation, never an automatic fi
   const option={entries:proposed[0],count:67}
   assert.equal(model.submission(0,[option]),'choose')
   assert.equal(model.submission(1,[option]),'literal')
+  const alias={entries:pair('ingeniero de datos Madrid','ES')[0],count:63}
+  assert.equal(model.submission(1,[alias]),'choose')
+  assert.equal(model.submission(63,[alias]),'literal')
+  assert.equal(model.submission(80,[alias]),'literal')
   assert.equal(model.submission(0,[{...option,count:0}]),'literal')
   assert.equal(model.submission(0,[{entries:proposed[0]}]),'literal')
   for(const name of ['Data Engineer Madrid','data engineer MADRID'])

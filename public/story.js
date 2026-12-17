@@ -237,7 +237,9 @@ async function updateStory(custom,opts={}){
     // Prepare new city lights alongside the market, keeping the previous
     // results visible until the replacement is ready. Countries can stand alone.
     const refresh=!!(custom&&currentChapter===1&&!opts.cc&&atlas.opening)
-    const cityLights=()=>get({...global,cities:'world'}).then(result=>strongestCities(result.places)).catch(()=>[])
+    // An older origin can ignore pulses and still return the complete
+    // list. Keep the local cap and an independent array for the focus city.
+    const cityLights=()=>get({...global,cities:'world',pulses:1}).then(result=>strongestCities(result.places)).catch(()=>[])
     const [market,ready]=await Promise.all([
       localExample(world,global,example,destination,get,controller.signal),
       refresh&&world.total?cityLights():null
@@ -325,6 +327,29 @@ function restoreRole(){
 roleEntry.onkeydown=e=>{
   if(e.key==='Escape'){restoreRole();roleEntry.blur()}
 }
+// Countries can overlap and some postings have no mapped country. Count
+// distinct mapped cards by subtraction, never by summing the map labels.
+function searchFootprint({countries,total,unplaced}){
+  if(!countries.length)return ' · No country mapped yet'
+  const many=countries.length>1
+  const place=many?' across '+fmt(countries.length)+' countries and territories':' in '+countries[0].name
+  return unplaced?' · '+fmt(total-unplaced)+' mapped'+place:place
+}
+// Vary the two examples in the caption without changing any employer
+// identity, filter, job count or URL. Keep the actual posting's spelling.
+function hiringSample(cards){
+  const sample=[],shown=new Set()
+  for(const card of cards||[]){
+    const name=card.company?.trim()
+    if(!name||name.length+sample.join(' and ').length>35)continue
+    const key=name.toLowerCase().replace(/,?\s+(?:gmbh|inc|llc|ltd|limited|s\.?a|s\.?l)\.?$/,'').trim()
+    if(shown.has(key))continue
+    shown.add(key)
+    sample.push(name)
+    if(sample.length===2)break
+  }
+  return sample
+}
 function presentSearch(query,model){
   const {world,global,example,widen}=model
   const qualifiers=[global.remote&&'Remote',global.week&&'Past 7 days',global.from&&'Remote from '+countryName(global.from)].filter(Boolean)
@@ -337,17 +362,8 @@ function presentSearch(query,model){
     caption.textContent='No matches for “'+query+'”. Try a broader title or choose a role below.'
   }else{
     const jobs=fmt(world.total)+(world.total===1?' job':' jobs')
-    const count=world.countries.length
-    const markets=count>1?' across '+fmt(count)+' countries and territories':count?' in '+world.countries[0].name:''
-    // The response already contains real matches. Do not fetch a separate
-    // marketing list or imply that the sampled firms are the biggest employers.
-    const names=[...new Set((world.cards||[]).map(c=>c.company?.trim()).filter(Boolean))]
-    const sample=[]
-    for(const name of names){
-      if(name.length+sample.join(' and ').length<=35)sample.push(name)
-      if(sample.length===2)break
-    }
-    caption.replaceChildren(node('strong',jobs),document.createTextNode(markets+'.'))
+    const sample=hiringSample(world.cards)
+    caption.replaceChildren(node('strong',jobs),document.createTextNode(searchFootprint(world)+'.'))
     if(sample.length)caption.append(node('span',sample.join(' and ')+(sample.length>1?' are':' is')+' hiring.','roleProof'))
   }
   $('#cityRole').textContent=widen?'All roles':roleLabel

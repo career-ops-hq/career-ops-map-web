@@ -39,13 +39,31 @@ export function geography(columns,cityDB,coords){
   const order=geos.map((_,i)=>i).sort((a,b)=>geos[a]<geos[b]?-1:geos[a]>geos[b]?1:0)
   const isRecent=ages.map(d=>+(d>=0&&d<=6))
   const coverage=new Map()
-  function inCountry(ids,cc,expected){
-    if(!cc)return ids
+  function countryMask(cc){
     if(!coverage.has(cc)){
       coverage.set(cc,Uint8Array.from(markets,codes=>cc==='XX'?!codes.length:codes.includes(cc)))
     }
-    const included=coverage.get(cc)
-    return subset(ids,id=>included[geo[id]],expected)
+    return coverage.get(cc)
+  }
+  function inCountry(ids,cc){
+    if(!cc)return ids
+    const included=countryMask(cc)
+    return subset(ids,id=>included[geo[id]])
+  }
+  // The unfiltered edition has consecutive ids and exact country counts.
+  // For a large market, walk the compact geography column directly. Write
+  // the candidate id first, then advance by the membership bit (0 or 1).
+  // Rejected rows reuse the same slot. One spare slot handles trailing
+  // non-members after the last accepted job. Never expose that slot.
+  function marketIds(cc,n){
+    const included=countryMask(cc),ids=new Uint32Array(n+1)
+    let written=0
+    for(let id=1;id<geo.length;id++){
+      ids[written]=id
+      written+=included[geo[id]]
+    }
+    if(written!==n)throw Error('Country count differs from the search index')
+    return ids.subarray(0,n)
   }
 
   // Resolve the union of cities and regions once, outside the card loop.
@@ -189,5 +207,5 @@ export function geography(columns,cityDB,coords){
     for(const km of [25,50,100])totals[km]=towns.reduce((n,p)=>p.km<=km?n+p.extra:n,0)
     return {towns,totals,cards:Uint32Array.from(cards),bands:Uint8Array.from(bands)}
   }
-  return {facets,inCountry,areaMask,inArea,cities,inCity,neighborhood,markets}
+  return {facets,inCountry,marketIds,areaMask,inArea,cities,inCity,neighborhood,markets}
 }

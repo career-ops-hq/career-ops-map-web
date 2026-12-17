@@ -17,14 +17,18 @@ const EntitySearch=(()=>{
   const key=e=>e.type+'='+String(e.value??e.name)
   const labels={org:'Company',company:'Company',city:'City',region:'Region',country:'Country',role:'Job title',skill:'In title',mode:'Work mode',age:'Date posted',text:'Keywords',since:'First seen',from:'Remote from'}
   const aliases={__proto__:null,
-    'data engineer':['ingeniero de datos','ingeniera de datos','ingenieria de datos'],
-    'software engineer':['swe','ingeniero de software','ingeniera de software','programador'],
-    'machine learning engineer':['mle','ml engineer'], 'product manager':['pm','jefe de producto'],
-    'project manager':['pm','jefe de proyecto'],'data scientist':['cientifico de datos','cientifica de datos'],
-    'data analyst':['analista de datos'],'nurse':['enfermera','enfermero','enfermeria'],
+    'data engineer':['ingeniero de datos','ingeniera de datos','ingenieria de datos','ing de datos','ingenieros de datos','ingenieras de datos','data engineers'],
+    'software engineer':['swe','ingeniero de software','ingeniera de software','ing de software','programador'],
+    'machine learning engineer':['mle','ml engineer','ingeniero de machine learning','ingeniera de machine learning'],
+    'product manager':['pm','jefe de producto','jefa de producto','responsable de producto'],
+    'project manager':['pm','jefe de proyecto','jefa de proyecto','gestor de proyectos','gestora de proyectos'],
+    'data scientist':['cientifico de datos','cientifica de datos'],
+    'data analyst':['analista de datos','analistas de datos','data analysts'],
+    'nurse':['enfermera','enfermero','enfermeria','enfermeras','enfermeros','nurses'],
     'registered nurse':['rn'],'sales development representative':['sdr'],'account executive':['ae'],
-    'chief technology officer':['cto'],'frontend developer':['front end developer'],
-    'backend developer':['back end developer'],'user experience':['ux'],'user interface':['ui'],
+    'chief technology officer':['cto'],'frontend developer':['front end developer','desarrollador frontend','desarrolladora frontend','desarrollador front end','desarrolladora front end'],
+    'backend developer':['back end developer','desarrollador backend','desarrolladora backend','desarrollador back end','desarrolladora back end'],
+    'user experience':['ux'],'user interface':['ui'],
     'artificial intelligence':['ai','ia','inteligencia artificial'],'machine learning':['ml'],
     'python':['py'],'javascript':['js'],'typescript':['ts'],'kubernetes':['k8s'],
     'catalonia':['cataluña','catalunya'],'andalusia':['andalucía'],'basque country':['país vasco','euskadi'],
@@ -54,13 +58,18 @@ const EntitySearch=(()=>{
     'Recruiter':['reclutador','reclutadora'],'Financial analyst':['analista financiero','analista financiera'],
     'Business analyst':['analista de negocio'],'Office manager':['responsable de oficina'],
     'Administrative assistant':['auxiliar administrativo','auxiliar administrativa'],
-    'Marketing':['mercadotecnia'],'Logistics':['logística'],'Consultant':['consultor','consultora'],
+    'Marketing':['mercadotecnia'],'Digital marketing':['marketing digital'],
+    'Logistics':['logística'],'Consultant':['consultor','consultora'],
     'Graphic designer':['diseñador gráfico','diseñadora gráfica'],
     'Product designer':['diseñador de producto','diseñadora de producto'],
     'Civil engineer':['ingeniero civil','ingeniera civil'],'Architect':['arquitecto','arquitecta'],
     'Web developer':['desarrollador web','desarrolladora web'],
     'Security engineer':['ingeniero de seguridad','ingeniera de seguridad'],
-    'Support engineer':['ingeniero de soporte','ingeniera de soporte']
+    'Support engineer':['ingeniero de soporte','ingeniera de soporte'],
+    'Solutions Engineer':['ingeniero de soluciones','ingeniera de soluciones'],
+    'Fullstack developer':['desarrollador full stack','desarrolladora full stack','full stack developer'],
+    'Sales manager':['responsable de ventas','gerente de ventas','jefe de ventas','jefa de ventas'],
+    'Developer':['desarrollador','desarrolladora']
   }
   const roleTerms=new Map(Object.entries(occupations).map(([name,terms])=>[norm(name),terms]))
   // The publisher seeds these titles. The browser can recognize their
@@ -74,6 +83,12 @@ const EntitySearch=(()=>{
   // matches teaching positions. Curate the reverse direction separately.
   const spanishTitles=new Map([
     ['nurse',['enfermera','enfermero']],
+    ['waiter',['camarero','camarera']],['waitress',['camarero','camarera']],
+    // A title written as "Administrativo/a" is indexed as two words,
+    // not as "Administrativa". Keep the pairs explicit. Changing the
+    // last letter blindly would break words such as "recepcionista".
+    ...[['administrativo','administrativa'],['dependiente','dependienta'],
+      ['operario','operaria'],['becario','becaria']].flatMap(pair=>pair.map(term=>[term,pair])),
     ...['lawyer','cook','cashier','receptionist','driver','delivery driver',
       'electrician','plumber','dentist','physiotherapist','psychologist'].map(k=>[k,roleTerms.get(k)])
   ])
@@ -84,9 +99,9 @@ const EntitySearch=(()=>{
   // location. Keep every other filter, including work eligibility, verbatim.
   // A "Remote from Spain" tag alone does not locate the job in Spain.
   function localTitles(list){
-    const roles=list.filter(e=>e.type==='role'),places=list.filter(e=>geo.includes(e.type))
+    const roles=list.filter(e=>e.type==='role'||e.type==='text'),places=list.filter(e=>geo.includes(e.type))
     if(roles.length!==1||places.length!==1||places[0].cc!=='ES'||places[0].type==='region'||
-      list.some(e=>e.approximate||e.type==='text'))return
+      list.some(e=>e.approximate||e.type==='text'&&!e.singleTerm))return
     const forms=spanishForms(roles[0].value??roles[0].name)
     if(!forms)return
     const next=list.flatMap(e=>e===roles[0]?forms:[e])
@@ -199,17 +214,101 @@ const EntitySearch=(()=>{
   function symbol(input){
     return input.toLowerCase().match(/\b(?:c\+\+|c#|f#)|\.net\b/)?.[0]
   }
+  // Compose one level with a complete, known role. Indexing every spelling
+  // of every level in each shard would make even unrelated lookups heavier.
+  // Keep both meanings of abbreviations such as PM. Unrecognised modifiers
+  // (including specialisations) must remain part of the original text.
+  const knownTitles=new Map()
+  for(const name of coreRoles)for(const term of names({type:'role',name})){
+    if(!knownTitles.has(term))knownTitles.set(term,[])
+    knownTitles.get(term).push(name)
+  }
+  const levels=new Map([['senior','Senior'],['sr','Senior'],['junior','Junior'],['jr','Junior'],
+    ['staff','Staff'],['principal','Principal'],['lead','Lead']])
+  function withLevel(text){
+    const words=norm(text).split(' ')
+    const i=words.findIndex(w=>levels.has(w))
+    if(i<0||i>0&&i!==words.length-1&&words[i+1]!=='de')return
+    const level=levels.get(words.splice(i,1)[0])
+    return knownTitles.get(words.join(' '))?.map(name=>({
+      type:'role',name:level+' '+name[0].toLowerCase()+name.slice(1),terms:[norm(text)]
+    }))
+  }
+  // Used only to *offer* a broader search after a verified zero. Do not
+  // turn a specialised title (e.g. "Senior data engineer – platform") or
+  // an ambiguous abbreviation into a different job.
+  function anyLevel(title){
+    const [level,...rest]=norm(title).split(' ')
+    const roles=knownTitles.get(rest.join(' '))
+    if(levels.has(level)&&roles?.length===1)return roles[0]
+  }
+  // A place of residence is a clue, not permission to assume a commute.
+  // Propose the location for review only after two explicit clauses.
+  // As with a remote request, the full sentence stays in the dialog.
+  function localRequest(input){
+    const first=input.match(/^(?:soy|trabajo como|i am|i['’]m|i work as) (?:(?:un|una|an?) )?([^,]{2,72}?)[,.]? (?:y |and )?(?:vivo en|resido en|i live in|i['’]m based in|based in) (.{2,72}?)\.?$/i)
+    const home=first?null:input.match(/^(?:vivo en|resido en|i live in) (.{2,72}?)(?:, |,? (?:y|and) )(?:soy|busco (?:un )?(?:trabajo|empleo) como|quiero trabajar como|i am|i['’]m) (?:(?:un|una|an?) )?([^,]{2,72}?)\.?$/i)
+    if(first||home){
+      const rest=first?first[1]+' in '+first[2]:home[2]+' in '+home[1]
+      return {rest,review:{local:true}}
+    }
+  }
+  // A base city tells us where someone can work from, not where an
+  // employer is based. Parse only complete clauses. Keep optional skills
+  // and employer geography separate from filters that this catalog can
+  // verify. The dialog must present these limits before applying a plan.
+  function remoteRequest(input){
+    if(!/\b(?:remot[eo]s?|remota|remotely|teletrabajo)\b/i.test(input))return
+    let rest=input.replace(/\.$/,'')
+    const review={}
+    const prefer=rest.match(/,?\s+(?:preferiblemente (?:con|en)|a ser posible con|ideally (?:with|using)|preferably with)\s+([\p{L}\d.+# -]{1,36})$/iu)
+    if(prefer){
+      review.prefer=prefer[1]
+      rest=rest.slice(0,prefer.index)
+    }
+    const employer=rest.match(/\s+(?:para empresas (europeas|de europa|de la ue)|for (european|eu)(?:-based)? companies)$/i)
+    if(employer){
+      review.employers=/\b(?:ue|eu)\b/i.test(employer[0])?'EU':'Europe'
+      rest=rest.slice(0,employer.index)
+    }
+    const profile=rest.match(/^(?:soy|trabajo como|i am|i['’]m|i work as)\s+(?:(?:un|una|an?)\s+)?([^,]{2,72}?)[,.]?\s+(?:(?:y |and )?(?:vivo en|resido en|i live in|i['’]m based in|based in))\s+(.+?)(?:,?\s+(?:y |and )?)(?:(?:quiero trabajar|busco (?:un )?(?:trabajo|empleo)) en remoto|busco teletrabajo|(?:i )?want to work remotely|(?:i['’]m )?looking for remote work)$/i)
+    const home=rest.match(/^(?:vivo en|resido en)\s+([^,]{2,65}?),?\s+(?:y )?(?:busco (?:un )?(?:trabajo|empleo)|quiero trabajar) en remoto como (.{2,72})$/i)
+    if(profile||home){
+      review.profile=true
+      rest=profile?profile[1]+' remote from '+profile[2]:home[2]+' remote from '+home[1]
+    }
+    if((review.profile||prefer||employer)&&/\b(?:desde|from)\s+/i.test(rest))return {rest,review}
+  }
   // Split only at explicit qualifiers. A failed parse always leaves the user's
   // literal query available. In particular "not remote" is not a Remote filter.
   function phrase(raw){
     let rest=raw.trim().replace(/\s+/g,' '),radius='',explicit=false
     const picked=[],chunks=[]
     const empty={picked:[],chunks:[]}
-    if(!rest||rest.length>160||/\b(?:no|not|without|sin|except|excepto|menos|or|o)\b/i.test(rest)||/["*]/.test(rest))return empty
-    const lead=/^(?:busco\s+|buscar\s+|looking for\s+)?(?:(?:ofertas?(?: de (?:trabajo|empleo))?|trabajos?|empleos?)(?: de| como)?|jobs?(?: for)?)\s+/i
+    // A final state abbreviation in "Portland, OR" is not a disjunction.
+    const statement=rest.replace(/,\s*OR$/i,'')
+    if(!rest||rest.length>160||/\b(?:no|not|without|sin|except|excepto|menos|or|o)\b/i.test(statement)||/["*]/.test(rest))return empty
+    const request=remoteRequest(rest)||localRequest(rest)
+    if(request)rest=request.rest
+    const lead=/^(?:(?:busco|buscar|(?:i am |i['’]m )?looking for) )?(?:(?:una? )?(?:ofertas?(?: de (?:trabajo|empleo))?|trabajos?|empleos?)(?: de| como)?|(?:a )?jobs?(?: for| as)?) /i
     function trimJobWords(){
       const prior=rest
-      rest=rest.replace(lead,'').replace(/\s+jobs?$/i,'').trim()
+      rest=rest.replace(lead,'').replace(/^(?:busco|buscar|quiero trabajar(?: de| como)?|looking for) /i,'').replace(/\s+jobs?$/i,'').trim()
+      // "Ofertas en Madrid para enfermeros" puts the job after the
+      // place. Keep "para" as the employer marker for other names.
+      if(rest!==prior){
+        const area=rest.match(/^(en|in) (.+?) (?:para|for) (.+)$/i)
+        if(area&&(knownTitles.has(norm(area[3]))||withLevel(area[3])))rest=area[3]+' '+area[1]+' '+area[2]
+      }
+      if(rest!==prior)rest=rest.replace(/^(?:en )?(remot[oa]|h[ií]brid[oa]) como /i,'$1 ')
+      // The first "en" in "busco trabajo en ventas en Madrid" introduces
+      // a field. In "busco trabajo en Madrid" it introduces the city.
+      if(rest!==prior&&/^en /i.test(rest)){
+        const field=rest.slice(3).split(/\s+(?:en|desde|con|para|cerca de)\s+/i)[0]
+        // Keep "en prácticas" in the person's own language rather
+        // than treating prácticas as an unknown employer or city.
+        if(knownTitles.has(norm(field))||withLevel(field)||norm(field)==='practicas')rest=rest.slice(3)
+      }
       if(rest!==prior)explicit=true
     }
     trimJobWords()
@@ -241,48 +340,50 @@ const EntitySearch=(()=>{
       if(!text)continue
       if(pre||radius){
         const location=text.match(/^([^,]+),\s*([^,]+)$/)
-        if(location&&(!pre||['in','en','near','cerca de'].includes(pre))){
+        if(location&&(!pre||['in','en','near','cerca de','from','desde'].includes(pre))){
           text=location[1].trim()
           qualifier=location[2]
         }
       }
-      chunks.push({text,pre,qualifier})
+      chunks.push({text,pre,qualifier,singleTerm:/^\p{L}{3,}$/u.test(parts[i].trim())})
     }
-    return {picked,chunks,radius,explicit}
+    return {picked,chunks,radius,explicit,review:request?.review}
   }
   // These are also the only phrase shards the controller needs to prefetch.
   function partsFor(input){
     return phrase(input).chunks.slice(0,4).flatMap(c=>[c.text,c.qualifier].filter(Boolean))
   }
   // A phrase without "in" or "en" is only a possible split. Check it
-  // after a literal zero. Never drop a trailing word to make a plan fit.
+  // after a literal zero or for a known multiword alias. Never drop a word.
   // The full title and place still have to exist in this edition.
-  const titlePrefixes=new Set(coreRoles.flatMap(name=>names({type:'role',name})))
   function shorthand(input,parsed=phrase(input)){
     if(symbol(input))return
     if(parsed.chunks.length!==1)return
     const [{text,pre,qualifier}]=parsed.chunks
     if(pre||qualifier||!/^[\p{L}\p{M} '’,-]+$/u.test(text))return
     const whole=norm(text)
-    if(titlePrefixes.has(whole))return
+    if(knownTitles.has(whole)||withLevel(whole))return
     const words=text.split(' ')
     if(words.length>10)return
     // Prefer "sales engineer" to "sales" and require a word boundary.
     for(let i=words.length-1;i>=Math.max(1,words.length-4);i--){
       const title=words.slice(0,i).join(' ').replace(/,$/,'')
-      if(title.includes(',')||!titlePrefixes.has(norm(title))&&!/\b(?:developer|engineer|analyst|manager)$/i.test(title))continue
+      if(title.includes(','))continue
+      const term=norm(title),roles=knownTitles.get(term)||withLevel(term)?.map(e=>e.name)
+      if(!roles&&!/\b(?:developer|engineer|analyst|manager)$/i.test(title))continue
       const place=words.slice(i).join(' ')
       if(place.includes(',')||norm(place).length<2)return
-      return {...parsed,implicit:whole,chunks:[{text:title},{text:place,pre:'in'}]}
+      const alias=i>=2&&roles?.length===1&&norm(roles[0])!==term
+      return {...parsed,implicit:whole,alias,chunks:[{text:title},{text:place,pre:'in'}]}
     }
   }
   const geo=['city','country','region']
   // Exact matches first. If the first two letters are wrong, the current shard
   // cannot help. Fall back to the already-downloaded seed for one edit only.
-  function resolve(text,types,lookup,seed,cc=''){
+  function resolve(text,types,lookup,seed,cc='',allowed){
     const q=norm(text)
     if(!q||symbol(text))return []
-    const relevant=e=>types.includes(e.type)&&(!cc||e.cc===cc)
+    const relevant=e=>types.includes(e.type)&&(!cc||e.cc===cc)&&(!allowed||allowed(e))
     const rows=lookup(q)
     const exact=rows.filter(e=>relevant(e)&&e.terms.includes(q))
     let matches=exact
@@ -303,36 +404,79 @@ const EntitySearch=(()=>{
       (b.n||b.weight||0)-(a.n||a.weight||0))
     return result.slice(0,3).map(e=>exact.length?e:{...e,approximate:true})
   }
+  // Match a qualifier against the city's actual market before truncating
+  // the list of homonyms. "CA" may be Canada or California. If both fit
+  // the city, keep both choices and let the normal ambiguity rules apply.
+  function qualifiedCities(text,qualifier,lookup,seed){
+    const suffix=norm(qualifier)
+    const regions=lookup(suffix).filter(e=>e.type==='region'&&e.terms.includes(suffix))
+    if(/^[a-z]{2}$/.test(suffix)){
+      const state=seed.find(e=>e.type==='region'&&e.value==='US.'+suffix.toUpperCase())
+      if(state)regions.push(state)
+    }
+    const market=resolve(qualifier,['country'],lookup,[])[0]
+    const matchesRegion=e=>regions.some(r=>r.cc===e.cc&&r.name===e.region)
+    const allowed=e=>matchesRegion(e)||market?.cc===e.cc
+    if(!market&&!regions.length)return []
+    return resolve(text,['city'],lookup,seed,'',allowed).map(e=>
+      market?.approximate&&!matchesRegion(e)?{...e,approximate:true}:e)
+  }
+  // Accept "London UK" without a comma only when the city and country
+  // both match exactly. The country seed is already local. Looking up
+  // the shorter city uses the same prefix shard as the original phrase.
+  function withCountrySuffix(text,lookup,seed){
+    const q=norm(text)
+    if(!q.includes(' '))return []
+    for(let i=q.indexOf(' ');i!==-1;i=q.indexOf(' ',i+1)){
+      const suffix=q.slice(i+1)
+      const country=seed.find(e=>e.type==='country'&&e.terms.includes(suffix))
+      if(!country)continue
+      const cities=resolve(q.slice(0,i),['city'],lookup,[],country.cc).filter(e=>!e.approximate)
+      if(cities.length)return cities
+    }
+    return []
+  }
   // Return distinct readings, not a union of unrelated jobs. The menu presents
   // them separately. Spelling fixes always need explicit confirmation.
   function interpretations(input,lookup,seed=[],country='',parsed=phrase(input)){
-    const {picked,chunks,radius,explicit,implicit}=parsed
+    const {picked,chunks,radius,explicit,implicit,review}=parsed
     if(chunks.length>4||!chunks.length&&!picked.length)return []
     // Preserve a multiword title or employer intact, even if its ending
     // looks like a city or a two-letter country code.
     if(implicit&&lookup(implicit).some(e=>e.terms.includes(implicit)))return []
     const from=chunks.some(c=>['from','desde'].includes(c.pre))
     if(from&&!picked.some(e=>e.value==='remote'))return []
+    // Both tables are part of the small seed. Never guess a preferred
+    // skill or use the person's city as a hard posting location.
+    const skill=review?.prefer&&seed.find(e=>e.type==='skill'&&e.terms.includes(norm(review.prefer)))
+    if(review?.prefer&&!skill)return []
     // Remote eligibility uses its own catalog tags. A country filter instead
     // describes where the job is listed and can give a very different result.
     let plans=[picked.filter(e=>!from||e.value!=='remote')],hasCity=false
-    for(const {text,pre,qualifier} of chunks){
+    for(const chunk of chunks){
+      const {text,pre,qualifier}=chunk
       const eligible=['from','desde'].includes(pre)
       const location=!!radius&&chunks.length===1||pre&&['in','en','near','cerca de'].includes(pre)
-      const types=eligible?['country']:['at','para'].includes(pre)?['org','company']:
+      const types=eligible?qualifier?['city']:['country','city']:['at','para'].includes(pre)?['org','company']:
         ['con','with'].includes(pre)?['skill']:location?radius||qualifier?['city']:geo:
         ['role','org','company','skill']
-      const qualified=qualifier&&resolve(qualifier,['country'],lookup,[])[0]
-      const cc=qualifier?qualified?.cc:location?country:''
-      if(qualifier&&!cc)return []
-      let choices=resolve(text,types,lookup,seed,cc)
+      const cc=location?country:''
+      let choices=qualifier?qualifiedCities(text,qualifier,lookup,seed):
+        (types.includes('role')&&!symbol(text)?withLevel(text):null)??resolve(text,types,lookup,seed,cc)
+      if(!choices.length&&!qualifier&&!implicit&&(location||eligible))
+        choices=withCountrySuffix(text,lookup,seed).filter(e=>!cc||e.cc===cc)
+      // In "empleo en Banco Santander en España" the first "en"
+      // introduces a company. Only consider an exact employer when
+      // a job introduction was present and a place did not match.
+      if(!choices.length&&explicit&&!radius&&pre==='en'&&!qualifier&&chunk===chunks[0])
+        choices=resolve(text,['org','company'],lookup,seed)
       if(implicit){
         if(!choices.length||choices.some(e=>e.approximate||!(location?['city','country']:['role']).includes(e.type)))return []
-        choices=choices.map(e=>({...e,implicit:true}))
+        choices=choices.map(e=>({...e,implicit:true,alias:parsed.alias}))
       }
       // A rare title may miss the top-title dictionary. Accept a known skill
       // followed by a profession without stripping words or assuming seniority.
-      if(!choices.length&&!pre&&!location&&chunks.length>1){
+      if(!choices.length&&!pre&&!location&&chunks.length>1&&!symbol(text)){
         const skill=text.match(/^(.+) (engineer|developer|architect|analyst|consultant|designer|specialist|administrator)$/i)?.[1]
         if(skill&&text.length<=80&&lookup(norm(skill)).some(e=>e.type==='skill'&&e.terms.includes(norm(skill)))){
           choices=[{type:'role',name:text}]
@@ -340,10 +484,22 @@ const EntitySearch=(()=>{
       }
       if(!choices.length){
         if(pre||location||chunks.length===1&&!picked.length)return []
-        choices=[{type:'text',name:text}]
+        choices=[{type:'text',name:text,singleTerm:chunk.singleTerm}]
       }
-      if(qualified?.approximate)choices=choices.map(e=>({...e,approximate:true}))
-      if(eligible)choices=choices.map(e=>({type:'from',value:e.cc,cc:e.cc,name:'Remote from '+e.name,approximate:e.approximate}))
+      if(eligible){
+        const byCountry=new Map()
+        for(const e of choices){
+          if(byCountry.has(e.cc))continue
+          const city=e.type==='city'
+          const market=city?seed.find(row=>row.type==='country'&&row.cc===e.cc):e
+          if(!market||city&&e.approximate)continue
+          const note=city||review?{city:city?e.name:'',employers:review?.employers,prefer:skill?.name}:undefined
+          byCountry.set(e.cc,{type:'from',value:e.cc,cc:e.cc,name:'Remote from '+market.name,approximate:e.approximate,review:note})
+        }
+        choices=[...byCountry.values()]
+        if(!choices.length)return []
+      }
+      if(review?.local&&location)choices=choices.map(e=>({...e,review}))
       if(radius&&choices[0].type==='city'){
         hasCity=true
         choices=choices.map(e=>({...e,radius}))
@@ -353,7 +509,13 @@ const EntitySearch=(()=>{
       plans=choices.flatMap(e=>plans.map(plan=>e.type==='text'?[e,...plan]:[...plan,e])).slice(0,3)
     }
     if(radius&&!hasCity)return []
-    return plans.filter(plan=>{
+    const valid=plans.filter(plan=>{
+      if(review){
+        if(plan.some(e=>e.type==='text'||e.approximate))return false
+        if(review.local){
+          if(plan.length!==2||!plan.some(e=>e.type==='role')||!plan.some(e=>geo.includes(e.type)))return false
+        }else if(!from)return false
+      }
       const dimensions=plan.map(e=>geo.includes(e.type)?'area':group(e.type)).filter(g=>g!=='skill')
       if(new Set(dimensions).size!==dimensions.length)return false
       if(plan.length>1||explicit||chunks[0]?.pre)return true
@@ -362,6 +524,10 @@ const EntitySearch=(()=>{
       // Suggest a single translated title only for a known alias.
       return first?.type==='role'&&first.terms.includes(norm(input))&&norm(first.name)!==norm(input)
     })
+    // A preference is not a requirement. Offer title-only skill matching
+    // as an explicit second option, never as a silent replacement.
+    if(skill&&valid.length===1&&!valid[0].some(e=>e.type==='skill'))valid.push([...valid[0],skill])
+    return valid
   }
   // The legacy pure API is kept for callers that inspect the primary suggestion.
   function interpret(input,lookup){return interpretations(input,lookup)[0]||[]}
@@ -458,18 +624,62 @@ const EntitySearch=(()=>{
     const n=record[i]
     if(Number.isSafeInteger(n)&&n>=0&&n<=total)return n
   }
-  // Only an empty literal can take the shortcut. A known title and a place
-  // are strong evidence. Never silently fix a typo, infer an occupation from
-  // a company or switch to a different city because it has more openings.
+  // Describe a loose title match without another API request. This is
+  // evidence about the words, never an assertion about the job or the CV.
+  // In an OR group, one continuous match is enough to suppress the note.
+  function separatedTitle(title,entities,pairs){
+    if(!entities)return
+    const roles=JSON.parse(entities).filter(([type])=>type==='role')
+    if(!roles.length)return
+    function fold(value){
+      let text=' '+norm(value)+' '
+      for(const [a,b] of pairs)text=text.replaceAll(' '+b+' ',' '+a+' ')
+      return text
+    }
+    const full=fold(title)
+    let loose
+    for(const [,role] of roles){
+      if(role.includes('*')||symbol(role))return
+      const query=fold(role)
+      if(full.includes(query))return
+      const tokens=query.trim().split(' ')
+      if(tokens.length>1&&tokens.every(w=>full.includes(' '+w+' ')))loose??=role
+    }
+    return loose
+  }
+  // FTS can find "sales", "in" and "Madrid" in three unrelated fields.
+  // A verified, fully parsed request can be stronger than those matches.
+  // Keep the text route for partial parses, spelling guesses and
+  // failures to obtain a reliable count. Uncertain splits require a choice.
   function submission(matches,plans){
-    if(matches!==0||!plans?.length)return 'literal'
+    if(plans?.[0]?.entries.some(e=>e.review))return 'choose'
+    if(matches==null||plans?.[0]?.count==null)return 'literal'
     const first=plans[0]
-    // A translated title is a different filter, even if it is the only
-    // interpretation with jobs. Require an explicit selection.
-    if(first.translated)return 'choose'
-    if(first.entries.some(e=>e.implicit))return first.count>0?'choose':'literal'
-    if(!first.entries.some(e=>e.type==='role')||!first.entries.some(e=>['country','city','from'].includes(e.type)))return 'literal'
-    if(first.entries.some(e=>e.approximate||['text','org','company'].includes(e.type)))return 'literal'
+    const entries=first.entries
+    if(first.translated)return !matches&&first.count>0?'choose':'literal'
+    if(entries.some(e=>e.implicit)){
+      // A translated role can be much broader than scattered literal
+      // matches. Only suggest the split if it adds results. Always ask.
+      const offer=!matches||entries.some(e=>e.implicit&&e.alias)
+      return offer&&first.count>matches?'choose':'literal'
+    }
+    if(entries.some(e=>e.approximate))return 'literal'
+    const place=entries.some(e=>geo.includes(e.type)||e.type==='from')
+    const text=entries.find(e=>e.type==='text')
+    // Keep C++ / C# / F# / .NET and single terms missing from the
+    // dictionary as keywords. Do not infer a role from a partial title.
+    if(text){
+      const intact=text.singleTerm||!matches&&symbol(text.name)
+      return place&&intact&&first.count>matches?'choose':'literal'
+    }
+    const mode=entries.some(e=>e.type==='mode')
+    const company=entries.some(e=>group(e.type)==='company')
+    if(!place&&!mode&&!company)return 'literal'
+    // Never invent an opening outside the requested employer or city.
+    // A zero at the intersection is a valid result, with explicit ways
+    // to widen the search. An empty role translation is weaker evidence.
+    const intersection=company&&(place||mode)
+    if(!first.count&&matches&&!intersection)return 'literal'
     if(plans.length>1){
       const signature=entries=>entries.filter(e=>e.type!=='city').map(key).join('|')
       const city=first.entries.find(e=>e.type==='city')
@@ -477,8 +687,11 @@ const EntitySearch=(()=>{
         p.entries.find(e=>e.type==='city')?.name!==city.name))return 'choose'
       if(plans.slice(1).some(p=>p.count!==0))return 'choose'
     }
-    return first.count>0?'open':'literal'
+    // Keep an explicit empty intersection editable. E.g. a senior role
+    // in a small city can offer all levels or the same level nationwide.
+    const role=entries.some(e=>e.type==='role')
+    return first.count>0||intersection||!matches&&role&&(place||mode)?'open':'literal'
   }
-  return {norm,shard,group,key,labels,names,index,near,correction,rank,aliases,occupations,coreRoles,phrase,partsFor,shorthand,interpretations,interpret,refine,merge,filters,symbol,countBucket,countFile,tableCount,submission,spanishForms,localTitles}
+  return {norm,shard,group,key,labels,names,index,near,correction,rank,aliases,occupations,coreRoles,phrase,partsFor,shorthand,interpretations,interpret,refine,merge,filters,symbol,countBucket,countFile,tableCount,submission,spanishForms,localTitles,separatedTitle,anyLevel}
 })()
 if(typeof module!=='undefined')module.exports=EntitySearch

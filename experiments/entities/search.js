@@ -16,8 +16,21 @@
   // Keep the last four files, never the full dictionary. Any missing file or
   // extra filter falls back to one exact count at the search origin.
   const recentTables=new Map()
+  function preferredPlaces(plans){
+    // Keep the intended place first even when empty. In the rest of the
+    // menu, surface other cities with openings before verified zeros.
+    if(plans.length<3||!plans.every(p=>p.focus.type==='city'&&p.focus.name===plans[0].focus.name))return plans
+    const tail=plans.slice(1).sort((a,b)=>Number(a.count===0)-Number(b.count===0))
+    return tail.some((p,i)=>p!==plans[i+1])?[plans[0],...tail]:plans
+  }
   async function fillCounts(plans,signal,base,submitted=false){
     if(!plans?.length||signal.aborted||plans[0].count!=null)return plans
+    // Plain locations already carry verified totals for this edition.
+    if(plans.every(p=>p.next.length===1&&['country','city'].includes(p.focus.type)&&
+      !p.focus.radius&&Number.isSafeInteger(p.focus.n))){
+      for(const p of plans)p.count=p.focus.n
+      return preferredPlaces(plans)
+    }
     const f=filters(plans[0].next)
     const {counts}=await dictionary()
     const file=EntitySearch.countFile(f,counts,plans[0].next)
@@ -34,11 +47,17 @@
             local.count=EntitySearch.tableCount(filters(local.next),table,mapConfig.version,counts)
             if(local.count)return [local,...plans]
           }
-          return plans
+          return preferredPlaces(plans)
         }
       }catch(error){if(signal.aborted)throw error}
     }
-    if(!signal.aborted)plans[0].count=(await mapData({...f,count:1},signal)).matches
+    if(!signal.aborted){
+      // Check the optional skill independently. A failed secondary read
+      // is unknown and must never be displayed as zero.
+      const count=async p=>{p.count=(await mapData({...filters(p.next),count:1},signal)).matches}
+      const other=plans.find(p=>p.withPreference)
+      await Promise.all([count(plans[0]),other&&count(other).catch(()=>{})])
+    }
     // A radius, work mode or employer cannot use the static table. Only
     // spend a second count on a submitted zero, never on a typing pause.
     const local=submitted&&!signal.aborted&&titleOption(plans,base)
@@ -121,20 +140,31 @@
       if(!next)continue
       const place=entries.find(e=>e.type==='city')
       const focus=place||entries.find(e=>e.cc||e.logo)||entries[0]
-      const name=entries.map(e=>short(e)).join(' · ')
+      const review=entries.find(e=>e.review)?.review
+      const withPreference=!!review?.prefer&&entries.some(e=>e.type==='skill'&&e.name===review.prefer)
+      const name=entries.map(e=>e.type==='skill'?e.name+' in title':short(e)).join(' · ')
       const location=place?[place.region!==place.name&&place.region,countryName(place.cc)].filter(Boolean).join(', '):''
-      const hint=location||entries.some(e=>e.type==='from')&&'Eligible location · check the posting'||
+      const hint=review?.prefer?(withPreference?'Require a title mention':review.prefer+' optional'):
+        location||entries.some(e=>e.type==='from')&&'Eligible location · check the posting'||
         entries.map(e=>labels[e.type]).join(' + ')
-      rows.push({entries,next,name,hint,focus})
+      const limits=[]
+      if(review?.local)limits.push('Search by job location. Remote eligibility is a separate filter.')
+      if(review?.city)limits.push('For '+review.city+', we search by country.')
+      const check=[]
+      if(review?.employers)check.push('employer location ('+review.employers+')')
+      if(review?.prefer&&!withPreference)check.push(review.prefer)
+      if(check.length)limits.push('Check '+check.join(' and ')+' in each posting.')
+      rows.push({entries,next,name,hint,focus,withPreference,review,limits:limits.join(' ')})
     }
     return rows
   }
-  // Only a verified empty keyword search may fetch this extra place
-  // dictionary. No request on each keystroke, and no inferred chip is
-  // applied without a separate click or keyboard confirmation.
-  async function emptyReadings(value,base,title,signal,plans=readings(value,base,title)){
+  // An empty keyword search or a known multiword alias can justify
+  // checking one extra place shard. This runs after a pause or submit.
+  // A split always needs a separate click or keyboard confirmation.
+  async function candidateReadings(value,base,title,signal,matches,plans=readings(value,base,title)){
+    if(matches==null||plans.length&&matches>0)return plans
     const pair=EntitySearch.shorthand(value)
-    if(!pair||signal.aborted)return plans
+    if(!pair||signal.aborted||matches>0&&!pair.alias)return plans
     try{
       await readGroup(shard(norm(pair.chunks[1].text)),signal)
       if(!signal.aborted){
@@ -147,8 +177,20 @@
   // One short-lived draft in memory makes "edit original words" possible.
   // It is never added to share URLs, local storage or event payloads.
   let original
-  function accept(plan,input,base,title,automatic=false){
-    original={input,base:base.slice(),title,id:searchId(filters(plan.next)),automatic}
+  // The evaluator can ask about known preferences that the title index
+  // cannot verify. Keep them out of the server request, saved filters and
+  // shortlist. Only dictionary values cross this boundary, never the draft.
+  reviewForEvaluation=context=>{
+    if(!original?.review||context?.data!==last||original.id!==searchId(context.filters))return
+    const {employers,prefer}=original.review
+    const questions=[]
+    if(employers)questions.push('whether the employer is based in '+(employers==='EU'?'the EU':'Europe'))
+    if(prefer)questions.push('how the role uses '+prefer)
+    if(questions.length)return 'Check '+questions.join(' and ')+'. Mark anything the posting does not confirm as unknown.'
+  }
+  function accept(plan,input,base,title,wordCount){
+    const automatic=wordCount!=null
+    original={input,base:base.slice(),title,id:searchId(filters(plan.next)),automatic,wordCount,limits:plan.limits,review:plan.review}
     metric(automatic?'interpretation_opened':'interpretation_selected')
     return apply(plan.next)
   }
@@ -178,7 +220,7 @@
   function titleOption(plans,base){
     const first=plans[0]
     if(!base||first.count!==0||base.some(e=>e.type==='role'))return
-    const title=first.entries.find(e=>e.type==='role')
+    const title=first.entries.find(e=>e.type==='role'||e.type==='text'&&e.singleTerm)
     if(!title||plans.some(p=>!p.entries.some(e=>key(e)===key(title))))return
     const option=EntitySearch.localTitles(first.next)
     if(!option)return
@@ -244,21 +286,28 @@
       const prior=original
       const edit=action('Edit words',()=>begin(field,prior.input,-1,prior),'textLink entityOriginal')
       edit.title='Edit “'+prior.input+'”'
-      strip.append(edit)
+      edit.setAttribute('aria-label',edit.title)
       // The submitted wording stays in this tab. The URL, the map and the
-      // saved search all refer to the displayed filters, never the empty query.
-      if(prior.automatic&&!state.offset){
+      // saved search all refer to the displayed filters. An explicit switch
+      // back to words bypasses interpretation even if those words had hits.
+      if(prior.limits&&!state.offset){
+        const note=node('div','','entityLimit')
+        note.append(node('span',prior.limits),edit)
+        $('#items').prepend(note)
+      }else if(prior.automatic&&!state.offset){
         const note=node('div','','entityReading')
-        const label=node('span','Interpreted “'+prior.input+'”')
-        label.title=label.textContent
-        const exact=action('Exact words (0)',()=>{
+        edit.textContent=edit.title
+        const exact=action('Keywords ('+fmt(prior.wordCount)+')',()=>{
           metric('interpretation_undone')
           apply([...prior.base,{type:'text',name:prior.input,title:prior.title}])
         },'textLink exactWords')
-        exact.setAttribute('aria-label','Use the exact words “'+prior.input+'” instead · 0 jobs')
-        note.append(label,exact)
-        $('#items').prepend(note)
-      }
+        exact.setAttribute('aria-label','Search by keywords “'+prior.input+'” instead · '+jobs(prior.wordCount))
+        note.append(edit,exact)
+        // On a short phone the two ways out of an empty search matter
+        // more than restating the words. Keep the undo in the same list.
+        if(!last.matches&&state.org)$('#items').append(note)
+        else $('#items').prepend(note)
+      }else strip.append(edit)
     }else original=null
     placeStrip()
     if(!state.q&&!activeCompany)field.placeholder='New search'
@@ -271,7 +320,11 @@
     const {signal}=controller
     const options=node('div','','entityAlternatives')
     options.setAttribute('aria-live','polite')
-    const title=node('p',state.q?'No matches for “'+state.q+'”.':'No jobs match all these filters.')
+    const company=list.find(e=>group(e.type)==='company'),city=list.find(e=>e.type==='city')
+    const exactPair=company&&city&&list.length===2&&!Number(city.radius)
+    options.classList.toggle('companyChoices',!!exactPair)
+    const title=node('p',state.q?'No matches for “'+state.q+'”.':exactPair?
+      'No jobs at '+compactEmployer(company.name)+' in '+city.name+'.':'No jobs match all these filters.')
     const edit=action('Edit search',()=>begin(field,'',list.findIndex(e=>e.type==='text'),null,true),'textLink')
     box.replaceChildren(title,options,edit)
     if(activeCompany){
@@ -288,14 +341,14 @@
         metric('empty_recovery_selected')
         choose()
       },'idea '+cls)
-      button.append(node('b',' · '+jobs(n)))
+      button.append(node('b',(exactPair?' ':' · ')+jobs(n)))
       options.append(button)
     }
     const count=async next=>(await mapData({...filters(next),count:1},signal)).matches
     async function interpretEmpty(){
       await Promise.all([...groupsFor(text.name)].map(k=>readGroup(k,signal)))
       if(!available())return
-      const candidates=await emptyReadings(text.name,base,text.title,signal)
+      const candidates=await candidateReadings(text.name,base,text.title,signal,0)
       if(!available())return
       const plans=await fillCounts(candidates,signal,base,true)
       if(plans.length){
@@ -308,6 +361,20 @@
           const label=plan.name+(plan.focus.type==='city'?', '+countryName(plan.focus.cc):'')
           offer((plan.translated?'Spanish titles · ':'')+label,plan.count??await count(plan.next),
             ()=>accept(plan,text.name,base,text.title),'useMeaning')
+        }
+        // A rare title can have no local openings even after extracting
+        // the city. Preserve the complete title (including C# or C++) and
+        // offer its country only on request, never a different homonym.
+        const only=local.length===1&&local[0]
+        if(only&&only.count===0&&!base.length&&first.type==='city'&&!first.approximate&&
+           !first.radius&&only.next.length===2&&available()){
+          const words=only.next.find(e=>e.type==='text')
+          if(words){
+            const name=countryName(first.cc)
+            const next=[words,{type:'country',cc:first.cc,value:first.cc,name}]
+            offer(short(words)+' · '+name,await count(next),
+              ()=>accept({next},text.name,base,text.title),'useMeaning')
+          }
         }
         return
       }
@@ -334,7 +401,6 @@
         offer('Spanish titles · '+either(translated.forms),n,()=>apply(translated.next),'useMeaning')
         if(!available())return
       }
-      const city=list.find(e=>e.type==='city')
       const totals=snapshot.vicinity?.totals
       if(city&&totals){
         const radius=[25,50,100].find(k=>k>(+city.radius||0)&&totals[k]>0)
@@ -342,15 +408,37 @@
           ()=>apply(list.map(e=>e===city?{...city,radius:String(radius)}:e)))
       }
       if(list.length<2)return
+      // Widen just one dimension and spell out what will change. Keep the
+      // city (including its radius), skills and work mode for a level change.
+      // A nationwide count comes from the same facets as the current map.
+      const roles=list.filter(e=>e.type==='role')
+      const role=roles.length===1&&roles[0]
+      const name=role&&EntitySearch.anyLevel(role.name)
+      if(name&&available()){
+        const next=list.map(e=>e===role?{type:'role',name}:e)
+        const n=await count(next).catch(()=>0)
+        offer(name+' · Any level',n,()=>apply(next))
+      }
+      if(role&&city&&!city.extra&&available()){
+        const country=countryName(city.cc)
+        const n=snapshot.countries.find(e=>e.code===city.cc)?.n
+        const next=list.map(e=>e===city?{type:'country',cc:city.cc,name:country,value:city.cc}:e)
+        offer('Across '+country,n,()=>apply(next))
+      }
       // Removing one item from an OR group would make the search narrower.
       const relax=list.filter(e=>!['company','place','country','role'].includes(group(e.type))||
         !list.some(other=>other!==e&&group(other.type)===group(e.type)))
-      const priority=e=>['age','since','text','city','country','skill','mode','from','role','region','org','company'].indexOf(e.type)
+      const priority=e=>['age','since','skill','text','city','country','mode','from','role','region','org','company'].indexOf(e.type)
       for(const entry of relax.sort((a,b)=>priority(a)-priority(b)).slice(0,3)){
         if(!available())return
         const rest=list.filter(item=>item!==entry)
         const n=!entry.extra&&['city','country'].includes(entry.type)?snapshot.total:await count(rest)
-        offer('Without '+short(entry),n,()=>apply(rest))
+        let label='Without '+short(entry)
+        if(entry.type==='skill')label='Remove '+entry.name+' title filter'
+        if(entry.type==='city'&&!entry.extra)label='Search worldwide'
+        if(company&&city&&list.length===2)label=entry===city?compactEmployer(company.name)+' worldwide':
+          'All employers '+(Number(city.radius)?'near ':'in ')+city.name
+        offer(label,n,()=>apply(rest))
       }
     }
     recover().catch(()=>{}) // Editing is still available if the optional counts fail.
@@ -365,10 +453,12 @@
   })
   let session
   function hasQualifiers(value){
-    if(!value||EntitySearch.symbol(value))return false
+    if(!value)return false
     const parsed=EntitySearch.phrase(value)
     const {chunks,picked}=parsed
-    return (chunks.length+picked.length>1&&chunks.some(c=>c.pre))||!!EntitySearch.shorthand(value,parsed)
+    if(EntitySearch.symbol(value))return chunks.some(c=>['en','in','near','cerca de','desde','from'].includes(c.pre))
+    return !!(chunks.some(c=>c.pre)||picked.length&&(chunks.length||parsed.explicit)||
+      parsed.radius||EntitySearch.shorthand(value,parsed))
   }
   // The input dialog keeps an editable copy until submission. The revision guards
   // async responses inside this session, while the session id protects a newly
@@ -522,14 +612,27 @@
       submitting=null
       submit.removeAttribute('aria-busy')
       if(active()&&status.textContent==='Searching…')
-        status.textContent=typed?jobs(typed.matches):'Choose a search'
+        status.textContent=typed?.matches!=null?jobs(typed.matches):'Choose a search'
     }
     function canInterpret(value){
       // Coming back from the explorer can leave the very same role chip
       // on chapter two. refine() rejects any conflicting role, so repeating
       // the title in a new phrase can safely add a city to that chip.
       const base=!list.length||list.length===1&&list[0].type==='role'
-      return base&&value!==prior?.input&&hasQualifiers(value)
+      return base&&(value!==prior?.input||prior?.limits)&&hasQualifiers(value)
+    }
+    // Use one decision for the menu, keyboard and native submit. A pasted
+    // posting title that already matches verbatim stays a keyword search.
+    function decision(value,plans){
+      if(!canInterpret(value)||!typed||typed.cards.some(c=>norm(c.title)===norm(value)))return 'literal'
+      return EntitySearch.submission(typed.matches,plans)
+    }
+    // A recognised first-person request is for local interpretation.
+    // Send only the proposed filters. Searching the full sentence requires
+    // selecting the keyword row, even when the dictionary is unavailable.
+    function previewWords(value,params,signal){
+      if(EntitySearch.phrase(value).review)return {review:true,cards:[]}
+      return mapData(params,signal)
     }
     // The sample's title-only setting is not the visitor's preference.
     // A replacement phrase can contain a place outside the job title.
@@ -583,27 +686,32 @@
         submit.setAttribute('aria-describedby',row.id)
         submit.textContent=row.classList.contains('jobChoice')?'Open job →':
           row.classList.contains('keywordChoice')?'Search words →':
-          row.dataset.count!=null?'Show '+jobs(+row.dataset.count)+' →':
+          row.dataset.count==='0'?'See alternatives →':row.dataset.count!=null?'Show '+jobs(+row.dataset.count)+' →':
           entry.run?'Show jobs →':entry.remove?'Remove filter':'Add filter +'
         return
       }
       const value=input.value.trim()
       submit.textContent=!mapButton.hidden?'See jobs':value?(typed?.matches===0?'See alternatives →':'Search jobs →'):
         preview?.matches===0?'See alternatives →':'Show jobs →'
-      if(!canInterpret(value)||plans?.[0]?.count==null)return
-      const next=EntitySearch.submission(typed?.matches,plans)
+      if(typed?.review&&!plans?.length){
+        status.textContent='Review your wording'
+        submit.textContent='Edit search'
+        return
+      }
+      const next=decision(value,plans)
       if(next==='open'){
         const n=plans[0].count
-        submit.textContent='Show '+jobs(n)+' →'
-        status.textContent='By job title and location'
+        submit.textContent=n?'Show '+jobs(n)+' →':'See alternatives →'
+        status.textContent='Using suggested filters'
       }else if(next==='choose'){
         submit.textContent='Choose a search →'
+        status.textContent=typed.review?'Review filters':'Choose a search'
       }
     }
     // Enter should work even if the debounce hasn't fired or dictionaries
     // arrive late. Start the literal request now, join any pending reads and
-    // never turn a valid literal, chip edit or explicit keyword choice into a
-    // different search. All speculative work dies with this input revision.
+    // never turn a chip edit or explicit keyword choice into a different
+    // search. All speculative work dies with this input revision.
     async function submitPhrase(result,value){
       if(submitting)return true
       const controller=submitting=new AbortController(),{signal}=controller
@@ -615,22 +723,21 @@
       const shards=Promise.all([...groupsFor(value)].map(k=>readGroup(k,signal))).catch(()=>null)
       let timeout
       try{
-        const words=typed||await mapData(filters(result),signal)
+        const words=typed&&!typed.review?typed:await previewWords(value,filters(result),signal)
         if(!current())return true
         typed=words
-        if(words.matches)return false
         // The extra interpretation is optional. A failed or slow dictionary
         // must never prevent an ordinary keyword search from opening.
         const resolve=async()=>{
           if(!await shards||!current())return
-          const candidates=await emptyReadings(value,list,titleScope(value),signal)
-          if(current())return fillCounts(candidates,signal,list,true)
+          const candidates=await candidateReadings(value,list,titleScope(value),signal,words.matches)
+          if(current())return fillCounts(candidates,signal,words.matches===0?list:null,true)
         }
         const plans=await Promise.race([resolve(),new Promise(done=>{timeout=setTimeout(done,1500)})])
         if(!current())return true
-        const next=EntitySearch.submission(0,plans)
+        const next=decision(value,plans)
         if(next==='open'){
-          accept(plans[0],value,list,titleScope(value),true)
+          accept(plans[0],value,list,titleScope(value),words.matches)
           return true
         }
         if(next==='choose'){
@@ -671,7 +778,17 @@
       if(result.length>12){status.textContent='Remove a filter to add another.';return}
       if(hero&&!role)source.value=''
       const value=input.value.trim()
-      if(!card&&!literal&&canInterpret(value)&&await submitPhrase(result,value))return
+      if(!card&&!literal){
+        if(canInterpret(value)&&await submitPhrase(result,value))return
+        if(EntitySearch.phrase(value).review){
+          if(active()){
+            showIntent()
+            announce.textContent='Edit the request or choose to search by keywords.'
+            input.focus()
+          }
+          return
+        }
+      }
       if(!active()||value!==input.value.trim())return
       const query=!card&&!direct&&storyQuery(result)
       if(query){
@@ -794,7 +911,8 @@
     function menuFor(q,value,loading){
       let suggestions=q?rank(lookup(q),value,list):[]
       if(q.length>=4&&!suggestions.length&&!loading)suggestions=rank(loaded.get('seed')||[],value,list)
-      return {suggestions,plans:q&&!loading&&draft()?readings(value,list,titleScope(value)):[]}
+      const plans=q&&!loading&&draft()?readings(value,list,titleScope(value)):[]
+      return {suggestions,plans}
     }
     let pointing=false,deferred=false
     box.onpointermove=()=>{pointing=true}
@@ -827,12 +945,21 @@
       heading.textContent=q?'Search jobs':list.length?'Refine your search':'Start exploring'
       customize.hidden=!plans.length
       if(q){
-        const promote=plans.length&&typed?.matches===0
+        const intent=decision(value,plans)
+        const promote=plans.length&&(typed?.matches===0||intent!=='literal'||!!plans[0].review)
+        menu.promoted=!!promote
         if(promote){
-          heading.textContent=plans.length===1?'Suggested search':'Choose a search'
+          heading.textContent=plans[0].review?'Review filters':intent==='open'||plans.length===1?'Suggested search':'Choose a search'
+          if(plans[0].limits){
+            const limits=node('div',plans[0].limits,'entityLimit')
+            limits.id='entityLimits'
+            limits.setAttribute('role','presentation')
+            fragment.append(limits)
+          }
           for(const [i,plan] of plans.entries())planOption(plan,value,i===0)
+          if(plans[0].limits)for(const plan of plans)plan.row.setAttribute('aria-describedby','entityLimits')
         }
-        const description=typed?.matches===0?plans.length?'Search these exact words':'No matches · see alternatives':typed?.completion?'Includes “'+typed.completion+'…”':titleScope(value)||list.some(e=>e.title)?'Job titles only':
+        const description=typed?.review?'Use the full text as keywords':promote?'Search by keywords instead':typed?.matches===0?'No matches · see alternatives':typed?.completion?'Includes “'+typed.completion+'…”':titleScope(value)||list.some(e=>e.title)?'Job titles only':
           list.length?'Search within your filters':'Job titles, companies and locations'
         const row=option({type:'text',name:'Search “'+value+'”',run:true},()=>commit(null,true,true),description,typed?.matches)
         row.classList.add('keywordChoice')
@@ -843,7 +970,10 @@
         if(suggestions.length)section('Suggested filters')
         const limit=typed?.cards.length?(dialog.classList.contains('compactSearch')?1:3):suggestions.length
         for(const e of suggestions.slice(0,limit))pick(e)
-        showJobs()
+        // Literal cards often come from a different employer or country.
+        // Keep the direct keyword action, but avoid implying these jobs
+        // belong to the highlighted filter combination.
+        if(!promote)showJobs()
         if(suggestions.length>limit){
           section('More filters')
           for(const e of suggestions.slice(limit))pick(e)
@@ -894,14 +1024,14 @@
       mode.textContent=value?'Search now, or keep these keywords to add more filters.':combined?'Match any selected company, place or title within its group. Include every skill.':
         list.length?'Add a filter to narrow your search. Choose another city or company to include both.':'Try “Data engineer in Madrid” or “Santander”'
       if(value&&!loading)announce.textContent=choices.length+' options. Use arrow keys to select.'
-      status.textContent=value?(typed?typed.matches?jobs(typed.matches):plans.length?'No matches as typed':'No matches':'Free text'):preview?(preview.matches?jobs(preview.matches):'No matching jobs'):'Counting jobs…'
+      status.textContent=value?(typed?.review?'Review filters':typed?typed.matches?jobs(typed.matches):plans.length?'No matches as typed':'No matches':'Free text'):preview?(preview.matches?jobs(preview.matches):'No matching jobs'):'Counting jobs…'
       reset.hidden=!list.length&&!value
       mapButton.hidden=!storyQuery(draft())
       submit.classList.toggle('primary',mapButton.hidden)
       submit.classList.toggle('textLink',!mapButton.hidden)
       keep.textContent=mapButton.hidden?'+ Keep keywords':'+ Keep'
       keep.setAttribute('aria-label','Keep keywords and add filters')
-      keep.hidden=!value||!draft()||list.length>=12
+      keep.hidden=!value||!draft()||list.length>=12||!!EntitySearch.phrase(value).review
       showIntent(plans)
       input.setAttribute('aria-expanded',String(!!choices.length))
     }
@@ -919,11 +1049,11 @@
       if(!typed||!target||target.checking||!current())return
       target.checking=true
       const value=input.value.trim()
-      const plans=typed.matches===0?await emptyReadings(value,list,titleScope(value),signal,target.plans):target.plans
+      const plans=await candidateReadings(value,list,titleScope(value),signal,typed.matches,target.plans)
       if(!plans.length||!current())return
       const counted=await fillCounts(plans,signal,typed.matches===0?list:null)
       if(!current())return
-      if(counted!==menu.plans){
+      if(counted!==menu.plans||!menu.promoted&&decision(value,counted)!=='literal'){
         menu.afterCounts=counted
         if(frozen()){
           // Existing choices can receive their own counts in place. Insert
@@ -948,6 +1078,10 @@
       stopTyping()
       const listNow=draft()
       if(q.length<4&&q!=='go'&&!EntitySearch.symbol(input.value)||!listNow||listNow.length>12)return
+      // Avoid sending a half-typed personal introduction for a preview.
+      // An unrecognised sentence may still be submitted explicitly.
+      if(/^(?:soy|trabajo como|vivo en|resido en|i am|i['’]m|i work as|i live in)\b/i.test(input.value.trim())&&
+        !EntitySearch.phrase(input.value).review)return
       const current=typingRequest=new AbortController()
       const valid=()=>active()&&revision===id&&!current.signal.aborted
       typingTimer=setTimeout(async()=>{
@@ -959,19 +1093,19 @@
         if(summary)summary.textContent='Searching…'
         try{
           // Reuse the exact response when pressing Enter or opening a card.
-          const result=await mapData(target,current.signal)
+          const result=await previewWords(input.value,target,current.signal)
           if(!valid())return
           typed=result
           if(!frozen())render()
           else{
             // Do not move an option under the user's finger or arrow cursor.
             deferred=true
-            status.textContent=jobs(result.matches)
-            if(summary)summary.textContent=jobs(result.matches)
-            showJobs()
+            status.textContent=result.review?'Review filters':jobs(result.matches)
+            if(summary)summary.textContent=result.review?'Use the full text as keywords':jobs(result.matches)
+            if(!menu?.promoted)showJobs()
           }
-          if(menu?.plans.length||!result.matches&&box.getAttribute('aria-busy')!=='true')await countPlan(id,current.signal)
-          if(valid()&&!result.matches&&!menu?.plans.length&&!menu?.afterCounts&&box.getAttribute('aria-busy')!=='true'){
+          if(menu?.plans.length||result.matches===0&&box.getAttribute('aria-busy')!=='true')await countPlan(id,current.signal)
+          if(valid()&&result.matches===0&&!menu?.plans.length&&!menu?.afterCounts&&box.getAttribute('aria-busy')!=='true'){
             const suggestion=await corrected(listNow,current.signal)
             if(valid()&&suggestion){
               fix=suggestion

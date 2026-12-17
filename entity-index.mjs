@@ -16,7 +16,13 @@ import {skills} from './role-fields.mjs'
 // should fetch neither role's entire world of city counts. Keep homonyms
 // together, but identify entries by country and GeoNames id, never by name.
 function roleCounts(published,version,rows,seed){
-  const titles=new Set([...Object.keys(model.occupations),...professionGroups().flatMap(g=>g.roles.map(r=>r.title))])
+  // Include common level + role combinations in the same sparse files.
+  // This also resolves homonyms without one live request for each city.
+  const titles=new Set([...model.coreRoles,...professionGroups().flatMap(g=>g.roles.map(r=>r.title))])
+  for(const level of ['Senior','Junior'])for(const role of ['data engineer','software engineer','data analyst',
+    'data scientist','backend developer','frontend developer','product manager','project manager']){
+    titles.add(level+' '+role)
+  }
   const index={},records=new Map(),names=new Set(seed.filter(e=>e.type==='city').map(e=>model.norm(e.name)))
   // Keep the most frequently suggested places out of the long tail. These
   // sizes cap request weight without bloating the shared index with URLs.
@@ -162,7 +168,10 @@ export function entityAssets(published,meta){
     const firstKey=row.type+':'+model.norm(row.name)[0]
     const count=representatives.get(firstKey)||0
     representatives.set(firstKey,count+1)
-    if(['age','mode','skill','country'].includes(row.type)||row.weight===10000||row.n>=3000||count<3)seed.push(row)
+    // A comma-qualified city can use a US state abbreviation. Keep all
+    // states available for that precise lookup, even smaller job markets.
+    if(['age','mode','skill','country'].includes(row.type)||row.type==='region'&&row.cc==='US'||
+      row.weight===10000||row.n>=3000||count<3)seed.push(row)
     const keys=new Set(model.names(row).flatMap(name=>name.split(' ').slice(0,4).map(model.shard)))
     keys.delete('seed')
     for(const k of keys){

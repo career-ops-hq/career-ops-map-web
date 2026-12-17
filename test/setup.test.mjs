@@ -45,6 +45,10 @@ test('the preview is short, but the handoff preserves every job and excludes sam
   const {$,showCareerSetup}=setup(t)
   const saved=Array.from({length:20},(_,i)=>({company:'Sample <script>',title:'Tester',url:'https://firm.example/job/'+i}))
   showCareerSetup({saved})
+  assert.equal($('#setupLocalTab').getAttribute('aria-selected'),'true')
+  assert.equal($('.setupCaption').textContent,'Pending (20)')
+  assert.equal($('.setupScore').textContent,'— / 5')
+  assert.match($('.setupPicture').getAttribute('aria-label'),/Awaiting evaluation/)
   assert.equal($('#setupWebPane .setupExamples').children.length,3)
   assert(!$('script'))
   const prompt=$('.setupHandoff pre').textContent

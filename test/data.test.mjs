@@ -9,9 +9,58 @@ import {setImmediate as flush} from 'node:timers/promises'
 const source=['links','data'].map(name=>read(new URL('../public/'+name+'.js',import.meta.url),'utf8')).join('\n;\n')
 function client(fetch=assert.fail,config={},clock=Date){
   const document={getElementById:()=>({textContent:JSON.stringify(config)})}
-  return runInNewContext(source+'\n;({mapData,sharedRead,expandCounts,tabResults,placeIndexes,mapRequests})',
+  return runInNewContext(source+'\n;({mapData,sharedRead,expandCounts,tabResults,placeIndexes,mapRequests,rememberMarket})',
     {document,URLSearchParams,fetch,AbortController,Date:clock})
 }
+
+test('embedded examples restore shared geography without merging their cards or counts',async()=>{
+  const initial={
+    '':{countries:[{code:'ES',n:12}],matches:12,cards:[{id:1}]},
+    'country=ES':{countries:{sameAs:''},local:{places:[{id:22,n:2}]},matches:12,cards:[{id:3}]},
+    'country=ES&city=22':{countries:{sameAs:''},local:{sameAs:'country=ES'},matches:2,cards:[{id:4}]}
+  }
+  const {mapData}=client(assert.fail,{initial})
+  const world=await mapData({}),home=await mapData({country:'ES'}),city=await mapData({country:'ES',city:22})
+  assert.equal(world.countries,home.countries)
+  assert.equal(city.countries,world.countries)
+  assert.equal(city.local,home.local)
+  assert.equal(city.local.places[0].n,2)
+  assert.equal(city.matches,2)
+  assert.equal(home.matches,12)
+  assert.equal(city.cards[0].id,4)
+  assert.equal(home.cards[0].id,3)
+})
+
+test('a story sample primes only its complete country page in the matching edition',async()=>{
+  const {mapData,rememberMarket,tabResults,mapRequests}=client(assert.fail,{version:'spring'})
+  const filters={q:'Data scientist',scope:'title',country:'ES'}
+  const key='q=Data+scientist&scope=title&country=ES'
+  const sample={version:'spring',key,matches:1,mapped:1,cards:[{id:7}]}
+  const market={country:'ES',places:[{id:12,n:1}],sample}
+  const data={matches:1,total:10,countryCount:1,cards:[],city:null}
+  for(const change of [{version:'winter'},{key:'country=ES'},{matches:2},{mapped:undefined},{cards:[]}]){
+    rememberMarket({...market,sample:{...sample,...change}},filters,data)
+  }
+  for(const change of [{city:12},{country:'PT'},{remote:1},{offset:10},{q:'Nurse'}]){
+    rememberMarket(market,{...filters,...change},data)
+  }
+  mapRequests.set(key,{})
+  rememberMarket(market,filters,data)
+  mapRequests.clear()
+  assert.equal(tabResults.size,0)
+  rememberMarket(market,filters,data)
+  const result=await mapData(filters)
+  assert.equal(tabResults.size,1)
+  assert.equal(result.local.mapped,1)
+  assert.equal(result.local.places,market.places)
+  assert.equal(result.cards,sample.cards)
+  assert.equal((await mapData({...filters,count:1})).matches,1)
+  // The country preview must not modify the pending city view or replace
+  // results a visitor already opened, even when both have one listing.
+  rememberMarket({...market,sample:{...sample,cards:[{id:8}]}},filters,data)
+  assert.equal(await mapData(filters),result)
+  assert.deepEqual(data.cards,[])
+})
 
 test('retyping a prefix joins the same request and one cancellation leaves the second reader alive',async()=>{
   const {sharedRead,mapRequests}=client()
@@ -50,6 +99,29 @@ test('the last reader aborts the fetch and failures never poison a later retry',
   assert.equal(mapRequests.size,0)
   await assert.rejects(sharedRead('later',null,()=>{throw Error('offline')}),/offline/)
   assert.equal(await sharedRead('later',null,async()=>123),123)
+})
+
+test('story lights can reuse a full city list but never truncate the explorer cache',async()=>{
+  const reads=[]
+  const {mapData}=client(async (url,options)=>{
+    const body=new URLSearchParams(options.body)
+    const sample=body.get('pulses')==='1'
+    assert.equal(body.get('cities'),'world')
+    reads.push(sample)
+    const places=Array.from({length:sample?40:140},(_,id)=>({id}))
+    return {ok:true,json:async()=>({places})}
+  })
+  const query={q:'Nurse',scope:'title',cities:'world'}
+  const lights=await mapData({...query,pulses:1})
+  assert.equal(lights.places.length,40)
+  assert.equal((await mapData(query)).places.length,140)
+  const other={...query,q:'Analyst'}
+  const full=await mapData(other)
+  const fromCache=await mapData({...other,pulses:1})
+  assert.equal(fromCache.places.length,40)
+  fromCache.places.push({id:900})
+  assert.equal(full.places.length,140)
+  assert.deepEqual(reads,[true,false,false])
 })
 
 test('a count may reuse a complete result only with the same entities, eligibility and radius',async()=>{

@@ -5,6 +5,7 @@ import {orbitDeck} from './orbit-deck.mjs'
 import {tileLogo} from './orbit-icons.mjs'
 import {meta,search,withPostingFacts} from './catalog.mjs'
 import {entityAssets} from './entity-index.mjs'
+import {titlePairs} from './filters.mjs'
 
 export function storySources(published,{release=false}={}){
   const file=name=>read('experiments/story/'+name,'utf8')
@@ -77,7 +78,10 @@ export function searchSources(published,{release=false}={}){
   const source=name=>read('experiments/entities/'+name,'utf8')
   const config=published.asset('entity-index.json',JSON.stringify(entityAssets(published,meta)))
   const index=release?'mapConfig.entityIndex':JSON.stringify(config)
-  return {manifest:config,css:source('search.css'),js:'const entityIndex='+index+';\n'+source('model.js')+'\n;'+source('search.js')}
+  // The result explanation must understand the same title abbreviations
+  // as the FTS compiler. Ship the small dictionary with the client.
+  const pairs='const titlePairs='+JSON.stringify(titlePairs)+';\n'
+  return {manifest:config,css:source('search.css'),js:'const entityIndex='+index+';\n'+pairs+source('model.js')+'\n;'+source('search.js')}
 }
 
 // The comparison switches live only on private previews. Release assets

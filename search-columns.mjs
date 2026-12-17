@@ -17,6 +17,12 @@ const format=createHash('sha256').update(readFileSync(new URL(import.meta.url)))
 const nullDay=2147483647
 export const normalizedTitle=text=>text.normalize('NFD').toLowerCase().replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 
+// A training program can start with the exact same profession as a
+// regular opening. This hint only controls a ranking bonus. It must
+// never filter a job, infer a required level, or include junior roles.
+// Match whole tokens in normalized titles so "international" is safe.
+export const trainingTitle=key=>/(?:^| )(?:intern|internships?|trainee|apprentice|apprenticeship|becari[oa]|practicas)(?: |$)/.test(key)
+
 function intern(dictionary,value){
   let index=dictionary.get(value)
   if(index===undefined){
@@ -45,6 +51,8 @@ export function buildColumns(db,meta){
   const day=new Uint32Array(size),seen=new Uint32Array(size)
   const geo=new Uint32Array(size),company=new Uint32Array(size)
   const remote=new Uint8Array(size),titleLength=new Uint8Array(size),normalizedLength=new Uint8Array(size)
+  // One bit per posting avoids loading whole titles while paging.
+  const training=new Uint8Array(Math.ceil(size/8))
   let last=0
   for(const [id,place,home,age,first,employer,title] of rows(db,
     'select f.rowid,geo,remote,day,seen,company,trim(title) from facts f join card c on c.rowid=f.rowid order by f.rowid')){
@@ -58,9 +66,10 @@ export function buildColumns(db,meta){
     seen[id]=first??0
     // Lengths are rejection hints only. Verify potential matches against the
     // original title. A long or absent title must never truncate to a match.
-    const raw=title??''
+    const raw=title??'',key=normalizedTitle(raw)
     titleLength[id]=Math.min(255,raw.length)
-    normalizedLength[id]=Math.min(255,normalizedTitle(raw).length)
+    normalizedLength[id]=Math.min(255,key.length)
+    if(trainingTitle(key))training[id>>>3]|=1<<(id&7)
   }
   if(last!==meta.total)throw Error('Incomplete catalog projection')
   // Dense ordinals keep counting sort bounded even when a source supplied
@@ -86,19 +95,29 @@ export function buildColumns(db,meta){
   if(pos!==count)throw Error('Incomplete city links')
   return {version:meta.version,format,ages,spellings:spellingIndex(db),geos:[...geos.keys()],companies:[...companies.keys()],
     cityIds:[...cities.keys()],day:narrow(day,days),seen,geo:narrow(geo,geos),remote,titleLength,
-    normalizedLength,company:narrow(company,companies),start,city:narrow(city,cities)}
+    normalizedLength,training,company:narrow(company,companies),start,city:narrow(city,cities)}
 }
 
 // Format: SHA-256, header length, JSON dictionaries and aligned columns.
 // Alignment lets every typed view point directly into the SQLite blob. A
 // generic deserializer can silently allocate copies for misaligned arrays.
 const align=n=>Math.ceil(n/4)*4
-const fields=['day','seen','geo','remote','titleLength','normalizedLength','company','start','city']
+const fields=['day','seen','geo','remote','titleLength','normalizedLength','training','company','start','city']
 const types={1:Uint8Array,2:Uint16Array,4:Uint32Array}
-export function encodeColumns(columns){
+export function encodeColumns(columns,world){
   const {version,format,ages,geos,companies,cityIds,spellings}=columns
+  // The home snapshot has already counted every market in this edition.
+  // Share only the global totals with the worker, never cards or page state.
+  // The standalone index used while preparing the site has no snapshot yet.
+  let worldFacets
+  if(world){
+    const {total,remote,unplaced,week,countries}=world
+    if(world.meta.version!==version||total!==columns.day.length-1)
+      throw Error('Global counts and index belong to different editions')
+    worldFacets={total,remote,unplaced,week,countries}
+  }
   const widths=fields.map(key=>columns[key].BYTES_PER_ELEMENT)
-  const header=Buffer.from(JSON.stringify({version,format,ages,geos,companies,cityIds,spellings,widths,endian:endianness()}))
+  const header=Buffer.from(JSON.stringify({version,format,ages,geos,companies,cityIds,spellings,worldFacets,widths,endian:endianness()}))
   const start=align(36+header.length)
   const bytes=Buffer.alloc(start+fields.reduce((n,key)=>n+align(columns[key].byteLength),0))
   bytes.writeUInt32LE(header.length,32)
@@ -127,7 +146,8 @@ export function decodeColumns(bytes,meta){
   let offset=align(36+length)
   for(const [i,key] of fields.entries()){
     const type=types[widths[i]]
-    const count=key==='city'?columns.start[meta.total+1]:meta.total+(key==='start'?2:1)
+    const count=key==='city'?columns.start[meta.total+1]:
+      key==='training'?Math.ceil((meta.total+1)/8):meta.total+(key==='start'?2:1)
     if(!type||offset+count*widths[i]>bytes.byteLength)mismatch()
     columns[key]=new type(bytes.buffer,bytes.byteOffset+offset,count)
     offset+=align(columns[key].byteLength)

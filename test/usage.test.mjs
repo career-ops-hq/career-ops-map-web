@@ -226,14 +226,14 @@ test('a private store sync handles pages, checksums and re-runs without mixing o
 })
 test('GPC, DNT and an explicit exclusion keep the results marker off without extra requests',async t=>{
   const scripts=['usage','links','data'].map(f=>read('public/'+f+'.js','utf8')).join('\n;\n')
-  for(const signal of ['enabled','optOut','host','gpc','dnt','blockedStorage']){
+  for(const signal of ['enabled','optOut','host','gpc','dnt','blockedStorage','tabOnly']){
     const browser=new JSDOM('<p id="searchPrivacy"></p><p id="method"></p>',{url:'https://test.invalid/map',runScripts:'outside-only'})
     const w=browser.window,requests=[]
     t.after(()=>w.close())
     if(signal==='gpc')Object.defineProperty(w.navigator,'globalPrivacyControl',{value:true})
     if(signal==='dnt')Object.defineProperty(w.navigator,'doNotTrack',{value:'1'})
     if(signal==='host')w.careerOpsMapAnalytics=false
-    if(signal==='blockedStorage')Object.defineProperty(w,'localStorage',{get(){throw Error('disabled')}})
+    if(signal==='blockedStorage'||signal==='tabOnly')Object.defineProperty(w,'localStorage',{get(){throw Error('disabled')}})
     w.fetch=async (url,options)=>{
       requests.push({url,options})
       return Response.json({matches:5})
@@ -246,9 +246,10 @@ test('GPC, DNT and an explicit exclusion keep the results marker off without ext
       assert.equal(link.href,'https://github.com/career-ops-hq/career-ops-map-web/blob/main/README.md#privacy-and-data')
       assert(link.relList.contains('noreferrer'))
     }
+    const included=signal==='enabled'||signal==='tabOnly'
     const box=w.document.querySelector('#method input')
     if(signal==='optOut'||signal==='blockedStorage')box.click()
-    assert.equal(w.document.querySelector('#searchPrivacy input').checked,signal!=='enabled')
+    assert.equal(w.document.querySelector('#searchPrivacy input').checked,!included)
     if(signal==='optOut')assert.equal(w.localStorage.getItem('career-ops.map.excludeSearches'),'yes')
     const q='<C#> & 100% Madrid'
     await api.mapData({q},null,true)
@@ -263,7 +264,7 @@ test('GPC, DNT and an explicit exclusion keep the results marker off without ext
     }
     const query=new URLSearchParams(requests[0].options.body)
     assert.equal(query.get('q'),q)
-    assert.equal(query.has('action'),signal==='enabled')
+    assert.equal(query.has('action'),included)
     assert(requests.slice(1).every(r=>!r.options.body.includes('action=')))
   }
 })
