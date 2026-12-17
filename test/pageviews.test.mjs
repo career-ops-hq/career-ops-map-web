@@ -180,3 +180,56 @@ test('no view when the private eligibility check fails or a preference changes i
   await tick()
   assert.equal(scripts().length,0)
 })
+
+test('only an aborted country lookup can fall back to a single independent check',async t=>{
+  for(const result of ['1','0','cancel','optOut','networkError']){
+    const hint=Promise.withResolvers()
+    const {w,scripts,checks}=await visit(t,{hint:hint.promise,reply:()=>{
+      if(result==='cancel')throw new DOMException('cancelled','AbortError')
+      return policy(result)
+    }})
+    assert.equal(checks.length,0)
+    if(result==='optOut')w.document.querySelector('#searchPrivacy input').click()
+    hint.reject(result==='networkError'?Error('offline'):new DOMException('superseded','AbortError'))
+    await tick()
+    assert.equal(checks.length,['optOut','networkError'].includes(result)?0:1)
+    if(checks.length){
+      assert.equal(checks[0].options.method,'HEAD')
+      assert.equal(checks[0].options.signal,undefined)
+    }
+    assert.equal(scripts().length,result==='1'?1:0)
+  }
+  const denied=await visit(t,{hint:Promise.resolve(policy('0'))})
+  denied.counter.observeHint(Promise.resolve(policy('1')))
+  await tick()
+  assert.equal(denied.counter.allowed(),false)
+  assert.equal(denied.scripts().length,0)
+  assert.equal(denied.checks.length,0)
+})
+
+test('when load precedes the hint, the idle callback reuses the pending GET',async t=>{
+  let idle
+  const {counter,scripts,checks}=await visit(t,{setup(w){
+    w.requestIdleCallback=fn=>{idle=fn}
+  }})
+  counter.observeHint(Promise.resolve(policy('1')))
+  idle()
+  await tick()
+  assert.equal(checks.length,0)
+  assert.equal(scripts().length,1)
+})
+
+test('unavailable storage leaves weekly counts under tab control and never loads Analytics',async t=>{
+  const {w,counter,scripts,checks}=await visit(t,{setup(w){
+    Object.defineProperty(w,'localStorage',{get(){throw Error('disabled')}})
+  }})
+  const toggle=w.document.querySelector('#searchPrivacy input')
+  assert.equal(counter.allowed(),true)
+  assert.equal(counter.allowed({requireStorage:true}),false)
+  toggle.click()
+  assert.equal(counter.allowed(),false)
+  toggle.click()
+  assert.equal(counter.allowed(),true)
+  assert.equal(scripts().length,0)
+  assert.equal(checks.length,0)
+})

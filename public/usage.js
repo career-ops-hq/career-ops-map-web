@@ -8,26 +8,34 @@ const searchCounts=(()=>{
   let headerCheck,headerBlocked=false
   const blocked=()=>hostBlocked||headerBlocked||navigator.globalPrivacyControl===true||
     navigator.doNotTrack==='1'||window.doNotTrack==='1'
-  function allowed(){
+  function allowed({requireStorage=false}={}){
     if(excluded||blocked())return false
     // Another tab can save an opt-out before its storage event arrives here.
-    // Keep the tab-local choice authoritative if storage is unavailable.
-    try{return window.localStorage.getItem(preference)!=='yes'}catch{return false}
+    // Weekly counts support a tab-only choice. A visit must also rule out
+    // a saved exclusion and a previous Analytics identity on this device.
+    try{return window.localStorage.getItem(preference)!=='yes'}catch{return !requireStorage}
   }
   const publicMap=window.location.origin==='https://career-ops.org'
   // Reuse the private country request without reading its body. Some browsers
   // and extensions send DNT or GPC only over HTTP. Never infer permission
   // from a missing header, a failed request or a cached public document.
-  function observeHint(request){
-    if(!publicMap||headerCheck)return
-    headerCheck=request.then(response=>{
+  async function checkHeaders(request){
+    try{
+      const response=await request
       const value=response.headers.get('X-Map-Allow-Counts')
       if(value==='0'){
         headerBlocked=true
         refresh()
       }
       return response.ok&&value==='1'&&/\bno-store\b/i.test(response.headers.get('Cache-Control')||'')
-    }).catch(()=>false)
+    }catch(error){
+      // Changing stories can cancel a country lookup before the server replies.
+      // Only a cancellation is eligible for a separate, one-time HEAD check.
+      return error?.name==='AbortError'?null:false
+    }
+  }
+  function observeHint(request){
+    if(publicMap)headerCheck=checkHeaders(request)
   }
   function refresh(){
     for(const input of document.querySelectorAll('.insightsChoice input')){
@@ -103,7 +111,7 @@ const searchCounts=(()=>{
       document.addEventListener('prerenderingchange',resume)
     }
     function eligible(){
-      if(!allowed())return false
+      if(!allowed({requireStorage:true}))return false
       // The SDK handles referrers and stored identity separately from the
       // event URL. Skip referrals carrying extra data and identified sessions.
       try{
@@ -132,15 +140,17 @@ const searchCounts=(()=>{
     const installed=()=>window.va||window.vaq||window.vai||document.querySelector('script[src="'+sdk+'"]')
     async function start(){
       if(!eligible()||installed())return
-      // A saved country or a shared search can skip the initial hint. In that
-      // case ask for headers only, after load and off the rendering path.
-      if(!headerCheck){
+      // A saved country or a shared search can skip the initial hint. A
+      // cancelled hint also leaves us without a decision. A denial is final.
+      let permitted=headerCheck?await headerCheck:null
+      if(permitted===null){
+        if(!eligible()||installed())return
         try{
-          observeHint(fetch('/map-country.json',{method:'HEAD',credentials:'omit',
+          permitted=await checkHeaders(fetch('/map-country.json',{method:'HEAD',credentials:'omit',
             cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',priority:'low'}))
         }catch{return}
       }
-      if(await headerCheck)whenVisible(load)
+      if(permitted)whenVisible(load)
     }
     function load(){
       if(!eligible()||installed())return
@@ -155,8 +165,15 @@ const searchCounts=(()=>{
       script.src=sdk
       document.head.append(script)
     }
-    if(document.readyState==='complete')whenVisible(start)
-    else window.addEventListener('load',()=>whenVisible(start),{once:true})
+    function afterLoad(){
+      // Chrome can finish load just before the example starts its GET.
+      // Give it an idle turn to share that request before issuing a HEAD.
+      if(!headerCheck&&window.requestIdleCallback)
+        window.requestIdleCallback(()=>whenVisible(start),{timeout:500})
+      else whenVisible(start)
+    }
+    if(document.readyState==='complete')afterLoad()
+    else window.addEventListener('load',afterLoad,{once:true})
   }
   return {allowed,preferenceUI,observeHint}
 })()
