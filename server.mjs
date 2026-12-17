@@ -58,6 +58,10 @@ if(process.env.MAP_DEMAND_PUBLIC_KEY&&!usage)console.warn('Private search counts
 const classify=usage&&searchDimensions({terms:published.demandTerms?.(),companies:identities,places:cityDB,
   countries:published.initial[''].countries.map(c=>c.code)})
 const sizes=usage&&new WeakMap()
+// A prepared result needs no worker tokens, but a burst of repeated reads
+// should not skew the weekly report. Limit only the observations, after
+// successful delivery. The address stays in this process's bounded bucket.
+const countLimit=usage&&quota(40,40)
 const searches=searchService(published.indexBytes,undefined,perf)
 const responses=responseCache(192,12*1024*1024,perf?.count,usage&&((body,result)=>{
   if(Number.isSafeInteger(result.matches))sizes.set(body,result.matches)
@@ -360,6 +364,7 @@ export async function serveMap(req,res){
       // timing includes compression, but not the user's network or rendering.
       if(confirmed)res.once('finish',()=>{
         if(res.statusCode!==200)return
+        try{countLimit(client)}catch{return}
         const elapsed=performance.now()-started
         try{
           // Pre-encoded popular examples bypass the usual object encoder.

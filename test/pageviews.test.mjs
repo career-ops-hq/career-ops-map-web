@@ -200,11 +200,46 @@ test('only an aborted country lookup can fall back to a single independent check
     assert.equal(scripts().length,result==='1'?1:0)
   }
   const denied=await visit(t,{hint:Promise.resolve(policy('0'))})
+  assert.equal(denied.counter.allowed(),false)
   denied.counter.observeHint(Promise.resolve(policy('1')))
   await tick()
-  assert.equal(denied.counter.allowed(),false)
+  assert.equal(denied.counter.allowed(),true)
   assert.equal(denied.scripts().length,0)
   assert.equal(denied.checks.length,0)
+})
+
+test('only a fresh private response can lift a header block, and only for future searches',async t=>{
+  const {w,counter,scripts}=await visit(t)
+  const send=w.vaq[0][1]
+  const stale=Promise.withResolvers()
+  counter.observeHint(stale.promise)
+  counter.observeHint(Promise.resolve(policy('0')))
+  await tick()
+  stale.resolve(policy('1'))
+  await tick()
+  assert.equal(counter.allowed(),false)
+  counter.observeHint(Promise.resolve(new Response(null,{headers:{'X-Map-Allow-Counts':'1'}})))
+  await tick()
+  assert.equal(counter.allowed(),false)
+  counter.observeHint(Promise.resolve(policy('1')))
+  await tick()
+  assert.equal(counter.allowed(),true)
+  assert.equal(w.document.querySelector('#searchPrivacy input').disabled,false)
+  assert.equal(send({type:'pageview',url:shared}),null)
+  assert.equal(scripts().length,1)
+})
+
+test('a failed removal keeps the saved exclusion visible and effective',async t=>{
+  const {w,counter,scripts}=await visit(t,{setup(w){
+    w.localStorage.setItem(exclude,'yes')
+    w.Storage.prototype.removeItem=()=>{throw Error('read-only')}
+  }})
+  const toggle=w.document.querySelector('#searchPrivacy input')
+  toggle.click()
+  assert.equal(toggle.checked,true)
+  assert.match(w.document.querySelector('#searchPrivacy [role=status]').textContent,/still active/)
+  assert.equal(counter.allowed(),false)
+  assert.equal(scripts().length,0)
 })
 
 test('when load precedes the hint, the idle callback reuses the pending GET',async t=>{

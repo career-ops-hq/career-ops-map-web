@@ -217,6 +217,22 @@ try{
     for(const [axis,label] of [['total','all'],['city','Madrid · ES'],['role','Data engineer'],['market','Data engineer · ES']]){
       assert.deepEqual(rows.find(r=>r[0]===axis),[axis,label,5,0])
     }
+    // Both clients get every prepared response. Limit observations from
+    // the first client without reducing the second client's allowance.
+    const prepared='q=Data+scientist&scope=title'
+    assert(bundle.initial[prepared])
+    const now=Date.now,instant=now()
+    try{
+      Date.now=()=>instant
+      for(const [ip,n] of [['203.0.113.2',45],['203.0.113.3',5]]){
+        const headers={...form,'x-vercel-forwarded-for':ip}
+        for(let i=0;i<n;i++)await read('/api/map',200,headers,'POST',prepared+'&action=results')
+      }
+    }finally{Date.now=now}
+    await server.flushCounts()
+    const batch=readFileSync(resolve(spool,names[0]),'utf8').trim().split('\n').at(-1)
+    const reported=await decode(batch,keys.privateKey)
+    assert.deepEqual(reported.rows.find(r=>r[0]==='total'),['total','all',45,0])
   }else assert.deepEqual(readdirSync(spool),[])
   assert.equal((await read('/api/related?job='+cards[0].id+'&snapshot='+config.version)).h['cache-control'],'private, max-age=600')
   assert.equal((await read('/api/places?q=Madrid')).h['cache-control'],'no-store')

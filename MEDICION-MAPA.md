@@ -14,6 +14,10 @@ En el proyecto de Vercel que sirve **career-ops.org** abre **Analytics** y selec
 
 Si el navegador impide leer el almacenamiento, el mapa omite la vista y mantiene el control de los recuentos semanales en la pestaña actual. DNT y GPC excluyen ambos recuentos.
 
+Una denegación impide medir la vista durante toda la vida de ese documento. Si cambia la señal HTTP y una nueva respuesta privada confirma el cambio, las búsquedas posteriores pueden volver a contar. El servidor comprueba la señal en cada petición. Si el navegador permite leer una exclusión guardada pero impide eliminarla, el control permanece marcado y explica qué ha ocurrido.
+
+Para evitar que una ráfaga distorsione el informe, cada proceso del servidor admite hasta 40 observaciones seguidas por dirección de red y recupera 40 por minuto. El límite se aplica también a los resultados precalculados. Al agotarse, el usuario sigue recibiendo los resultados disponibles. La dirección solo interviene en el límite en memoria y queda fuera del informe.
+
 El panel y el informe privado tienen coberturas y unidades distintas. Las visitas carecen de un identificador común con las búsquedas. Dividir los recuentos semanales entre las visitas no permite calcular la proporción de visitantes que buscó empleo.
 
 Para comprobar la integración sin enviar datos, ejecuta `node --test test/pageviews.test.mjs test/usage.test.mjs`. En pruebas de navegador intercepta las solicitudes a `/_vercel/insights/` antes de abrir la página. Comprueba el cuerpo y las cabeceras de la vista, incluidos los enlaces con ruta, parámetros y fragmento. Los cambios de escena y de filtro deben dejar el número de vistas en uno.

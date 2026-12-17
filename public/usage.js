@@ -5,7 +5,7 @@ const searchCounts=(()=>{
   let excluded=false
   try{excluded=window.localStorage.getItem(preference)==='yes'}catch{/* Tab-only preference. */}
   let hostBlocked=window.careerOpsMapAnalytics===false
-  let headerCheck,headerBlocked=false
+  let headerCheck,headerBlocked=false,denials=0
   const blocked=()=>hostBlocked||headerBlocked||navigator.globalPrivacyControl===true||
     navigator.doNotTrack==='1'||window.doNotTrack==='1'
   function allowed({requireStorage=false}={}){
@@ -20,14 +20,22 @@ const searchCounts=(()=>{
   // and extensions send DNT or GPC only over HTTP. Never infer permission
   // from a missing header, a failed request or a cached public document.
   async function checkHeaders(request){
+    const previousDenials=denials
     try{
       const response=await request
       const value=response.headers.get('X-Map-Allow-Counts')
+      const permitted=response.ok&&value==='1'&&/\bno-store\b/i.test(response.headers.get('Cache-Control')||'')
       if(value==='0'){
+        denials++
         headerBlocked=true
         refresh()
+      }else if(permitted&&headerBlocked&&previousDenials===denials){
+        // A fresh decision can restore future searches. An older response
+        // arriving late cannot undo a denial. The origin rechecks every POST.
+        headerBlocked=false
+        refresh()
       }
-      return response.ok&&value==='1'&&/\bno-store\b/i.test(response.headers.get('Cache-Control')||'')
+      return permitted
     }catch(error){
       // Changing stories can cancel a country lookup before the server replies.
       // Only a cancellation is eligible for a separate, one-time HEAD check.
@@ -83,7 +91,14 @@ const searchCounts=(()=>{
         if(excluded)window.localStorage.setItem(preference,'yes')
         else window.localStorage.removeItem(preference)
         feedback.textContent=' Saved on this device.'
-      }catch{feedback.textContent=' Applies in this tab only.'}
+      }catch{
+        // Browsers can allow reads while refusing a removal. Keep the
+        // checkbox in sync with the exclusion we will actually honor.
+        if(!excluded){
+          try{excluded=window.localStorage.getItem(preference)==='yes'}catch{/* Tab-only choice. */}
+        }
+        feedback.textContent=excluded&&!box.checked?' Could not remove the saved exclusion. It is still active.':' Applies in this tab only.'
+      }
       refresh()
     }
     parent.append(note,label,feedback)
@@ -111,7 +126,8 @@ const searchCounts=(()=>{
       document.addEventListener('prerenderingchange',resume)
     }
     function eligible(){
-      if(!allowed({requireStorage:true}))return false
+      // Any denial is final for this document's single page view.
+      if(denials||!allowed({requireStorage:true}))return false
       // The SDK handles referrers and stored identity separately from the
       // event URL. Skip referrals carrying extra data and identified sessions.
       try{
