@@ -163,6 +163,9 @@ export async function checkEntities({w,d,$,js,wait,origin,request,layout,errors}
     await ready()
   }
   const hero=$('#heroForm input')
+  if(process.env.INTENT)return (await import('../launch/intent.mjs')).checkIntent({
+    w,d,$,js,wait,events,type,press,ready,results,errors
+  })
   if(process.env.SUBMIT)return (await import('../launch/enter.mjs')).checkEnter({
     w,d,$,js,wait,layout,events,type,press,ready,results,errors
   })

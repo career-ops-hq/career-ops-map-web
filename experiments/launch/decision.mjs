@@ -140,11 +140,19 @@ export async function checkDecision({w,d,$,js,wait,layout,type,ready,results,err
   choices()[0].click()
   await checkChoice(1)
   assert(choices().slice(1).every(b=>!b.disabled))
-  assert.equal($('.pickLabel').textContent,'3 shortlisted for career-ops')
+  assert.equal($('.pickLabel').textContent,'3 shortlisted')
+  assert.match($('.copySelected').getAttribute('aria-label'),/3 job links/)
+  $('.copySelected').click()
+  await wait(()=>clipboard.includes(third.url),'direct shortlist handoff')
+  const directCopy=clipboard
+  assert(!$('#panel').open)
+  assert.equal(w.location.hash.includes('job='),false)
+  clipboard=''
   $('.reviewSelection').click()
   assert.equal(d.querySelectorAll('.chosenJobs li').length,3)
   $('.copyComparison').click()
   await wait(()=>clipboard.includes(third.url),'third URL')
+  assert.equal(clipboard,directCopy)
   const after=JSON.parse(clipboard.slice(clipboard.indexOf('[\n')))
   assert.deepEqual(after.slice(0,2),jobs)
   assert.equal(after[2].url,third.url)
@@ -171,9 +179,21 @@ export async function checkDecision({w,d,$,js,wait,layout,type,ready,results,err
   $('#contents .primary').click()
   const original=clipboard
   $('#contents .copy').click()
-  await wait(()=>clipboard!==original,'single job handoff')
+  // The fake clipboard sees the write before the browser promise resolves.
+  await wait(()=>clipboard!==original&&$('.copyEvaluation').textContent==='Copied ✓','single job handoff')
   assert.match(clipboard,/Use career-ops 2\.0/)
   assert.equal(JSON.parse(clipboard.slice(clipboard.indexOf('\n')+1)).url,chosen[0].url)
+  $('.promptPreview').open=true
+  $('.evaluationSetup').click()
+  assert.equal($('#setupLocalTab').getAttribute('aria-selected'),'true')
+  assert.equal($('.setupHandoff .copy code').textContent,clipboard)
+  assert.equal($('.setupScore').textContent,'— / 5')
+  assert.equal(d.querySelectorAll('dialog[open]').length,1)
+  $('#panelBack').click()
+  assert($('.promptPreview').open)
+  assert.equal(d.activeElement,$('.evaluationSetup'))
+  $('#panelBack').click()
+  assert.equal(d.activeElement,$('.evaluateJob'))
   assert.equal(own().length,1)
   await close()
   // The unplaced, single posting can be opened from map-only. Ordinary

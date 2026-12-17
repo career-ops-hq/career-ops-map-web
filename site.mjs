@@ -68,6 +68,23 @@ function releaseSource(source,loader){
 }
 export const policy="default-src 'self'; connect-src 'self'"+(api?' '+api:'')+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:"+(api?' '+api:'')+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
+// The role, country and city pages can share the exact same country or
+// city list. Replace only byte-identical lists with a reference to their
+// first owner. The origin and standalone company assets keep full pages.
+function inlineExamples(initial){
+  const examples={},owners={countries:new Map(),local:new Map()}
+  for(const [key,data] of Object.entries(initial)){
+    const page=examples[key]={...data}
+    for(const [field,seen] of Object.entries(owners)){
+      const bytes=JSON.stringify(data[field])
+      if(!bytes||bytes.length<256)continue
+      if(seen.has(bytes))page[field]={sameAs:seen.get(bytes)}
+      else seen.set(bytes,key)
+    }
+  }
+  return examples
+}
+
 // Build once from the selected snapshot. Keep the materialized values used by the
 // local server separate from the public manifest.
 export function prepareSite(){
@@ -95,6 +112,7 @@ export function prepareSite(){
   for(const data of [...Object.values(initial),...Object.values(popular)])logos.decorate(withPostingFacts(data),asset)
   const marketFiles={},hints={}
   for(const [cc,market] of Object.entries(markets)){
+    if(market.sample)logos.decorate(withPostingFacts(market.sample),asset)
     marketFiles[cc]=asset('market.json',JSON.stringify({country:cc,...market}))
     hints[cc]=marketFiles[cc]
   }
@@ -193,11 +211,11 @@ export function prepareSite(){
     // defer preserves execution order and guarantees the data node is parsed.
     return replacePaths(markup).replace('</head>',()=>tags+'\n<script id="map-data" type="application/json">'+json+'</script>\n</head>')
   }
-  const landing=template(config),profile=template(deferred)
+  const landing=template({...config,initial:inlineExamples(initial)}),profile=template(deferred)
   const icons=landing.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g).join('')
   // The cover is fetched only by social clients. Embed its URL, never its bytes.
   const templates={landing,profile,icons,cover:asset('cover.png',renderCover(meta))}
-  return {companies,directoryJS,css:paths.get('/style.css'),revision:posterRevision(),hints,logos,templates,page:makePage(templates),assets,land,initial,popular,asset}
+  return {companies,directoryJS,css:paths.get('/style.css'),revision:posterRevision(),hints,logos,templates,page:makePage(templates),assets,land,initial,popular,professions:config.professions,asset}
 }
 
 export function makePage({landing,profile}){

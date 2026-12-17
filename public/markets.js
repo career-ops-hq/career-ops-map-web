@@ -445,6 +445,9 @@ async function localExample(world,global,example,opts,get,signal){
   if(market)place=market.place
   if(example&&market||!count){
     data={...base,cards:[],local:{places:example?market?.places||[]:[]},countryCount:count,matches:count,city:null}
+    // Prime the country page only. The city below has its own counts
+    // and a different set of jobs, even when both totals happen to match.
+    if(example&&market&&count&&!signal?.aborted)rememberMarket(market,{...filters,country:cc},data)
   }else data=await get({...filters,country:cc})
   const cities=data.local.places
   const wanted=opts.city||(!opts.chosen&&cc===storyChoice?.cc?storyChoice.city:'')

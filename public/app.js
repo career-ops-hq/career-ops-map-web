@@ -420,7 +420,8 @@ function listMode(which){
   // open. Build those rows once, on a visit to Countries for this result.
   if(countries&&last&&!$('#countryList').hasChildNodes())countryList(last)
   $('#countryList').hidden=!countries
-  $('#items').hidden=$('.pages').hidden=view!=='jobs'
+  $('#items').hidden=view!=='jobs'
+  $('.pages').hidden=view!=='jobs'||!last.matches
   $('#orgPane').classList.toggle('compactCompany',view!=='jobs'||!!state.offset)
   $('#jobsTab').setAttribute('aria-pressed',String(view==='jobs'))
   $('#countryTab').setAttribute('aria-pressed',String(countries))
@@ -477,6 +478,12 @@ function companyImage(size,inset,cls=''){
   if(inset)img.classList.add('logoInset')
   return img
 }
+// Shared between a search result and its detail. The classic build does
+// not load the optional entity dictionary.
+function relatedTitle(card,query){
+  if(!query?.entities||typeof EntitySearch==='undefined')return
+  return EntitySearch.separatedTitle(card.title,query.entities,titlePairs)
+}
 // Posting fields originate on external job boards. Use text nodes and keep the
 // original link separate from actions that open a company or a panel.
 function cardView(c,context){
@@ -511,6 +518,8 @@ function cardView(c,context){
   const many=!context&&last.city&&(c.cities?.length>1||c.geo.includes(' '))
   const label=many?cityLabel(last.city)+' · Multiple locations':place
   el.append(node('strong',c.title),postingLocation(c,label))
+  const related=!context&&relatedTitle(c,state)
+  if(related)el.append(node('span','Related title · Words appear separately','titleNote'))
   if(many)el.title=place
   let host=''
   try{if(valid)host=new URL(c.url).hostname.replace(/^www\./,'')}catch{}
@@ -574,6 +583,11 @@ async function show(data,center,tab,restore){
   $('#countryList').replaceChildren()
   const target=views.includes(tab)?tab:!state.country&&!state.q&&!state.entities&&!state.remote&&!state.week&&!state.offset&&!state.employer&&!state.from&&!state.since?'countries':'jobs'
   companyHeader(state.org?orgCache.get(state.org):null)
+  // When the employer has no jobs in this location, show the next
+  // possible searches before the company profile, including for keyboard
+  // users. Restore the normal reading order on the next nonempty search.
+  const items=$('#items'),before=state.org&&!matches?$('#orgPane'):$('.pages')
+  if(items.nextElementSibling!==before)before.before(items)
   field.placeholder=state.org?'Search jobs at '+state.employer:'Job title, company or place'
   $('#save').lastChild.textContent=state.org?' Share search':' Share map'
   listMode(target)

@@ -35,7 +35,7 @@ Browser scripts are assembled in order. Review [the HTML](public/index.html) and
 | `npm run test:demo` | The application handler against a disposable SQLite catalog, including geography, company pages and social images |
 | `npm run test:demo-ui` | The story and search on mobile and desktop with a simulated DOM and native Canvas |
 | `node --test test/selection.test.mjs` | Selection, deduplication and transfer |
-| `node --test test/usage.test.mjs` | Thresholds, encryption, consent signals, pagination, replay and report rendering |
+| `node --test test/usage.test.mjs test/pageviews.test.mjs` | Search thresholds, encryption, consent signals, report rendering, the single map page view and URL redaction |
 
 For changes to interaction or speed, also test in a browser. Record the browser, viewport, input method and motion settings. The simulated DOM does not measure hardware frame rates or Safari’s dynamic browser chrome. For search changes, add a small fixture with the exact expected order, number of matches and selected filters.
 
@@ -46,6 +46,30 @@ The [demo catalog generator](test/demo-catalog.mjs) is an executable example of 
 The remaining commands support maintainers who run an independent catalog. `npm run test:catalog` expects a configured edition with real-world distributions. The ingestion and refresh tools accept a locally supplied registry publication and reviewed place and brand inputs. They require a separate edition and data files, including the operating country's reference table and a GeoNames cities archive. The source release omits the private inputs. Configure `MAP_CATALOG_ROOT`, `MAP_CATALOG_RECEIPT`, `MAP_CATALOG_PUBLICATIONS` and `MAP_CATALOG_SUMMARIES` for your own data source. Keep a working edition until the next one has passed validation.
 
 The [operator notes](deploy/origin/README.md) describe a specific deployment topology. The production container uses a pinned edition and a matching prebuilt bundle. Optional audio requires both codecs, and the contributor gallery requires a reviewed local portrait index. Keep deployment archives separate from the public tree. The [demand guide](MEDICION-MAPA.md) explains how to work with encrypted weekly summaries without exposing the private key.
+
+### Check a prepared search release
+
+After setting the edition, cache, origins and bundle as described in the operator notes, run these checks from the repository root. They use the local catalog. Keep any reports outside version control.
+
+```sh
+node experiments/launch/markets.mjs
+node experiments/launch/lights.mjs
+node experiments/launch/order.mjs > .qa/title-order.json
+```
+
+The market check compares the browser’s first page with the full query. The lights check compares each example role with the first 40 cities in the complete list. To compare rankings across two builds of the same edition, pass the first report as an argument to `order.mjs` on the second build. The report measures wording and order. Fit depends on the individual candidate.
+
+The [intent](experiments/launch/intent.mjs) and [shortlist](experiments/launch/decision.mjs) scenarios use reference markets and example searches that require a matching catalog. To replay them with the same-origin server in process, run the following for both `mobile` and `desktop`. The clipboard and browser storage are simulated.
+
+```sh
+for size in mobile desktop
+do
+  for scenario in INTENT DECISION
+  do
+    env MAP_PUBLIC_CONTAINER=1 ENTITIES=1 ROUTES="$size" "$scenario=1" node experiments/story/check.mjs 3304 --public-container --in-process
+  done
+done
+```
 
 To regenerate geographical assets, use `node build-globe.mjs` for country points. For subdivisions, provide the Natural Earth Admin 1 archive and the GeoNames admin2Codes.txt file to `python3 subdivisions.py path/to/ne_10m_admin_1_states_provinces.zip path/to/admin2Codes.txt`. Review the generated geometry and attribution before committing. The derived administrative crosswalk is local.
 

@@ -13,7 +13,7 @@
 }
 .setupMark{display:inline-block;width:31px;height:31px;flex:none;background:url(/career-ops.svg) center/contain no-repeat}
 #panel.setupPanel #panelTitle small{
-  padding:4px 7px;border-radius:6px;letter-spacing:0;font:12px var(--mono);color:var(--gold);background:#ffa45512
+  padding:4px 7px;border-radius:6px;letter-spacing:0;font:12px var(--mono);color:var(--gold);background:#ffa45512;white-space:nowrap
 }
 #panel.setupPanel .dialogBar button{min-width:44px;min-height:44px}
 #panel.setupPanel #contents{
@@ -144,6 +144,7 @@
 .setupWeb .setupScore small{font-size:inherit;color:inherit}
 .setupWeb [data-fit=good] .setupScore{background:#372c15}
 .setupWeb [data-fit=low] .setupScore{background:#29303e}
+.setupExample[data-fit=pending] .setupScore{background:transparent;color:#c1cdde}
 .setupWebFoot{display:flex;align-items:center;margin-top:12px;gap:18px;font-size:12px;color:#b1aba3}
 .setupWebFoot span:first-child{padding:3px 10px;border-radius:5px;color:#ffb972;background:#de722028}
 @media(prefers-reduced-motion:no-preference){
@@ -186,6 +187,9 @@
   .setupCommand span{min-height:38px;padding-inline:12px}
 }
 @media(max-width:379px){
+  #panel.setupPanel #panelBack:not([hidden])~#panelTitle small{display:none}
+  #panel.setupPanel .dialogBar{gap:7px;padding-inline:12px 8px}
+  #panel.setupPanel #panelTitle{font-size:17px}
   .setupTab{gap:4px;font-size:12px}
   .setupTab small{font-size:9px;padding-inline:4px}
   .setupTab svg,.setupCommand span svg{display:none}

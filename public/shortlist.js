@@ -42,12 +42,34 @@ const shortlist=(()=>{
     label.setAttribute('role','status')
     const button=action('Review →',()=>show(),'reviewSelection')
     button.setAttribute('aria-haspopup','dialog')
-    el.append(label,button)
+    // Both copy controls use the same URL-only data and review instructions.
+    // Snapshot synchronously on the click. A slow clipboard write may resolve
+    // after another tab has edited the shortlist or a new page has rendered.
+    let revision=0,reset
+    const caption=node('span','Copy for career-ops')
+    const send=action('',async()=>{
+      const current=++revision
+      const jobs=[...chosen.values()]
+      if(!jobs.length||!await copy(selectionBrief(jobs),{quiet:true}))return
+      metric('comparison_copied')
+      if(current!==revision||!el.isConnected||dialog.open)return
+      const copied='Copied '+jobs.length+(jobs.length===1?' job':' jobs')
+      caption.textContent=copied+' ✓'
+      toast(copied+'. Paste into your AI agent in career-ops.')
+      clearTimeout(reset)
+      reset=setTimeout(()=>{caption.textContent='Copy for career-ops'},2800)
+    },'copySelected')
+    send.append(mark('copy'),caption)
+    el.append(label,button,send)
     box.prepend(el)
     return {el,update(){
       const n=chosen.size
-      label.textContent=n===selectionLimit?'Shortlist full · '+n:n+' shortlisted for career-ops'
+      revision++
+      label.textContent=n===selectionLimit?'Full · '+n:n+' shortlisted'
       button.setAttribute('aria-label','Review '+n+' shortlisted '+(n===1?'job':'jobs'))
+      caption.textContent='Copy for career-ops'
+      send.title='Copy '+n+(n===1?' job link':' job links')+' and instructions for career-ops'
+      send.setAttribute('aria-label',send.title)
     }}
   }
   function refresh(updateMap=true){
@@ -344,10 +366,7 @@ const shortlist=(()=>{
         status.textContent='Copied. Open your career-ops project and paste the instructions into your AI agent.'
       }
     },'primary copyComparison')
-    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
-    icon.setAttribute('aria-hidden','true')
-    icon.innerHTML='<use href="#copy"/>'
-    take.prepend(icon)
+    take.prepend(mark('copy'))
     take.setAttribute('aria-label',single?'Copy 1 job for career-ops':copyLabel)
     const text=selectionBrief(jobs)
     const preview=node('details','','comparisonText')

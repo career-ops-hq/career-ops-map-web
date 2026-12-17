@@ -48,7 +48,7 @@ export function compileEntities(raw,places,codes,orgs){
         countries.push(value);label=countryNames.of(value);break
       case 'role':
         if(value.length>80)invalid()
-        roles.push(keywordQuery(value,true));break
+        roles.push(keywordQuery(value,true,false,true));break
       case 'skill':terms.push(inTitle(value));break
       case 'mode':
         if(value!=='hybrid')invalid()

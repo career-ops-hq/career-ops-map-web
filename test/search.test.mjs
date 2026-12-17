@@ -3,9 +3,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {fixture,end} from './catalog-fixture.mjs'
-import {keywordQuery,matching} from '../filters.mjs'
+import {keywordQuery,matching,titlePairs} from '../filters.mjs'
+import model from '../experiments/entities/model.js'
 import {compileEntities} from '../entity-filters.mjs'
-import {buildColumns,decodeColumns} from '../search-columns.mjs'
+import {buildColumns,decodeColumns,encodeColumns} from '../search-columns.mjs'
 import {subset} from '../search-geography.mjs'
 
 test('city and radius allocation hints never change the selected ids',()=>{
@@ -119,6 +120,108 @@ test('multiword role favors exact and contiguous titles under remote and city co
   assert.deepEqual(ordered(index.inCity(selection.ids,cityDB.place(2))),[3,2])
 })
 
+test('role prefixes and their abbreviations outrank incidental mentions, with stable paging',t=>{
+  const {index,cityDB}=fixture(t,[
+    ['Data platform engineer, senior','A','ES',1,0,1,[1]],
+    ['Manager – Senior Data Engineer team','B','ES',1,1,1,[1]],
+    ['Senior Data Engineer (Python)','C','ES',1,2,2,[1]],
+    ['Sr. Data Engineer (SQL)','D','ES',1,3,3,[1]],
+    ['Senior Data Engineer','E','ES',1,4,4,[1]]
+  ])
+  const roles='[["role","Senior Data Engineer"]]'
+  const role=compileEntities(roles,cityDB,['ES'],new Map())
+  const ids=index.select(role.terms[0],0,role).ids
+  const ordered=index.page(ids,role.roles,0)
+  assert.deepEqual(ordered.map(c=>c.id),[5,3,4,2,1])
+  assert.deepEqual(index.page(ids,role.roles,2),ordered.slice(2))
+  assert.deepEqual(ordered.map(c=>model.separatedTitle(c.title,roles,titlePairs)),
+    [undefined,undefined,undefined,undefined,'Senior Data Engineer'])
+  const literal=keywordQuery('Senior Data Engineer',true)
+  assert.deepEqual(index.page(ids,[literal],0).map(c=>c.id),[5,2,3,1,4])
+  assert.equal(model.separatedTitle('Sr. ML Engineer','[["role","Senior Machine Learning Engineer"]]',titlePairs),undefined)
+  assert.equal(model.separatedTitle('Lead full stack engineer, AI solutions','[["role","Solutions Engineer"]]',titlePairs),'Solutions Engineer')
+  assert.equal(model.separatedTitle('Lead full stack engineer, AI solutions','[["role","Solutions Engineer"],["role","Fullstack engineer"]]',titlePairs),undefined)
+})
+
+test('a trailing internship label keeps its date tier unless the search asks for it',t=>{
+  const rows=[
+    'Senior Product Manager',
+    'Product Manager Intern - Lisbon',
+    'Product Manager – International',
+    'Product Manager Junior',
+    'Product Manager en prácticas',
+    'Product Manager',
+    'Global Product Manager Intern',
+    'Product Manager Intern - Madrid',
+    'Product Manager, Internal Tools',
+    'Product Manager Trainee',
+    'Product Marketing Manager'
+  ].map((title,i)=>[title,'Leaf','ES',0,i,0,[1]])
+  const {index,cityDB,columns}=fixture(t,rows)
+  // Row ids 7 and 8 sit on opposite sides of a byte boundary.
+  assert.deepEqual([...columns.training],[0b10100100,0b00000101])
+  const page=(name,offset=0)=>{
+    const filter=compileEntities(JSON.stringify([['role',name]]),cityDB,['ES'],new Map())
+    const ids=index.select(filter.terms[0],0,filter).ids
+    return index.page(ids,filter.roles,offset).map(c=>c.id)
+  }
+  assert.deepEqual(page('Product Manager'),[6,3,4,9,1,2,5,7,8,10])
+  assert.deepEqual(page('Product Manager',10),[11])
+  assert.deepEqual(page('Product Manager Intern'),[2,8,7])
+  const text=keywordQuery('Product Manager',true)
+  assert.deepEqual(index.page(index.select(text.expr,0).ids,[text],0).map(c=>c.id),[6,1,2,3,4,5,7,8,9,10])
+})
+
+test('a local title probe cannot pollute another city, a global page or free text',t=>{
+  const rows=Array.from({length:42},(_,i)=>[
+    ['Data platform engineer','Senior data engineer','Data engineer II','DATA ENGINEER'][i%4],
+    'North','ES',0,i%9,0,[i%3+1]
+  ])
+  rows.push(['Other job','Data Engineer','ES',0,0,0,[1]])
+  const {index,cityDB}=fixture(t,rows)
+  function role(name){
+    const filter=compileEntities(JSON.stringify([['role',name]]),cityDB,['ES'],new Map())
+    return {queries:filter.roles,ids:index.select(filter.terms[0],0,filter).ids}
+  }
+  const both=role('Data engineer')
+  const one=role('Engineer')
+  const free=keywordQuery('Data engineer')
+  const page=(ids,queries)=>Array.from({length:Math.ceil(ids.length/10)},(_,i)=>
+    index.page(ids,queries,i*10).map(c=>c.id)).flat()
+  const city=n=>index.inCity(both.ids,cityDB.place(n))
+  const first=page(city(1),both.queries)
+  const second=page(city(2),both.queries)
+  const global=page(both.ids,both.queries)
+  assert.equal(new Set(global).size,42)
+  assert.deepEqual(first,global.filter(id=>id%3===1))
+  assert.deepEqual(second,global.filter(id=>id%3===2))
+  assert.deepEqual(page(one.ids,one.queries),page(one.ids,[]))
+  assert.equal(page(index.select(free.expr,0).ids,[free]).at(-1),43)
+  assert.deepEqual(page(city(1),both.queries),first)
+})
+
+// Every company matches. Only the leading cards have a matching title.
+// The first four pages can use a bounded title scan. The fifth uses FTS
+// and must continue that same ordering, including a literal asterisk.
+test('broad queries agree across exact, prefix and tokenizer fallback pages',t=>{
+  const rows=Array.from({length:12020},(_,i)=>{
+    const title=i<70?'Engineer':i===70?'ENG*':i===71?'Mánager':i===72?'Manager':
+      i<125?'Manager on duty':'Other'
+    return [title,'Engineer Manager','ES',0,1,1,[]]
+  })
+  const {index}=fixture(t,rows)
+  const pages=term=>{
+    const q=keywordQuery(term),{ids}=index.select(q.expr,0)
+    return [0,10,20,30,40].flatMap(i=>index.page(ids,[q],i).map(c=>c.id))
+  }
+  const series=(first,n)=>Array.from({length:n},(_,i)=>first+i)
+  assert.deepEqual(pages('Engineer'),series(1,50))
+  assert.deepEqual(pages('eng*'),[71,...series(1,49)])
+  assert.deepEqual(pages('man*'),series(72,50))
+  assert.deepEqual(pages('Manager'),[73,72,...series(74,48)])
+  assert.deepEqual(pages('eng*'),[71,...series(1,49)])
+})
+
 // Use enough tied postings to cross the page boundary. Evicting a cached result must
 // not alter which tie starts the next page.
 test('large tie groups keep rowid order across pages and cache eviction',t=>{
@@ -136,6 +239,46 @@ test('large tie groups keep rowid order across pages and cache eviction',t=>{
   assert.deepEqual(first,expected.slice(0,10))
   for(let i=0;i<110;i++)index.select(keywordQuery('missing'+i).expr,0)
   assert.deepEqual([...index.select(q.expr,0).ids],[...selection.ids])
+})
+
+test('only global counts from the same edition can shortcut an unfiltered country request',t=>{
+  const {index,columns,meta}=fixture(t)
+  const totals=index.facets(index.select('',0))
+  const home={meta,...totals,cards:[{title:'not needed by the worker'}]}
+  const packed=decodeColumns(encodeColumns(columns,home),meta)
+  assert.deepEqual(packed.worldFacets,totals)
+  assert.throws(()=>encodeColumns(columns,{...home,meta:{version:'other'}}),/different editions/)
+  assert.throws(()=>encodeColumns(columns,{...home,total:1}),/different editions/)
+  columns.worldFacets=packed.worldFacets
+  const all=index.select('',0,{key:'prepared',cities:[],regions:[]})
+  assert.equal(index.facets(all),columns.worldFacets)
+  // Counts and city lookups must leave the large id range unevaluated.
+  const prepared=Object.create(all,{ids:{get(){throw Error('world ids read too early')}}})
+  assert.equal(index.count(prepared,'ES'),totals.countries.find(c=>c.code==='ES').n)
+  assert.equal(index.count(prepared,''),meta.total)
+  assert.deepEqual([...index.selectedCity(prepared,{id:1})],[1,7])
+  assert.deepEqual([...index.region(prepared,'IE',false).ids],[])
+  assert.deepEqual([...index.region(prepared,'PT',false).ids],[1,5,8])
+  assert.deepEqual([...index.region(prepared,'ES',false).ids],[1,2,3,4,7,9])
+  assert.deepEqual([...index.region(prepared,'XX',false).ids],[6])
+  // Compare exact counts with the underlying ids. Include a multi-country
+  // posting, a posting without a market, an empty market and filtered jobs.
+  for(const selection of [all,index.select('tags:remote',0),index.select('',end-86400)]){
+    if(selection!==all)assert.notEqual(index.facets(selection),columns.worldFacets)
+    for(const cc of ['','ES','PT','XX','IE']){
+      assert.equal(index.count(selection,cc),index.region(selection,cc,false).ids.length)
+    }
+  }
+})
+
+test('dense and sparse unfiltered countries keep row order without materializing worldwide ids',t=>{
+  const rows=Array.from({length:400},(_,i)=>['Sales','North',i===0||i===203?'PT':'ES',0,i%5,i%30,[]])
+  const {index}=fixture(t,rows)
+  const all=index.select('',0)
+  index.facets(all)
+  const prepared=Object.create(all,{ids:{get(){throw Error('world ids read too early')}}})
+  assert.deepEqual([...index.region(prepared,'PT',false).ids],[1,204])
+  assert.deepEqual([...index.region(prepared,'ES',false).ids],rows.flatMap((row,i)=>row[2]==='ES'?[i+1]:[]))
 })
 
 test('facets count a job once globally and once in each applicable market',t=>{

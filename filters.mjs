@@ -2,21 +2,30 @@ import {createHash} from 'node:crypto'
 
 // Keep the original tokens alongside the variants. A synonym is a phrase,
 // never a set of independent alternatives (e.g. "ML" is not "learning").
-const variants=new Map([
+export const titlePairs=[
   ['senior','sr'],['junior','jr'],['frontend','front end'],['backend','back end'],
   ['fullstack','full stack'],['ml','machine learning'],['ai','artificial intelligence']
-].flatMap(([a,b])=>[[a,b],[b,a]]))
-export function keywordQuery(text,titleOnly=false,complete=false){
+]
+const variants=new Map(titlePairs.flatMap(([a,b])=>[[a,b],[b,a]]))
+export function keywordQuery(text,titleOnly=false,complete=false,role=false){
   const tokens=[...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)]
   if(!tokens.length||tokens.length>24)throw Error('Use one to 24 words.')
   const parts=tokens.map(m=>m[0].toLowerCase())
   const terms=[],titles=[]
+  // Only a structured role needs alternate phrase spellings for ranking.
+  // Limit expansion to two pairs (e.g. Sr ML Engineer). The full AND
+  // expression below still covers all variants for selection and counts.
+  let spellings=role?['']:null
   const scope=titleOnly?'title:':'{title company location}:'
   for(let i=0;i<parts.length;i++){
     const word=parts[i],pair=word+' '+parts[i+1]
     const prefix=word.length>=3&&(text[tokens[i].index+tokens[i][0].length]==='*'||complete&&i===parts.length-1)
     const key=variants.has(pair)&&text[tokens[i+1].index+tokens[i+1][0].length]!=='*'&&!(complete&&i===parts.length-2)?pair:word
     const alias=!prefix&&variants.get(key)
+    if(role){
+      const options=alias&&spellings.length<4?[key,alias]:[alias?key:word]
+      spellings=spellings.flatMap(s=>options.map(t=>s?s+' '+t:t))
+    }
     const term=column=>{
       const literal=column+'"'+word+'"'+(prefix?'*':'')
       if(!alias)return literal
@@ -27,7 +36,7 @@ export function keywordQuery(text,titleOnly=false,complete=false){
     if(alias&&key===pair)i++
   }
   const suffix=complete||text.endsWith('*')&&parts.at(-1).length>=3
-  return {expr:terms.join(' AND '),title:titles.join(' AND '),text,words:parts,suffix,
+  return {expr:terms.join(' AND '),title:titles.join(' AND '),text,words:parts,suffix,spellings,
     canComplete:!text.includes('*')&&parts.at(-1).length>=3&&!variants.has(parts.at(-1))}
 }
 

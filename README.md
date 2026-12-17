@@ -19,9 +19,11 @@ Open [localhost on port 3211](http://127.0.0.1:3211/map). To use another port, r
 
 - Type **Santander** and compare the company and city suggestions. You can combine filters or use a job title as free text.
 - Search for **Data engineer** in Madrid. Extend the radius to 25, 50 and 100 km. The map shows how many additional postings each radius brings into scope.
+- Try **ingeniero de datos en Madrid** and press Enter straight away. The search box can separate the job title from the city. Check the active filters, choose a suggested place if several match, or keep the original words. A **Related title** label means that the words appear separately in the title.
 - Try another role. **New search** starts with a clean set of filters. Choose **Refine** to keep Madrid and edit the role. Switching between the two keeps your drafts until you submit or close the search box. Choose **Save** to keep a search in this browser.
-- Open a job and choose **Shortlist**. The same button becomes **View list** and shows the number of saved jobs. Remove a job from the list or use its bookmark in the results. You can compare locations and copy the original links for career-ops. The selection stays in this browser and never becomes part of a shared map URL.
-- **Get career-ops** opens installation instructions and a preview of the web app. Switching tabs keeps the same jobs on screen. Example scores illustrate the interface. Only the original links and review instructions are copied.
+- Open a job and choose **Shortlist**. The same button becomes **View list** and shows the number of saved jobs. Use **Review** to compare locations or **Copy for career-ops** in the results to copy the same links and instructions directly. The selection stays in this browser and never becomes part of a shared map URL.
+- Choose **Evaluate with career-ops** to review the instructions for a single job. These include the posting, search context and any questions to check, such as whether the employer can hire in your country. Copying leaves the decision to run the evaluation to you.
+- **Get career-ops** opens installation instructions and a preview of the web app. The selected job or shortlist stays available during setup. Example scores illustrate the interface.
 
 The demo uses reserved example domains. The jobs and employer links are examples. Company submissions are disabled in the demo. Optional production media, contributor portraits, employer artwork, commercial data and private reports are excluded from this repository.
 
@@ -45,6 +47,7 @@ The [globe](public/earth.js) and [country map](public/cities.js) use frame timin
 | Local fixtures | [Disposable environment](demo.mjs), [catalog generator](test/demo-catalog.mjs), [small search fixture](test/catalog-fixture.mjs) |
 | HTTP and deployment | [Handler](server.mjs), [search workers](search-service.mjs), [bundle builder](map-bundle.mjs), [same-origin container](deploy/origin/README.md) |
 | Optional search counts | [Categories](search-demand.mjs), [encryption](map-insights.mjs), [offline reader](usage-report.mjs), [operator guide in Spanish](MEDICION-MAPA.md) |
+| Map visits | [Page view and privacy controls](public/usage.js), [tests for URL redaction and opt-outs](test/pageviews.test.mjs) |
 
 ## Check a change
 
@@ -63,6 +66,12 @@ On the hosted map, visitors can submit a public company website, careers page or
 Your shortlist, saved searches and followed companies live in this browser. Sharing a search exposes the filters you include in the link. To return results and place suggestions, the server processes your filters in a POST request.
 
 Hosts can enable weekly search counts. They are off by default in a new installation. For eligible searches the [classifier](search-demand.mjs) recognizes categories such as a role or an employer. The [counter](map-insights.mjs) saves each category separately, in batches of five searches per week, with separate totals for searches with and without results. These counts exclude the text you typed, IP addresses, visitor IDs, precise coordinates and shortlisted jobs. You can [exclude your searches](public/usage.js) under **Search privacy and this device**. The server also honors Do Not Track and Global Privacy Control.
+
+### Map visits
+
+On `https://career-ops.org`, the [map](public/usage.js) uses Vercel Web Analytics to estimate daily visitors. Opening the map or a shared search sends at most one page view for `/map` when the tab becomes visible. The URL sent to Analytics omits the original path, query and fragment. The company directory and company profiles are excluded. Changing a filter, opening a job or copying a shortlist sends no Analytics event.
+
+[Vercel](https://vercel.com/docs/analytics/privacy-policy) processes request metadata to estimate visitors, including the browser, device and approximate country. A referring site may also be visible. Vercel discards the visitor session after 24 hours. The map sets no analytics cookies and keeps weekly search counts separate. The same browser signals and exclusion setting apply to future visits and searches. Local demos, previews and other hosts never load this script.
 
 ### What people look for and where employers are hiring
 

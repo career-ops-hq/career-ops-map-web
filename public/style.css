@@ -128,6 +128,7 @@ select{max-width:100%;width:100%;font-size:14px;background:#1a1814;border-radius
 .result strong{font-size:16px;font-weight:570;letter-spacing:-.02em}
 .result span,.result small{display:block;font-size:13px;color:var(--muted);margin-top:4px}
 .result small{font:11px/1.5 var(--mono);color:#d3ab74}
+.result .titleNote,.jobPanel .titleNote{color:var(--gold);font:500 12px/1.45 var(--font);margin:6px 0 0}
 .result svg{position:absolute;right:1px;top:18px;color:var(--gold)}
 .pages{padding:18px 0;justify-content:space-between}
 .pages button{min-height:34px;font-size:12px}
@@ -143,7 +144,7 @@ summary{cursor:pointer}
 .number{color:var(--gold);margin-bottom:20px}
 h2{font-size:clamp(48px,6.1vw,104px)}
 h2 i{font-size:1.08em}
-.copy{max-width:100%;gap:16px;margin:24px 0 15px;border:1px solid var(--line);padding:12px 16px;background:#17140ff0;border-radius:10px;color:var(--gold)}
+.copy:where(:not(.primary)){max-width:100%;gap:16px;margin:24px 0 15px;border:1px solid var(--line);padding:12px 16px;background:#17140ff0;border-radius:10px;color:var(--gold)}
 code{font:clamp(12px,1.08vw,16px)/1.5 var(--mono);overflow-wrap:anywhere}
 .textLink{display:inline-block;color:var(--gold);margin-top:18px;font:14px/1.65 var(--mono)}
 .textLink:hover{text-decoration:underline}
@@ -1431,12 +1432,40 @@ dialog.jobFlow .dialogBar{gap:12px;padding:10px 20px;min-height:69px;border-bott
 dialog.jobFlow .dialogBar button{min-height:44px;min-width:44px;flex:none}
 dialog.jobFlow #contents{padding-top:16px}
 dialog.jobFlow .textLink{min-height:44px;margin-block:6px}
-dialog.jobFlow .copyEvaluation{display:flex;align-items:center;justify-content:center;min-height:48px;
-  background:#ffcb8314;border:1px solid #ffcb8366;border-radius:12px;color:var(--gold);font:600 15px var(--font)}
+/* The preview can grow several screens. Only the toolbar stays sticky,
+   so the copy target and the instruction text never cover one another. */
+#panel .evaluationJob{display:flex;align-items:flex-start;gap:14px;padding-block:5px 18px}
+.evaluationJob>div{min-width:0}
+.evaluationJob .evaluationCompany{color:var(--gold);font:550 14px/1.35 var(--font)}
+#panel .evaluationJob h3{margin:3px 0 0;font:650 clamp(20px,3vw,25px)/1.16 var(--font);letter-spacing:-.03em}
+.evaluationJob small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  margin-top:5px;font:13px/1.4 var(--font);color:var(--muted)}
+.evaluationStep{border:1px solid #ffce843d;border-radius:18px;padding:17px 18px 4px;
+  background:linear-gradient(125deg,#ffa13517,#ffcf7603)}
+#panel .evaluationStep h3{display:flex;align-items:center;gap:9px;font:620 18px/1.25 var(--font);
+  letter-spacing:-.03em;margin:0;color:#ffefda}
+.evaluationStep h3:before{content:"";flex:none;width:24px;height:24px;background:url(/career-ops.svg) center/contain no-repeat}
+#panel .evaluationStep p{font:14px/1.48 var(--font);color:#e3d6c3;margin:10px 0 14px;text-wrap:pretty}
+#panel .evaluationStep .evaluationChecks{padding-left:12px;border-left:2px solid var(--gold);font-size:13px;color:var(--gold)}
+#panel .copyEvaluation{display:flex;align-items:center;justify-content:center;min-height:48px;
+  margin:0;font:650 15px/1.25 var(--font);gap:10px}
+.copyEvaluation svg,.evaluationSetup svg{width:17px;height:17px;flex:none}
+.evaluationStart,.evaluationLinks{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;column-gap:12px}
+.evaluationStart{padding:14px 0;border-bottom:1px solid var(--line);font-size:14px}
+#panel .evaluationSetup{margin:0;padding-inline:14px;min-height:44px}
+#panel .evaluationLinks .textLink{margin:3px 0;font:13px/1.35 var(--font);text-align:left}
+#panel .evaluationLinks button+button{color:var(--muted);font-size:12px}
+@media(max-width:500px){
+  #panel .evaluationJob{gap:10px}
+  .evaluationStep{padding:14px 13px 3px}
+  #panel .evaluationStep h3{font-size:17px}
+  .evaluationStart{gap:8px;font-size:13px}
+  #panel .evaluationSetup{font-size:13px;padding-inline:10px;gap:6px}
+}
 .promptPreview summary{display:flex;align-items:center;min-height:44px;font-size:14px;cursor:pointer;color:var(--muted)}
 .promptPreview summary:before{content:'＋';margin-right:8px;color:var(--gold)}
 .promptPreview[open] summary:before{content:'−'}
-.promptPreview code{display:block;padding:14px;border:1px solid var(--line);border-radius:12px;line-height:1.55}
+.promptPreview>code{display:block;padding:14px;border:1px solid var(--line);border-radius:12px;line-height:1.55}
 dialog.branded .dialogBar{background:#12100e;border-bottom:1px solid color-mix(in srgb,var(--brand) 48%,transparent)}
 dialog.branded #contents{
   background:radial-gradient(ellipse 75% 250px at 12% 0%,color-mix(in srgb,var(--brand) 14%,transparent),transparent);
@@ -1457,7 +1486,9 @@ dialog .brandMark.darkMark{background:#24252a}
 /* The identity panel scrolls with the results. The active employer remains in the filters. */
 #orgPane,.orgBrief{border-bottom:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
 .orgHeading,.orgActions,.orgRow{display:flex;align-items:center;gap:12px}
-.orgHeading h1{flex:1;margin:0;font:600 clamp(21px,2vw,30px)/1.08 var(--font);letter-spacing:-.05em;min-width:0}
+/* The company borrows the page H1 while exploring. Keep it independent
+   of the large #home heading at every breakpoint. */
+#orgPane .orgHeading h1,.orgHeading h1{flex:1;margin:0;font:600 clamp(21px,2vw,30px)/1.08 var(--font);letter-spacing:-.05em;min-width:0}
 .orgHeading .follow{margin-left:auto}
 .orgIcon,.companyDirectory img{display:block;width:40px;height:40px;object-fit:contain;flex:none;background:#fff;border-radius:10px;padding:var(--logo-pad,0);margin:0}
 .orgBanner{display:block;width:100%;height:auto;max-height:clamp(70px,12vh,135px);object-fit:cover;border-radius:12px;margin-bottom:14px}
@@ -1521,7 +1552,7 @@ body:has(#company-fallback)>:is(header,main,footer){display:none}
  .orgStat{min-height:35px}
  .orgStat span{font-size:11px}
  .orgHeading .orgIcon{width:32px;height:32px}
- .orgHeading h1{font-size:19px}
+ #orgPane .orgHeading h1,.orgHeading h1{font-size:19px}
  #orgPane{padding-block:6px}
  .orgStats{margin-block:5px 0}
  .orgActions :is(summary,.textLink){min-height:28px;padding-block:5px}
@@ -1627,6 +1658,10 @@ body:has(#company-fallback)>:is(header,main,footer){display:none}
 .touchChoices button[aria-pressed=true]{border-color:var(--gold);background:#352715}
 @media(max-width:999px){
   body.exploring{--inTop:env(safe-area-inset-top,0px);--inBottom:env(safe-area-inset-bottom,0px);--nav:52px}
+  .exploring #toast{
+    bottom:calc(var(--nav) + var(--inBottom) + 10px);width:max-content;max-width:calc(100% - 32px);
+    padding:9px 16px;font-size:13px;text-align:center;text-wrap:balance
+  }
   .exploring header{
     position:fixed;top:var(--viewTop,0px);height:52px;height:calc(52px + var(--inTop));
     padding:0 10px;padding-top:var(--inTop);background:var(--bg);border:0
@@ -1871,17 +1906,38 @@ footer#open{
 .pickJob[aria-pressed=true]{color:var(--gold)}
 .pickJob[aria-pressed=true] svg,.addToComparison.isShortlisted svg,#selectionButton svg{fill:currentColor}
 .pickJob:disabled{opacity:.42}
+/* The list can be just as narrow in a tablet sidebar as on a phone. Keep
+   each action together, allowing a second line for enlarged or translated text. */
 .pickBar{
-  position:sticky;top:0;z-index:2;min-height:46px;gap:8px;
-  padding-inline:10px 6px;background:#1f1b14;border-block:1px solid #ffce843d;
+  position:sticky;top:0;z-index:2;min-height:46px;flex-wrap:wrap;gap:0 6px;container:pick / inline-size;
+  padding-inline:6px;background:#1f1b14;border-block:1px solid #ffce843d;
   font-size:13px;line-height:1.35
 }
-.pickBar .pickLabel{flex:1}
+.pickBar .pickLabel{font-weight:550}
+.pickBar .pickLabel,.reviewSelection{white-space:nowrap}
 .pickLabel:before{
   content:'';display:inline-block;width:8px;height:8px;border:1.5px solid #9af5d6;
   vertical-align:middle;border-radius:50%;margin-right:8px
 }
 .reviewSelection{min-height:44px;padding-inline:6px;color:var(--gold);font-weight:620}
+.copySelected{
+  min-height:44px;display:inline-flex;flex:none;align-items:center;justify-content:center;gap:6px;
+  margin-left:auto;padding-inline:8px;position:relative;font-weight:600;color:#adf2dc
+}
+.copySelected:before{content:"";position:absolute;inset:5px 0;border-radius:20px;border:1px solid #95eccb45;background:#97f2cc08}
+.copySelected svg{width:15px;height:15px}
+@container pick (max-width:365px){
+  .pickLabel:before{display:none}
+  .reviewSelection{padding-inline:4px}
+}
+@container pick (max-width:335px){
+  .copySelected svg{display:none}
+}
+@container pick (max-width:312px){
+  .pickBar>*{font-size:12px}
+  .copySelected{padding-inline:5px}
+}
+@media(hover:hover){.copySelected:hover:before{background:#97f2cc14;border-color:#95eccb99}}
 .pickRow :focus-visible,.pickBar :focus-visible{outline-offset:-3px}
 #items:has(.pickBar) :is(.result,.pickJob){scroll-margin-top:54px}
 #selectionButton{color:var(--gold);border-color:#ffce8457}
@@ -2122,7 +2178,6 @@ footer#open{
 @media(max-width:359px){
   .postingActions{gap:4px}
   .postingActions .originalPosting,.postingActions button{font-size:13px}
-  .pickBar{gap:4px;font-size:12px}
 }
 /* Back to story. Keep both camera projections at their natural aspect ratio.
    The outgoing list has its own layer. The map uses the browser's root

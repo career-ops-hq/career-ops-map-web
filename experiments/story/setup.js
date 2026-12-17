@@ -19,8 +19,8 @@ function showCareerSetup({saved=[],preview=[],active=0,handoff,explain=false,bac
   dismiss.before(title)
   title.focus({preventScroll:true})
   const command='npx @santifer/career-ops init'
-  // Keep the example's selected row and scores stable across tab switches.
-  // Show at most three examples, but copy the full selection on request.
+  // Only the story demo has sample scores. Real jobs arrive unscored,
+  // including when the preview fits just three of the selected jobs.
   if(saved.length){
     active=0
     preview=[]
@@ -30,9 +30,10 @@ function showCareerSetup({saved=[],preview=[],active=0,handoff,explain=false,bac
     }
   }
   if(!preview.length){
-    const cards=saved.length?saved:openingJobs
-    preview=cards.slice(0,3).map((card,i)=>({card,score:['4.8','4.2','3.2'][i]}))
+    preview=saved.length?saved.slice(0,3).map(card=>({card})):
+      openingJobs.slice(0,3).map((card,i)=>({card,score:['4.8','4.2','3.2'][i]}))
   }
+  const pending=preview.some(row=>row.score==null)
   function icon(id){
     const ns='http://www.w3.org/2000/svg'
     const svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use')
@@ -64,11 +65,12 @@ function showCareerSetup({saved=[],preview=[],active=0,handoff,explain=false,bac
     const header=node('div','','setupWindowTitle')
     if(web){
       header.append(node('span','','setupMark'),'career-ops')
-      body.append(header,node('div','Awaiting your decision','setupCaption'))
+      body.append(header,node('div',pending?'Ready for review':'Awaiting your decision','setupCaption'))
     }else{
       header.append(node('span','>_'),'Career pipeline')
       const summary=node('div','','setupCaption')
-      summary.append(node('b','All ('+preview.length+')'),node('span','Evaluated ('+preview.length+')'),
+      if(pending)summary.append(node('b','Pending ('+(saved.length||preview.length)+')'))
+      else summary.append(node('b','All ('+preview.length+')'),node('span','Evaluated ('+preview.length+')'),
         node('span','Top ≥4 ('+preview.filter(r=>Number(r.score)>=4).length+')'))
       body.append(header,summary)
     }
@@ -77,10 +79,10 @@ function showCareerSetup({saved=[],preview=[],active=0,handoff,explain=false,bac
       const row=node('div','','setupExample')
       const details=node('span','','setupIdentity')
       const company=node('bdi',card.company||'Company'),role=node('bdi',card.title)
-      const grade=node('b',score,'setupScore')
+      const grade=node('b',pending?'—':score,'setupScore')
       grade.append(node('small',' / 5'))
       row.classList.toggle('isPicked',i===active)
-      row.dataset.fit=Number(score)>=4.5?'high':Number(score)>=4?'good':'low'
+      row.dataset.fit=pending?'pending':Number(score)>=4.5?'high':Number(score)>=4?'good':'low'
       if(web){
         details.append(company,role)
         row.append(logo(card),details,grade)
@@ -107,11 +109,12 @@ function showCareerSetup({saved=[],preview=[],active=0,handoff,explain=false,bac
     const picture=node('div','','setupPicture')
     picture.setAttribute('role','img')
     picture.setAttribute('aria-label',(web?'Web app preview. ':'Career pipeline in the terminal. ')+
-      'Example scores out of five. '+preview.map(({card,score})=>card.company+' · '+card.title+' · '+score).join('. '))
+      (pending?'Awaiting evaluation. ':'Example scores out of five. ')+
+      preview.map(({card,score})=>card.company+' · '+card.title+(pending?'':' · '+score)).join('. '))
     const frame=screenshot(web)
     frame.setAttribute('aria-hidden','true')
     picture.append(frame)
-    art.append(picture,node('small',web?'Web app preview · Sample scores':'Terminal preview · Sample scores','setupLegend'))
+    art.append(picture,node('small',(web?'Web app':'Terminal')+' preview · '+(pending?'Awaiting evaluation':'Sample scores'),'setupLegend'))
     return art
   }
 
@@ -211,7 +214,8 @@ function showCareerSetup({saved=[],preview=[],active=0,handoff,explain=false,bac
     panes.push(pane)
     tabs.append(button)
   }
-  select(matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 999px)').matches?1:0,false)
+  // A visitor bringing jobs needs the usable command and handoff first.
+  select(!pending&&matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 999px)').matches?1:0,false)
   contents.append(tabs,...panes)
   dialog.scrollTop=0
 }

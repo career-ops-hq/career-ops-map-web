@@ -1,6 +1,14 @@
 // Contains only published examples, asset paths and the public search origin.
 // Results stay in this tab. The saved filters on this device are not CDN objects.
 const mapConfig=JSON.parse(document.getElementById('map-data')?.textContent||'{}')
+// Expand the landing's shared, read-only lists once. The empty key is
+// the worldwide page and is also a valid owner. No extra fetch or copy.
+for(const page of Object.values(mapConfig.initial||{})){
+  for(const field of ['countries','local']){
+    const key=page[field]?.sameAs
+    if(typeof key==='string')page[field]=mapConfig.initial[key][field]
+  }
+}
 const mapRequests=new Map(), tabResults=new Map(), placeIndexes=new Map()
 // A worldwide response can contain tens of thousands of places. Limit both
 // the number of searches and the total retained rows on the user's device.
@@ -25,6 +33,20 @@ function rememberResult(key,result){
   }
   tabResults.set(key,result)
   retainedPlaces+=size
+}
+// The story's fixed example uses the same country page as Explore.
+// The network hint and the tab can straddle releases. Only combine
+// matching editions, counts and filters. An older or partial payload
+// simply leaves mapData to fetch the page the usual way.
+function rememberMarket(market,filters,data){
+  const sample=market?.sample
+  if(!sample||!mapConfig.version||sample.version!==mapConfig.version||
+    filters.country!==market.country||sample.matches!==data.matches||
+    !Array.isArray(sample.cards)||sample.cards.length!==Math.min(data.matches,10)||
+    !Number.isInteger(sample.mapped)||!Array.isArray(market.places))return
+  const key=mapKey(filters)
+  if(sample.key!==key||mapConfig.initial?.[key]||tabResults.has(key)||mapRequests.has(key))return
+  rememberResult(key,{...data,cards:sample.cards,local:{mapped:sample.mapped,places:market.places}})
 }
 // A busy origin can be shared by typing previews, counts and submitted
 // searches. Honor its pause once per tab. Static dictionaries, embedded
@@ -139,6 +161,11 @@ async function mapData(filters,signal,confirmed=false){
   const key=mapKey(filters)
   const cached=mapConfig.initial?.[key]||recentResult(key)
   if(cached)return cached
+  // A full list from Explore can supply the animation, never vice versa.
+  if(filters.cities==='world'&&String(filters.pulses)==='1'){
+    const complete=recentResult(mapKey({...filters,pulses:''}))
+    if(complete?.places)return {places:complete.places.slice(0,40)}
+  }
   // An exact hit has the same entity, area, radius and eligibility constraints.
   // Reuse it for a count without opening the drawer or fetching cards again.
   // Comparison alerts count a union of two cities and cannot use this shortcut.

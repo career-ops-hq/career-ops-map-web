@@ -193,6 +193,15 @@ const dims=el=>{
   return [430,fixed?420:241]
 }
 if(desktop)Object.defineProperties($('.planet'),{clientWidth:{value:734},clientHeight:{value:738}})
+// In the shortlist, the clipped container owns the layout. jsdom reports
+// zero for a div even when the canvas stub above knows its dimensions.
+// Give the actual measured element the same viewport as its backing store.
+for(const [axis,key] of ['clientWidth','clientHeight'].entries()){
+  const native=Object.getOwnPropertyDescriptor(w.Element.prototype,key).get
+  Object.defineProperty(w.HTMLDivElement.prototype,key,{configurable:true,get(){
+    return this.classList.contains('selectedSurface')?dims(this)[axis]:native.call(this)
+  }})
+}
 for(const proto of [w.HTMLCanvasElement.prototype]){
   Object.defineProperties(proto,{
     clientWidth:{get(){return dims(this)[0]}},clientHeight:{get(){return dims(this)[1]}},

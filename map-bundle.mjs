@@ -9,7 +9,8 @@ import {prepareSite,makePage,site,api,staticFiles} from './site.mjs'
 import {previewTags} from './map-experience.mjs'
 import {cachePath} from './map-cache.mjs'
 import {mapEdition} from './map-edition.mjs'
-import {meta,searchColumns,cityDB} from './catalog.mjs'
+import {meta,searchColumns,cityDB,search,withPostingFacts} from './catalog.mjs'
+import links from './public/links.js'
 import {encodeColumns} from './search-columns.mjs'
 import {compact,dictionaries} from './snapshot.mjs'
 import {logoStore} from './logos.mjs'
@@ -77,7 +78,18 @@ function readExamples(db,entries){
 // printed path is an input to both the origin and the static exporter.
 export function prepareBundle(options={}){
   const key=fingerprint(options)
-  const {assets,companies,logos,templates,initial,popular,preview,revision,hints,css,land,directoryJS}=build(options)
+  const {assets,companies,logos,templates,initial,popular,professions,preview,revision,hints,css,land,directoryJS}=build(options)
+  // These exact titles are buttons in the story. Prepare their results
+  // and lights privately, after assembling the public page. No growing
+  // manifest in the HTML, no visitor data and no new client-side preload.
+  for(const {roles} of professions)for(const {title:q} of roles){
+    for(const view of [{},{cities:'world',pulses:1}]){
+      const key=links.mapKey({q,scope:'title',...view})
+      if(initial[key]||popular[key])continue
+      const result=search(new URLSearchParams(key))
+      popular[key]=logos.decorate(withPostingFacts(result))
+    }
+  }
   const file=cachePath('bundles/'+key+'-'+randomUUID()+'.sqlite')
   mkdirSync(dirname(file),{recursive:true})
   const tmp=file+'.tmp'
@@ -87,7 +99,7 @@ export function prepareBundle(options={}){
     // Keep the search projection private. Only resources are enumerated by
     // the static exporter, so the browser cannot download the local index.
     db.exec('create table search_index(payload blob not null)')
-    db.prepare('insert into search_index values(?)').run(encodeColumns(searchColumns()))
+    db.prepare('insert into search_index values(?)').run(encodeColumns(searchColumns(),initial['']))
     // Keep the canonical vocabulary out of the web payload. No visitor
     // data is written to this immutable file, even with counting enabled.
     db.exec('create table demand_terms(payload text not null)')
