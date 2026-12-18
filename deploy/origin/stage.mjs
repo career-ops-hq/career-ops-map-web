@@ -3,12 +3,13 @@
 // Always run it from the repository root with the prepared bundle selected.
 import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
-import {copyFileSync,createReadStream,existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync as read,readdirSync,writeFileSync as write} from 'node:fs'
+import {chmodSync,copyFileSync,createReadStream,existsSync,lstatSync,mkdirSync,mkdtempSync,
+  readFileSync as read,readdirSync,utimesSync,writeFileSync as write} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname,join,relative} from 'node:path'
 import {mapEdition} from '../../map-edition.mjs'
 import {loadSite} from '../../map-bundle.mjs'
-import {site,api} from '../../site.mjs'
+import {site,api,terrainLab,atlas} from '../../site.mjs'
 import {containerOptions,publicPath} from '../../single-origin.mjs'
 import assert from 'node:assert/strict'
 
@@ -28,17 +29,25 @@ async function hash(path){
   for await(const chunk of createReadStream(path))sum.update(chunk)
   return sum.digest('hex')
 }
+const payloadFiles=[]
 function copy(root,file,source=file){
   const path=join(root,file)
   assert(lstatSync(source).isFile(),source)
   mkdirSync(dirname(path),{recursive:true})
   copyFileSync(source,path)
+  if(root===payload){
+    // Only the fresh copies are normalized. Otherwise every tar member
+    // embeds today's staging time, invalidating otherwise identical parts.
+    chmodSync(path,0o644)
+    utimesSync(path,0,0)
+    payloadFiles.push(file)
+  }
   return path
 }
 
 // No tests, local scripts, credentials, cost reports, caches or prior editions.
 const modules=`artifacts brand-palette cache catalog companies entity-filters entity-index filters locations
-logos lru map-bundle map-cache map-edition map-experience map-insights media role-fields orbit-deck orbit-icons origin-metrics
+logos lru map-bundle map-cache map-edition map-experience map-insights media role-fields orbit-deck orbit-icons origin-metrics project-stars
 poster-service poster-worker preview-address recommendations search-columns search-demand search-geography search-ranking search-request
 search-results search-service search-summary search-worker server sharing site single-origin snapshot`
 const sources=['package.json','package-lock.json','public/index.html','public/flags.png','public/flags.webp',
@@ -55,6 +64,10 @@ for(const dir of ['public','public/fonts','experiments/story','experiments/story
     if(name!=='company-data.js')sources.push(dir+'/'+name)
   }
 }
+if(atlas){
+  sources.push(...terrainLab.releaseSources)
+  for(const name of atlas.files)copy(payload,'data/atlas/'+name,join(atlas.dir,name))
+}
 for(const file of new Set(sources))copy(join(stage,'app'),file)
 const edition='data/editions/'+id+'/'
 for(const file of ['data/LICENSE','data/countries.csv','data/places.mjs','data/geo/regions.txt',
@@ -69,16 +82,33 @@ for(const key of ['catalog','cities','brands','slugs']){
 }
 copy(payload,'map-bundle.sqlite',process.env.MAP_BUNDLE_FILE)
 
-// A single zstd stream retains compression across SQLite pages. Split it
-// below the per-file limit and verify the parts before extracting in Docker.
+// Preserve copy order, with the frequently changing UI bundle last. Passing
+// individual files also excludes directory timestamps and incidental files.
+// Compression is local. The remote builder only verifies and extracts.
 execFileSync('/bin/bash',['-o','pipefail','-c',
-  'tar --format=ustar --no-xattrs -cf - data map-bundle.sqlite | zstd -q -T4 -5 -c | split -b 90m - "$1/data.tar.zst."','pack',parts],
+  'dir=$1; shift; tar --format=ustar --no-xattrs -cf - "$@" | zstd -q -T4 -10 -c | split -b 90m - "$dir/data.tar.zst."',
+  'pack',parts,...payloadFiles],
   {cwd:payload,env:{PATH:process.env.PATH,COPYFILE_DISABLE:'1'}})
-const sums=[]
-for(const part of readdirSync(parts).sort())sums.push(await hash(join(parts,part))+'  '+part)
+const sums=[],partHashes=new Map()
+for(const part of readdirSync(parts).sort()){
+  const digest=await hash(join(parts,part))
+  partHashes.set(join('parts',part),digest)
+  sums.push(digest+'  '+part)
+}
 assert(sums.length)
 write(join(parts,'SHA256SUMS'),sums.join('\n')+'\n')
 write(join(stage,'Dockerfile.vercel'),read(new URL('./Dockerfile.vercel',import.meta.url),'utf8')
-  .replace('__EDITION__',id).replaceAll('__SITE__',site))
+  .replace('__EDITION__',id).replaceAll('__SITE__',site)
+  .replace('# __ATLAS__',atlas?'ENV MAP_ATLAS_DIR=/srv/app/data/atlas MAP_ATLAS_ORIGIN='+atlas.origin:''))
 write(join(stage,'.vercelignore'),'app/node_modules\napp/data\n')
-console.log(JSON.stringify({stage,edition:id,site,parts:sums.length,postings:manifest.listed}))
+// Compare this identifier locally before submitting another paid build.
+const tree=createHash('sha256')
+let bytes=0
+for(const name of readdirSync(stage,{recursive:true}).sort()){
+  const path=join(stage,name),entry=lstatSync(path)
+  if(!entry.isFile())continue
+  bytes+=entry.size
+  tree.update(name).update('\0').update(partHashes.get(name)??await hash(path))
+}
+assert(bytes<=990_000_000,'Map upload exceeds the deployment budget')
+console.log(JSON.stringify({stage,edition:id,site,atlas:atlas?.url,parts:sums.length,postings:manifest.listed,bytes,sha256:tree.digest('hex')}))

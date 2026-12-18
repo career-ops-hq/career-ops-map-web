@@ -9,7 +9,26 @@ import {join} from 'node:path'
 import {closedPublication,latestSummary,sourceKey,sha} from './catalog-source.mjs'
 import {edition,pointer} from './map-edition.mjs'
 import {marketSlugs} from './locations.mjs'
-import {commit} from './refresh-catalog.mjs'
+import {commit,officialCatalogDigest} from './refresh-catalog.mjs'
+
+test('the official check identifies the map refresh without varying the shared status URL',async t=>{
+  const digest='a'.repeat(64)
+  const timeout=t.mock.method(AbortSignal,'timeout',()=>new AbortController().signal)
+  const value=await officialCatalogDigest(async(url,options)=>{
+    assert.equal(url,'https://mcp.career-ops.org/status')
+    assert.deepEqual(options.headers,{'User-Agent':'career-ops-map/1.0 (+https://career-ops.org/map)'})
+    assert.equal(options.redirect,'error')
+    assert.equal(options.signal,timeout.mock.calls[0].result)
+    return Response.json({catalog:{digest}})
+  })
+  assert.equal(timeout.mock.calls[0].arguments[0],12000)
+  assert.equal(value,digest)
+})
+
+test('an unavailable status cannot confirm a new edition',async()=>{
+  await assert.rejects(officialCatalogDigest(async()=>new Response('',{status:503})),/confirmar la edición/)
+  await assert.rejects(officialCatalogDigest(async()=>{throw Error('timeout')}),/conserva la selección local/)
+})
 
 function scratch(t){
   const dir=mkdtempSync(join(tmpdir(),'map-edition-'))

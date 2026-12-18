@@ -20,6 +20,8 @@
     symbol.setAttribute('href',full?'#restoreSplit':'#expand')
   }
   setSheet=mode=>{
+    // The timetable needs a full map on phones. Tapping the list, the
+    // resize control or the grip must all put the distance controls back.
     oldSheet(mode)
     reflect()
     if(mode==='map')cityControls.vicinity?.hint()

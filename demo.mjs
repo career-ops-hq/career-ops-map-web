@@ -63,6 +63,22 @@ if(values.check){
     assert.equal(status,200,url)
     return body
   }
+  // The public renderer imports the catalog through company profiles. Load
+  // it from the isolated demo so a plain checkout needs no operator data.
+  const {publicDocuments}=await import(pathToFileURL(join(work,'single-origin.mjs')))
+  const text=readFileSync(join(work,'public/index.html'),'utf8')
+  let label
+  const companies={index:[],entries:new Map()}
+  const docs=publicDocuments({page:()=>text,templates:{cover:'/cover.png',icons:''},companies},
+    'https://example.test',{built:'2026-03-01',total:stats.total,boards:stats.boards,version:'tiny'},()=>label)
+  const initial=docs.home
+  assert.equal(docs.home,initial)
+  label='99.4K'
+  const updated=docs.home
+  assert.equal(docs.home,updated)
+  assert.notEqual(updated.hash,initial.hash)
+  assert(updated.bytes.toString().includes('data-stars="99.4K"'))
+
   const page=(await get('/map')).toString()
   assert(page.includes('Fictional jobs')&&page.includes('story-trial.js')&&page.includes('entity-search'))
   const data=JSON.parse(page.match(/id="map-data" type="application\/json">(.*?)<\/script>/s)[1])

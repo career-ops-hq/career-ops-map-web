@@ -221,7 +221,7 @@ async function updateStory(custom,opts={}){
   const example=!custom&&(previous?previous.example:!state.q&&!state.entities&&!state.employer&&!state.remote&&!state.week&&!state.from&&!state.since)
   const filters=custom?{...empty(),q:custom,scope:'title',...opts.filters}:previous?previous.global:
     example?{...empty(),q:'Data scientist',scope:'title'}:{...state,offset:0,compare:''}
-  const global={...filters,country:'',city:'',radius:''}
+  const global={...filters,country:'',city:'',radius:'',drive:''}
   if(custom){
     roleEntry.value=custom
     roleForm.setAttribute('aria-busy','true')
@@ -807,7 +807,7 @@ function drawStory(){
       if(storyRegion!==data){
         $('.regional').hidden=false
         flagLabel($('#countryHome'),storyModel.place.code,target.name)
-        $('#coverage').textContent='GeoNames · Natural Earth'
+        $('#coverage').textContent=''
         regional.set(data,storyModel.place.code,shapes,storyModel.place,storyModel.alternative,marketFlight)
         storyRegion=data
       }

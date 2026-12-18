@@ -56,24 +56,47 @@ button.areaCard{
 .areaCard.compact .areaJobs{font-size:11px;padding:0 7px;margin-inline:-7px}
 .areaPicker{
   left:50%;transform:translateX(-50%);border-radius:26px;display:flex;align-items:center;
-  width:min(372px,calc(100% - 12px));padding:1px;border-color:#ffc66955
+  width:min(372px,calc(100% - 12px));padding:1px;border-color:#bd985f
 }
 .areaPicker button.areaOption{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   flex:1 1 0;min-width:44px;min-height:44px;white-space:nowrap;
   font-size:clamp(12px,3vw,14px);line-height:1.15;border-radius:24px;font-weight:560;color:var(--ink)
 }
-.areaValue{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
-.moreJobs .areaValue{color:#93e5b6;font-weight:650}
-.areaPicker button.sameJobs,.sameJobs .areaValue{color:#ada599}
+.areaValue{color:#ddd3c4;font-size:11px;font-variant-numeric:tabular-nums}
+@media(min-width:380px){
+  .areaValue{font-size:12px}
+}
+.moreJobs .areaValue{color:#a1f2cf;font-weight:650}
+.areaPicker button.sameJobs,.sameJobs .areaValue{color:#cec4b5}
 .areaPicker button[aria-pressed=true]{color:#241705;background:linear-gradient(#ffdea6,#ffc576);font-weight:660}
-.areaOption[aria-pressed=true] .areaValue{color:#53350b;font-weight:580}
+.areaOption[aria-pressed=true] .areaValue{color:#462707;font-weight:610}
 .areaPicker button:focus-visible,.areaCard:focus-visible{outline-offset:-4px;outline-color:currentColor}
+/* Forced colours can discard gradients. Give controls an opaque system
+   surface so routes cannot run through text and the two mode icons. */
+@media(forced-colors:active){
+  .vicinity :is(.areaPicker,.citySample,.townPeek,.areaCard,.areaFlight){
+    background-color:Canvas!important
+  }
+  .vicinity button[aria-pressed=true],#mapDetail[aria-pressed=true]{
+    outline:2px solid ButtonText;outline-offset:-3px
+  }
+  .areaModes button[aria-pressed=true]::before{display:none}
+  .vicinity .areaPicker button:focus-visible,.vicinity button:focus-visible,#mapDetail:focus-visible{outline:2px dashed Highlight;outline-offset:-5px}
+}
 .areaTotal{display:contents}
 .areaLift{display:none}
+.exploring.hasVicinity .regional .credits{
+  font:450 11px/1.3 var(--font);color:#e1d7c7;background:#0e0c0ae6
+}
+.exploring.hasVicinity .regional #clearCity:not([hidden]){
+  display:flex;align-items:center;gap:4px
+}
+.hasVicinity #clearCity span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* On phones the sheet owns the radius selector and its projected counts. The
    city card offers a direct route to matching jobs. */
 @media(max-width:999px){
+  .sceneTrial.exploring.hasVicinity .trail::before{background:#0d0b09e8;border-color:#ad8c59}
   .areaJobs:before{display:none}
   .areaJobs:after{content:'↓';flex:none;font-size:16px}
   .mapOnly .areaJobs:after{content:'↑'}
@@ -88,6 +111,7 @@ button.areaCard{
   /* Leave the selector and the location trail clear on short split maps. */
   body.sceneTrial.exploring.hasVicinity #home .planetTools{top:min(50%,calc(100% - 150px))}
   .sceneTrial.exploring.hasVicinity .regional .trail{max-width:calc(100% - 62px)}
+  .sceneTrial.exploring.hasVicinity .regional .trail:has(#regionFit:not([hidden])){max-width:calc(100% - 12px)}
   .hasVicinity .planet:has(.shortMap) #clearCity{flex:none;width:44px;font-size:0}
   .hasVicinity .planet:has(.shortMap) #clearCity:before{content:'×';font-size:20px;margin:0;color:var(--gold)}
   .hasVicinity .regional #coverage{overflow:hidden;text-overflow:ellipsis}
@@ -111,5 +135,28 @@ button.areaCard{
 }
 @media(max-width:550px){
   .vicinity button.areaFlight{padding-inline:6px;grid-template-columns:18px minmax(0,1fr);font-size:12px}
-  .areaFlight small{font-size:10px}
+  .areaFlight small{font-size:11px}
+}
+
+.areaPicker:where([data-hint])::before{
+  content:attr(data-hint);position:absolute;bottom:calc(100% + 6px);left:50%;
+  transform:translateX(-50%);white-space:nowrap;padding:6px 12px;
+  background:#130f0aee;border:1px solid #ffcc815e;color:#ffe0ac;border-radius:20px;
+  font:500 12px/1.25 Inter,sans-serif;pointer-events:none
+}
+.areaPicker[data-hint] .areaOption[data-inspecting]{background:#ffd08226;color:#ffe1b3}
+@media(max-width:479px){
+  /* The country action remains a full touch target. Its short code leaves
+     room for the active city even when the recenter button is present. */
+  .sceneTrial.exploring.hasVicinity .regional .trail #countryHome[data-market]:has(.countryFlag){
+    flex:none;font-size:0
+  }
+  .sceneTrial.exploring.hasVicinity #countryHome[data-market]::before{font-size:13px}
+  .sceneTrial.exploring.hasVicinity #countryHome[data-market]:has(.countryFlag)::after{
+    content:attr(data-market);font-size:12px
+  }
+}
+@media(max-width:399px){
+  .sceneTrial.exploring.hasVicinity .regional .trail #world{font-size:0;flex:none;width:44px}
+  .sceneTrial.exploring.hasVicinity .regional .trail #world::after{content:'←';font-size:18px}
 }

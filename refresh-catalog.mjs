@@ -13,15 +13,20 @@ import {closedPublication,latestSummary,clonePublication,sha} from './catalog-so
 import {editions,edition,indexes,pointer,review,revision} from './map-edition.mjs'
 
 const app=fileURLToPath(new URL('.',import.meta.url))
-// The official status call only identifies the publication to use. Both modes ingest
-// the joined local shards and avoid per-posting network requests.
+// Only the operator's --official refresh contacts MCP. Web searches use
+// the selected local edition. A constant header distinguishes this reader
+// from the CLI without adding identifiers or changing the status URL.
+export async function officialCatalogDigest(request=fetch){
+  const res=await request('https://mcp.career-ops.org/status',{
+    headers:{'User-Agent':'career-ops-map/1.0 (+https://career-ops.org/map)'},
+    redirect:'error',signal:AbortSignal.timeout(12000)
+  }).catch(error=>{throw Error('No se pudo consultar /status. Se conserva la selección local. '+(error.cause?.code||error.message))})
+  assert(res.ok,'No se pudo confirmar la edición del MCP')
+  return (await res.json()).catalog?.digest
+}
 async function sourceForUpdate(){
-  if(import.meta.main&&process.argv.includes('--official')){
-    const res=await fetch('https://mcp.career-ops.org/status',{redirect:'error',signal:AbortSignal.timeout(12000)})
-      .catch(error=>{throw Error('No se pudo consultar /status. Se conserva la selección local. '+(error.cause?.code||error.message))})
-    assert(res.ok,'No se pudo confirmar la edición del MCP')
-    return latestSummary((await res.json()).catalog?.digest)
-  }
+  if(import.meta.main&&process.argv.includes('--official'))
+    return latestSummary(await officialCatalogDigest())
   return process.env.MAP_MCP_DIGEST!==undefined?latestSummary(process.env.MAP_MCP_DIGEST):closedPublication()
 }
 const registry=['approved.json','verified.json','identities.json']

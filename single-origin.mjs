@@ -1,7 +1,10 @@
 // Runtime contract for a single public container behind the main site's proxy.
 // This path is opt-in. The static export and private preview remain independent.
 import {isIP} from 'node:net'
-import {companyDirectory,companySitemap} from './companies.mjs'
+import {companyDirectory,companyPage,companySitemap} from './companies.mjs'
+import {lru} from './lru.mjs'
+import {digest} from './artifacts.mjs'
+import {withStars} from './project-stars.mjs'
 import {homeHead,mapDescription} from './sharing.mjs'
 
 export function containerOptions({site,api,env=process.env,argv=process.argv}){
@@ -22,7 +25,15 @@ export function containerOptions({site,api,env=process.env,argv=process.argv}){
     hosts.add(name)
   }
   const proxy=env.MAP_TRUST_VERCEL==='1'
+  // Testing a staged deployment through its exact Vercel URL must not
+  // cross over to the live API. Origin and Host must both match the
+  // platform-injected URL. Never allow an arbitrary *.vercel.app caller.
+  const deployment=env.VERCEL_URL
   return {port,hosts,
+    directOrigin(req){
+      if(deployment&&deployment!==new URL(site).host&&req.headers.host===deployment&&
+          req.headers.origin==='https://'+deployment)return 'https://'+deployment
+    },
     client(req){
       const ip=req.headers['x-vercel-forwarded-for']
       return proxy&&isIP(ip||'')?ip:req.socket.remoteAddress
@@ -33,18 +44,62 @@ export function containerOptions({site,api,env=process.env,argv=process.argv}){
     }}
 }
 
+function tagged(body){
+  const bytes=Buffer.from(body)
+  return {bytes,hash:digest(bytes)}
+}
+
 // The six-figure HTML templates and the directory are identical for all users.
 // Keep Buffer identity so repeated origin requests reuse the gzip representation.
-export function publicDocuments(bundle,site,meta){
+export function publicDocuments(bundle,site,meta,stars){
   const canonical='<link rel="canonical" href="'+site+'/map">'
   const description='<meta name="description" content="'+mapDescription(meta)+'">'
   const home=bundle.page(homeHead(site,meta,bundle.templates.cover)+canonical+description)
     .replace('name="robots" content="noindex,nofollow"','name="robots" content="index,follow"')
   if(!home.includes('name="robots" content="index,follow"'))throw Error('Missing public landing robots tag')
+  let label,landing=tagged(home)
   return {
-    home:Buffer.from(home),directory:Buffer.from(companyDirectory(bundle,site,true)),
-    sitemap:Buffer.from(companySitemap(bundle,site,{includeHome:true}))
+    get home(){
+      const next=stars?.()
+      if(next!==label){
+        label=next
+        landing=tagged(withStars(home,label))
+      }
+      return landing
+    },
+    directory:tagged(companyDirectory(bundle,site,true)),
+    sitemap:tagged(companySitemap(bundle,site,{includeHome:true})),
+    version:tagged(JSON.stringify({version:meta.version}))
   }
+}
+
+// The site and catalog are pinned for the whole process. Cache only resolved
+// company documents. Never use a request URL, user filters or headers as keys.
+// Buffer identity also lets concurrent requests share one gzip operation.
+export function companyDocuments(bundle,site,stars){
+  const pages=lru(32,4*1024*1024)
+  return slug=>{
+    const label=stars?.(),key=(label||'')+'|'+slug
+    const hit=pages.get(key)
+    if(hit)return hit
+    const item=bundle.companies.entries.get(slug)
+    if(!item)return
+    const doc=tagged(withStars(companyPage(bundle,item,site,true),label))
+    doc.index=item.profile.seo
+    return pages.put(key,doc,doc.bytes.length)
+  }
+}
+
+// GET and HEAD use weak comparison across identity, gzip and Brotli. A cache
+// can validate a named asset before SQLite fetches the image or script blob.
+export function notModified(req,res,hash){
+  const tag='"'+hash+'"'
+  res.setHeader('ETag','W/'+tag)
+  const value=req.headers['if-none-match']
+  if(!value||!(value.trim()==='*'||value.split(',').some(t=>t.trim().replace(/^W\//,'')===tag)))return false
+  res.statusCode=304
+  res.end()
+  return true
 }
 
 const exact=new Set(['/map','/map/','/map/companies','/map-sitemap.xml','/map-version.json','/map-country.json',

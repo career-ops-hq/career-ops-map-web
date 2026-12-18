@@ -5,7 +5,7 @@ import {brotliCompressSync,gzipSync} from 'node:zlib'
 import {mkdirSync,readFileSync as read,existsSync,readdirSync,renameSync,statSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
-import {prepareSite,makePage,site,api,staticFiles} from './site.mjs'
+import {prepareSite,makePage,site,api,staticFiles,departures,terrainLab,atlas} from './site.mjs'
 import {previewTags} from './map-experience.mjs'
 import {cachePath} from './map-cache.mjs'
 import {mapEdition} from './map-edition.mjs'
@@ -33,6 +33,11 @@ function fingerprint({trial=false,classic=false}){
   if((trial||site)&&existsSync('experiments/story/people'))for(const name of readdirSync('experiments/story/people').sort())files.push('experiments/story/people/'+name)
   const hash=createHash('sha256')
   hash.update(JSON.stringify([2,meta.version,site,api,trial,classic,!site&&!!process.env.MAP_PREVIEW_COUNTRY]))
+  if(terrainLab)files.push(...terrainLab.releaseSources)
+  // Pin a changed static host, archive, menu and time matrix even when the
+  // catalog stays the same. Never put build-machine paths in the fingerprint.
+  if(atlas)hash.update(atlas.url).update(atlas.digest)
+  else if(departures)hash.update(read(process.env.MAP_COMMUTE_MENU))
   for(const file of files)hash.update(file).update(existsSync(file)?read(file):'<missing>')
   return hash.digest('hex')
 }

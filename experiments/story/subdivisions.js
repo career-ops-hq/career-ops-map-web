@@ -143,11 +143,11 @@ const cityBoundaries=(()=>{
     return {clear,select,step,
       get ready(){return !!area},
       outline(name){return area?.shapes.find(shape=>shape.label[0]===name)?.rings},
-      paint(g,project,r,cx,cy,angle,clip){
+      paint(g,project,r,cx,cy,angle,clip,tint=1){
         if(!area||!strength)return
         g.save()
         g.globalAlpha*=strength
-        borders(area,g,project,r,cx,cy,angle,painted,clip)
+        borders(area,g,project,r,cx,cy,angle,painted,clip,tint)
         g.restore()
       },
       names(g,project,r,frame,occupied,marks){
@@ -159,7 +159,7 @@ const cityBoundaries=(()=>{
       }
     }
   }
-  function borders(area,g,project,r,cx,cy,angle,painted,clip){
+  function borders(area,g,project,r,cx,cy,angle,painted,clip,tint){
     if(!area)return
     const {a,c,d,e}=project.axes
     // The projected enclosing sphere bounds every vertex, including
@@ -172,13 +172,16 @@ const cityBoundaries=(()=>{
       return x+span>=clip.left&&x-span<=clip.right&&y+span>=clip.top&&y-span<=clip.bottom
     }
     g.save()
-    if(painted?.size){
+    if(painted?.size&&tint>0){
+      const opacity=g.globalAlpha
+      g.globalAlpha=opacity*tint
       g.fillStyle='#ffae372a'
       g.beginPath()
       for(const shape of painted)for(const s of shape.rings){
         if(visible(s))traceGlobeRing(g,project,s.points,r,cx,cy,clip)
       }
       g.fill('evenodd')
+      g.globalAlpha=opacity
     }
     g.strokeStyle='#ffda9480'
     g.lineWidth=.85

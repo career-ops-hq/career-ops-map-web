@@ -18,7 +18,10 @@ function mapPath(s,data,view,job){
   if(s.q&&!s.scope)p.set('scope','all')
   if(!s.q&&s.scope)p.set('scope','title')
   if(s.remote&&area!=='remote')p.set('remote','1')
-  if(city&&Number(s.radius)>0&&!s.compare)p.set('radius',s.radius)
+  if(city&&!s.compare){
+    if(Number(s.drive)>0)p.set('drive',s.drive)
+    else if(Number(s.radius)>0)p.set('radius',s.radius)
+  }
   for(const key of ['entities','week','offset','compare','employer','org','from','exact','since'])if(s[key])p.set(key,s[key])
   if(view!=='jobs')p.set('view',view)
   if(job)p.set('job',job.id)
@@ -63,7 +66,7 @@ function mapKey(input){
   else if(p.get('discover')==='1')keys.push('discover')
   else{
     keys.push('country','city')
-    if(p.get('city')&&!p.get('compare'))keys.push('radius')
+    if(p.get('city')&&!p.get('compare'))keys.push('radius','drive')
     keys.push('compare','offset','story','job','v')
   }
   const out=new URLSearchParams()
@@ -91,4 +94,8 @@ function jobCountText(n,remote=false){
 function mapTitle(total){
   return (total>=2_000_000?"Who's hiring: search millions of job postings":'The shared map of who’s hiring.')+' | career-ops Map'
 }
-if(typeof module!=='undefined')module.exports={placeSlug,mapPath,socialLinks,mapKey,postingCount,jobCountText,mapTitle}
+// One description for active chips, saved searches and the share image.
+function reachLabel(f){
+  return +f.drive?f.drive+' min by car':+f.radius?f.radius+' km':''
+}
+if(typeof module!=='undefined')module.exports={placeSlug,mapPath,socialLinks,mapKey,postingCount,jobCountText,mapTitle,reachLabel}

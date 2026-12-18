@@ -407,7 +407,7 @@ function currentSearch(context){
   const country=full?.countries.find(p=>p.code===filters.country)?.name
   const places=filters.compare?data.comparison?.map(p=>p.name+', '+p.country).join(' and '):[data?.city?.name,country].filter(Boolean).join(', ')
   return [filters.compare?'Compare jobs in':'Find jobs in',places||(filters.country==='XX'?'locations without a known country':'any country'),
-    data?.city&&Number(filters.radius)?'within '+filters.radius+' km':'',
+    data?.city&&reachLabel(filters)?'within '+reachLabel(filters):'',
     data?.entityLabels?.length?'with filters '+data.entityLabels.join(', '):'',
     filters.q?'matching '+JSON.stringify(filters.q)+(filters.scope?' in the title':''):'',
     filters.employer?(filters.exact?'at the exact employer ':'at ')+JSON.stringify(filters.employer):'',
@@ -433,7 +433,7 @@ for(const button of document.querySelectorAll('[data-integrated]'))button.onclic
 
 function shareCaption({data,filters},job){
   const {city,countries,comparison,matches,meta}=data
-  const area=city?city.name+', '+city.country+(+filters.radius?' · '+filters.radius+' km':''):countries.find(c=>c.code===filters.country)?.name||filters.country||'Worldwide'
+  const area=city?city.name+', '+city.country+(reachLabel(filters)?' · '+reachLabel(filters):''):countries.find(c=>c.code===filters.country)?.name||filters.country||'Worldwide'
   const postings=n=>fmt(n)+(n===1?' posting':' postings')
   const facts=comparison?comparison.map(c=>postings(c.n)+' in '+c.name).join(' vs ')
     :postings(matches)+' · '+area
@@ -518,7 +518,7 @@ $('#remix').onclick=remix
 // Suggestions are temporary until a second city is confirmed.
 function compareCities(){
   const data=last
-  const pair=data.comparison?[...data.comparison]:[data.city||data.local.places[0],null]
+  const pair=data.comparison?[...data.comparison]:[data.city?.originOnly?null:data.city||data.local.places[0],null]
   const selectors=$('#selectors'),results=$('#pair')
   selectors.replaceChildren();results.replaceChildren()
   for(let i=0;i<2;i++){

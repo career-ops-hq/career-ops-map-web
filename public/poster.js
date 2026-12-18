@@ -37,7 +37,7 @@ function makePoster(data,filters,shapes,portrait=false,branding){
   function write(txt,y,color,font,max=width,x=42){
     g.font=font;g.fillStyle=color;g.fillText(txt,x,y,max)
   }
-  const where=city?city.name+' · '+city.country+(+filters.radius?' · '+filters.radius+' km':''):countries.find(p=>p.code===filters.country)?.name||(filters.country==='XX'?'Country unknown':'Worldwide')
+  const where=city?city.name+' · '+city.country+(+filters.drive?' · '+filters.drive+' min by car':+filters.radius?' · '+filters.radius+' km':''):countries.find(p=>p.code===filters.country)?.name||(filters.country==='XX'?'Country unknown':'Worldwide')
   const role=job?.title||[filters.q,filters.employer,...data.entityLabels||[]].filter(Boolean).join(' · ')||'All roles'
   const day=new Date(meta.built).toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'})
   g.fillStyle=white;g.beginPath();g.roundRect(42,40,44,44,9);g.fill()

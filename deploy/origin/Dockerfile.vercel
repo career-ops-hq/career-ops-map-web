@@ -9,8 +9,10 @@ FROM node:26-slim
 WORKDIR /srv/app
 COPY app/package.json app/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-COPY app/ ./
+# Isolate catalog and bundle layers from more frequent server-only edits.
 COPY --from=unpack /out/data ./data
 COPY --from=unpack /out/map-bundle.sqlite /srv/map-bundle.sqlite
-ENV PORT=80 MAP_PUBLIC_CONTAINER=1 MAP_SITE_ORIGIN=__SITE__ MAP_API_ORIGIN=__SITE__ MAP_BUNDLE_FILE=/srv/map-bundle.sqlite MAP_CACHE_DIR=/tmp/career-ops-map MAP_EDITION=__EDITION__ MAP_LOGO_LIMIT=0
+COPY app/ ./
+ENV PORT=80 MAP_PUBLIC_CONTAINER=1 MAP_SITE_ORIGIN=__SITE__ MAP_API_ORIGIN=__SITE__ MAP_BUNDLE_FILE=/srv/map-bundle.sqlite MAP_CACHE_DIR=/tmp/career-ops-map MAP_EDITION=__EDITION__ MAP_LOGO_LIMIT=0 MAP_LIVE_STARS=1
+# __ATLAS__
 CMD ["node","server.mjs","--public-container"]

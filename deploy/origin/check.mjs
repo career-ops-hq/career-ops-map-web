@@ -15,6 +15,8 @@ assert(site&&site===process.env.MAP_API_ORIGIN)
 process.env.MAP_PUBLIC_CONTAINER='1'
 process.env.MAP_TRUST_VERCEL='1'
 process.env.MAP_CONTAINER_HOST='container.test.invalid'
+process.env.VERCEL_URL='map-candidate.test.vercel.app'
+delete process.env.MAP_LIVE_STARS // Never call the public site from the offline checks.
 // Test a measurement-enabled image with an ephemeral recipient. Never use
 // the owner's real key or record traffic for release checks.
 const insights=process.env.MAP_CHECK_COUNTS!=='0'
@@ -57,6 +59,14 @@ async function read(path,status=200,extra={},method='GET',body){
   assert(!h['set-cookie'])
   assert(!h['access-control-allow-origin'])
   if(status>=400)assert(!/public|s-maxage/.test(h['cache-control']),path)
+  if(status===416){
+    assert.equal(h['cdn-cache-control'],'no-store',path)
+    assert.equal(h['vercel-cdn-cache-control'],'no-store',path)
+  }else if(status>=400||path.startsWith('/map-country.json')||path.startsWith('/api/')){
+    assert.equal(h['cdn-cache-control'],undefined,path)
+    assert.equal(h['vercel-cdn-cache-control'],undefined,path)
+    assert.equal(h.etag,undefined,path)
+  }
   const bytes=Buffer.concat(parts)
   const raw=bytes.length&&h['content-encoding']==='gzip'?gunzipSync(bytes):bytes
   return {h,raw,bytes:bytes.length,text:()=>String(raw),json:()=>JSON.parse(raw)}
@@ -71,6 +81,7 @@ try{
   assert(home.includes('name="robots" content="index,follow"')&&home.includes('rel="canonical" href="'+site+'/map"'))
   assert(!/spoof.invalid|container.test.invalid|localhost|127\.0\.0\.1/.test(home))
   assert.equal((await read('/map/',200,{host:new URL(site).host,'x-vercel-ip-country':'ES'})).text(),home)
+  assert.match(home,/<a id="coreRepo" data-stars="\d+(?:\.\d)?K" href="https:\/\/github\.com\/career-ops-hq\/career-ops">/)
   const config=JSON.parse(home.match(/<script id="map-data" type="application\/json">(.*?)<\/script>/)[1])
   // These must be true before scripts run, including on a phone.
   const world=config.initial['']
@@ -98,6 +109,11 @@ try{
   const social=await read(card.pathname)
   assert.equal(social.h['content-type'],'image/png')
   assert.match(social.h['cache-control'],/immutable/)
+  const head=await read(card.pathname,200,{},'HEAD')
+  assert.equal(head.h.etag,social.h.etag)
+  assert.equal(head.bytes,0)
+  assert.equal(head.h['content-length'],undefined)
+  assert.equal((await read(card.pathname,304,{'if-none-match':'*'},'HEAD')).bytes,0)
   assert.equal(social.raw.readUInt32BE(16),1200)
   assert.equal(social.raw.readUInt32BE(20),630)
   if(world.meta.total>=2000000)assert(home.includes('Built by the people looking. Millions of job postings'))
@@ -107,9 +123,29 @@ try{
   assert(home.includes('id="boardCount">'+world.meta.boards.toLocaleString('en-US')+' employers'))
   assert(home.includes('id="catalog">'+world.countries.length+' countries'))
   assert(!config.privatePreview&&config.entityIndex&&config.api===site&&config.hint)
-  assert.equal((await read('/map-version.json')).json().version,config.version)
+  const version=await read('/map-version.json')
+  assert.equal(version.json().version,config.version)
+  await read('/map-country.json',200,{'if-none-match':'*'})
   const script=home.match(/src="(\/map-assets\/([a-f0-9]+)-map\.js)"/)
   const js=await read(script[1])
+  if(process.env.MAP_ATLAS_DIR){
+    const atlas=config.terrain
+    assert(atlas?.world&&atlas.driving?.renderer&&atlas.worker)
+    assert.equal(new URL(atlas.atlas).origin,process.env.MAP_ATLAS_ORIGIN)
+    assert.match(new URL(atlas.atlas).pathname,/^\/[a-f0-9]{24}\/$/)
+    assert.equal(h['content-security-policy'].split(';').find(d=>d.trim().startsWith('connect-src')).trim(),
+      "connect-src 'self' "+site+' '+process.env.MAP_ATLAS_ORIGIN)
+    assert(home.includes(atlas.atlas+'manifest.json')&&home.includes(atlas.atlas+'times.jsonl.gz'))
+    assert(home.includes('https://www.openstreetmap.org/copyright'))
+    const worker=await read(atlas.worker)
+    assert(worker.text().includes(atlas.atlas))
+    assert.equal(worker.h['cache-control'],'public, max-age=31536000, immutable')
+    assert((await read(atlas.driving.renderer)).text().includes('createRoadLayer'))
+    // No origin proxy for tile, road or private routing data. The city
+    // filter remains available even when the external CDN is offline.
+    for(const path of [atlas.world+'g-1-2-coverage.json','/map-roads/'+'a'.repeat(24),
+      '/data/atlas/times.sqlite','/data/atlas/menu.json','/data/atlas/atlas.json'])await read(path,404)
+  }else assert(!config.terrain)
   // Keep the landing, dialogs and copied prompts compatible with hosted
   // evaluation. Checking the built output catches private-only edits.
   for(const payload of [home,js.text()])assert(!/(?:never asks|doesn.t ask) for your CV|no CV was used|keep my CV out|your CV stays out/i.test(payload))
@@ -127,6 +163,15 @@ try{
   assert(js.text().includes('https://career-ops.org')&&js.text().includes('sharing/share-offsite/'))
   assert.match(js.h['cache-control'],/immutable/)
   assert.equal(createHash('sha256').update(js.raw).digest('hex').slice(0,24),script[2])
+  assert.equal(js.h.etag,'W/"'+script[2]+'"')
+  for(const field of ['cdn-cache-control','vercel-cdn-cache-control'])assert.equal(js.h[field],js.h['cache-control'])
+  const valid=await read(script[1],304,{'if-none-match':'"miss", "'+script[2]+'"','accept-encoding':'br'})
+  assert.equal(valid.h.vary,'Accept-Encoding')
+  assert.equal(valid.h.etag,js.h.etag)
+  assert.equal(valid.bytes,0)
+  assert.deepEqual((await read(script[1],200,{'if-none-match':social.h.etag})).raw,js.raw)
+  await read('/map-assets/'+script[2]+'-unknown.js',404,{'if-none-match':js.h.etag})
+  await read(script[1],405,{'if-none-match':js.h.etag},'POST')
   assert.match(js.text(),/credentials:\s*["']omit["']/)
   for(const [country,expected] of [['ES','ES'],['GB','GB'],['XX',undefined],['es:ES',undefined],['',undefined]]){
     const row=await read('/map-country.json',200,{'x-vercel-ip-country':country})
@@ -144,6 +189,14 @@ try{
   }
   assert.equal(h['x-map-allow-counts'],undefined)
   const sitemap=await read('/map-sitemap.xml'),directory=await read('/map/companies')
+  for(const [path,headers] of [['/map',h],['/map-version.json',version.h],['/map-sitemap.xml',sitemap.h],['/map/companies',directory.h]]){
+    assert.match(headers.etag,/^W\/"[a-f0-9]{24}"$/)
+    const unchanged=await read(path,304,{'if-none-match':headers.etag,'accept-encoding':'identity'})
+    assert.equal(unchanged.bytes,0)
+    for(const key of ['etag','cache-control','cdn-cache-control','x-robots-tag','vary'])
+      assert.equal(unchanged.h[key],headers[key],path+' '+key)
+    await read(path,200,{'if-none-match':'"previous-edition"'})
+  }
   assert(sitemap.h['content-type'].startsWith('application/xml'))
   assert.equal(directory.h['x-robots-tag'],'index, follow')
   schema(directory.text(),'/map/companies','CollectionPage')
@@ -170,6 +223,12 @@ try{
   for(const c of cases){
     const row=await read(c.path)
     assert.equal(row.h['x-robots-tag'],c.seo?'index, follow':'noindex, nofollow')
+    assert.equal(row.h.etag,'W/"'+createHash('sha256').update(row.raw).digest('hex').slice(0,24)+'"')
+    const validated=await read(c.path,304,{'if-none-match':row.h.etag})
+    assert.equal(validated.bytes,0)
+    assert.equal(validated.h['x-robots-tag'],row.h['x-robots-tag'])
+    const again=await read(c.path+'?ref=smoke',200,{'accept-encoding':'identity','if-none-match':js.h.etag})
+    assert.deepEqual(again.raw,row.raw)
     assert(row.text().includes('content="'+(c.seo?'index,follow':'noindex,nofollow')+'"'))
     const {about}=schema(row.text(),c.path).page
     assert.equal(about['@type'],'Organization')
@@ -188,6 +247,12 @@ try{
   const query='q=Data+engineer&country=ES&city=3117735&scope=title'
   const submit=query+'&action=results'
   await read('/api/map',403,{...form,origin:'https://example.net'},'POST',submit)
+  // Same-origin on the unique staged deployment, never counted. A forged
+  // sibling Host or Origin is insufficient. Real traffic tests follow.
+  const staged={...form,origin:'https://'+process.env.VERCEL_URL,host:process.env.VERCEL_URL}
+  await read('/api/map',403,{...staged,origin:'https://other.vercel.app'},'POST',submit)
+  await read('/api/map',403,{...staged,host:'container.test.invalid'},'POST',submit)
+  for(let n=0;n<5;n++)await read('/api/map',200,staged,'POST',submit)
   await read('/api/map',415,{...form,'content-type':'application/json'},'POST',submit)
   await read('/api/map',413,form,'POST','x'.repeat(17000))
   await read('/api/map',400,form,'POST',submit+'&radius=77')
@@ -234,6 +299,18 @@ try{
     const reported=await decode(batch,keys.privateKey)
     assert.deepEqual(reported.rows.find(r=>r[0]==='total'),['total','all',45,0])
   }else assert.deepEqual(readdirSync(spool),[])
+  if(config.terrain){
+    // Use request bodies, never record these probes in analytics.
+    const drive=(await read('/api/map',200,staged,'POST',query+'&drive=45')).json()
+    assert.equal(drive.matches,drive.vicinity.driveTotals[45])
+    assert(drive.matches>=matches&&drive.vicinity.minutes===45)
+    assert.match(drive.vicinity.routes,/^[a-f0-9]{24}$/)
+    if(config.terrain.departures){
+      const departure=(await read('/api/map',200,staged,'POST','city=3106868&country=ES&drive=45')).json()
+      assert(departure.city.originOnly&&departure.matches>0)
+      assert.equal(departure.matches,departure.vicinity.driveTotals[45])
+    }
+  }
   assert.equal((await read('/api/related?job='+cards[0].id+'&snapshot='+config.version)).h['cache-control'],'private, max-age=600')
   assert.equal((await read('/api/places?q=Madrid')).h['cache-control'],'no-store')
   const share=await read('/map/data-engineer/madrid')
@@ -254,6 +331,25 @@ try{
     assert.equal(png.h['content-type'],'image/png')
     assert.equal(png.raw.readUInt32BE(16),w)
     assert.equal(png.raw.readUInt32BE(20),h)
+  }
+  // Use the canonical social metadata rather than guessing the hash here.
+  const owner=ordered.at(-1),page=await read(owner.path)
+  const imageURL=new URL(page.text().match(/property="og:image" content="([^"]+)"/)[1])
+  const preview=imageURL.pathname+imageURL.search
+  const probe=await read(preview,200,{},'HEAD')
+  assert.equal(probe.h['x-map-cache'],undefined)
+  assert.equal(probe.bytes,0)
+  assert.equal(probe.h['cdn-cache-control'],'public, max-age=604800')
+  const conditional=await read(preview,304,{'if-none-match':probe.h.etag})
+  assert.equal(conditional.h['x-map-cache'],undefined)
+  assert.equal(conditional.bytes,0)
+  const image=await read(preview)
+  assert.equal(image.h.etag,probe.h.etag)
+  assert.equal(image.raw.readUInt32BE(16),1200)
+  for(const query of ['','?v=unknown',imageURL.search+'&other=1']){
+    const fallback=await read(imageURL.pathname+query,200,{},'HEAD')
+    assert.match(fallback.h['cache-control'],/s-maxage=300,/)
+    assert.equal(fallback.h['cdn-cache-control'],undefined)
   }
   // Probe the same URL with disjoint ranges and again as a whole. A
   // cached 206 can otherwise pass a test that only asks for one range.

@@ -329,6 +329,28 @@ dd+dt{margin-top:32px}
 .trail{padding:0 20px;gap:12px;font-size:14px;min-width:0}
 .trail button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .trail button+button:before{content:'/';margin-right:12px;color:#87755b}
+.trail #regionFit:not([hidden]){
+  display:inline-flex;flex:none;align-items:center;gap:6px;max-width:42%;
+  padding:0 12px;min-height:40px;border-radius:22px;border:1px solid #ffdc9140;
+  background:#14120fdf;color:#ffdc9f;font-size:13px
+}
+.trail #regionFit:before{display:none}
+.trail #regionFit svg{width:15px;height:15px;flex:none}
+.trail #regionFit span{overflow:hidden;text-overflow:ellipsis}
+/* In the mobile explorer the four corners change the sheet size. Use a
+   distinct target for the camera, with no change to the result sheet. */
+@media(max-width:999px){
+  .regional .trail #regionFit:not([hidden]){
+    width:44px;min-height:44px;justify-content:center;padding:0;
+    background:transparent;border:0;color:var(--gold)
+  }
+  .trail #regionFit svg{width:20px;height:20px}
+  .trail #regionFit span{display:none}
+}
+@media(max-width:450px){
+  .exploring .trail:has(#regionFit:not([hidden])) #world{font-size:0;flex:none;width:44px}
+  .exploring .trail:has(#regionFit:not([hidden])) #world:after{content:'←';font-size:19px}
+}
 #world{color:var(--muted);flex-shrink:0}
 #countryHome{color:#fff3dc;font-weight:600}
 #clearCity{color:var(--gold)}
@@ -377,7 +399,7 @@ dd+dt{margin-top:32px}
 }
 
 .credits{padding:0 18px;font:10px/1.35 var(--mono);color:#cabda7;justify-content:space-between;gap:8px}
-.credits a{text-decoration:underline;text-underline-offset:2px}
+.credits #coverage{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #method{max-height:55dvh;overflow:auto;line-height:1.55;z-index:5}
 .countsInfo{display:block;margin-top:12px;padding-top:12px;border-top:1px solid #ffffff26}
 .countsInfo a{color:var(--gold);text-decoration:underline;text-underline-offset:.18em}
@@ -419,7 +441,6 @@ dd+dt{margin-top:32px}
 @media(max-width:370px){
  .switch{font-size:12px;gap:8px}
  .switch span{font-size:8px}
- .credits span:last-child{max-width:60px;text-align:right}
 }
 @media(max-height:700px) and (orientation:portrait){
  .exploring #home{grid-template-rows:140px minmax(0,1fr)}
@@ -470,7 +491,18 @@ dd+dt{margin-top:32px}
 }
 /* Sound is independent of map motion, search and scrolling. */
 .sound{min-height:44px;min-width:44px;gap:8px;font-size:13px;padding:0 12px}
-.sound svg{width:20px;height:20px}
+/* Animated paths inside a hidden SVG group can invalidate layout every
+   frame. Keep the speaker vector static and give only the playing control
+   three small CSS bars that can be transformed by the compositor. */
+.soundIcon,.sound svg{display:block;width:20px;height:20px}
+.soundIcon{position:relative;flex:none}
+.sound .levels{position:absolute;inset:0}
+.sound .levels i{
+  position:absolute;left:59%;top:38%;width:7%;height:24%;
+  border-radius:2px;background:currentColor
+}
+.sound .levels i:nth-child(2){left:71.5%;top:26%;height:48%}
+.sound .levels i:nth-child(3){left:84%;top:34%;height:32%}
 .sound .levels,.sound .loading,.sound:not([data-state=off]) .mute{display:none}
 .sound[data-state=on] .levels,.sound[data-state=loading] .loading{display:block}
 .sound:is([aria-pressed=true],[data-state=loading]){background:#302314;color:var(--gold);border-color:#e7ad6077}
@@ -480,10 +512,10 @@ dd+dt{margin-top:32px}
 #soundMini span,.exploring #sound{display:none}
 @media(prefers-reduced-motion:no-preference){
  .sound.cue{animation:soundCue 1.65s ease-in-out}
- .levels path{transform-origin:50% 50%;animation:soundBeat .68s ease-in-out infinite alternate}
- .levels path:nth-child(2){animation-duration:.42s;animation-delay:-.22s}
- .levels path:nth-child(3){animation-duration:.53s;animation-delay:-.16s}
- .sound .loading{animation:soundWait .58s ease-in-out infinite alternate}
+ .sound[data-state=on] .levels i{animation:soundBeat .68s ease-in-out infinite alternate}
+ .sound[data-state=on] .levels i:nth-child(2){animation-duration:.42s;animation-delay:-.22s}
+ .sound[data-state=on] .levels i:nth-child(3){animation-duration:.53s;animation-delay:-.16s}
+ .sound[data-state=loading] .loading{animation:soundWait .58s ease-in-out infinite alternate}
  @keyframes soundBeat{from{transform:scaleY(.5)}to{transform:scaleY(1.6)}}
  @keyframes soundWait{to{opacity:.22}}
  @keyframes soundCue{45%{border-color:#ffd292ca;box-shadow:0 0 0 5px #f8b45719,0 0 20px #ffae4326}}
@@ -1726,8 +1758,6 @@ body:has(#company-fallback)>:is(header,main,footer){display:none}
   .exploring .trail{gap:4px;padding-inline:7px;min-width:0}
   .exploring .trail button{min-height:44px;min-width:44px}
   .exploring .trail button+button:before{margin-right:5px}
-  .exploring .credits span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .exploring .credits span+span{flex:none}
   .exploring #neighbors button{min-height:36px}
   .exploring.expanded #home{grid-template-rows:0 minmax(0,1fr)}
   .exploring.expanded #home .planet{height:140px;visibility:hidden;overflow:hidden}
@@ -1751,7 +1781,6 @@ body:has(#company-fallback)>:is(header,main,footer){display:none}
   .exploring:not(.expanded):not(.mapOnly) #explorer{grid-row:1;grid-column:2;border-radius:0;border-left:1px solid var(--line)}
   .exploring .switch button{font-size:clamp(9px,1.5vw,12px)}
   .exploring #sheetBar{grid-template-columns:60px minmax(0,1fr) 60px}
-  .exploring .credits span:first-child{display:none}
 }
 @media(max-width:999px){
   body.exploring.typing #home,body.exploring.hasCompany.typing #home{grid-template-columns:minmax(0,1fr);grid-template-rows:0 minmax(0,1fr)}
@@ -1867,10 +1896,20 @@ footer#open{
 #mapExplanation span,#searchRecovery span,#found span{font-size:13px;color:var(--muted)}
 #mapExplanation button,#searchRecovery button{min-height:44px;font-size:14px;color:var(--gold);white-space:nowrap}
 #mapExplanation button:focus-visible,#searchRecovery button:focus-visible{outline-offset:1px}
+/* Recovery is an inline action. A page link's top margin would shift
+   the retry below the current interval and increase the mobile overlay. */
+#searchRecovery button,#found button{margin:0;font-family:inherit}
+#found:has(button){display:flex;align-items:center;gap:0 10px;flex-wrap:wrap}
+#found:has(button) span{margin:0}
 #searchRecovery button:disabled{color:var(--muted)}
 #draftSummary{overflow-wrap:anywhere;line-height:1.5;color:var(--muted)}
 @media(max-width:999px){
   .exploring #mapExplanation{padding:7px 12px;gap:0 12px;text-align:center;border-radius:16px}
+  .exploring:not(.expanded) #searchRecovery:has(.keepArea){
+    /* Clear the country and city trail as well as the bottom picker. */
+    top:calc(var(--toolbar,106px) + var(--inTop) + 52px)
+  }
+  .exploring #searchRecovery .keepArea{min-width:44px;font-size:20px;margin:0 -12px 0 -8px}
   .exploring #searchRecovery{
     position:absolute;top:calc(var(--toolbar,106px) + var(--inTop) + 4px);left:50%;
     transform:translateX(-50%);z-index:4;display:flex;align-items:center;justify-content:space-between;

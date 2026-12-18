@@ -172,7 +172,17 @@ test('a late country or role cannot recolor the active selection',async()=>{
   const project=globeProjection(17,59.5,3100,225,180)
   layer.paint(ctx,project,3100,225,180,.12)
   const [x,y]=project.at(17.88,59.55)
-  assert(ctx.getImageData(x|0,y|0,1,1).data[3]>0,'The most recent Stockholm search is lit')
+  const opacity=()=>ctx.getImageData(x|0,y|0,1,1).data[3]
+  const full=opacity()
+  assert(full>0,'The most recent Stockholm search is lit')
+  // An administrative fill over water must vanish when streets arrive.
+  for(const tint of [.5,0,1]){
+    ctx.clearRect(0,0,450,360)
+    layer.paint(ctx,project,3100,225,180,.12,undefined,tint)
+    assert(Math.abs(opacity()-full*tint)<=1)
+    assert.equal(ctx.globalAlpha,1)
+    assert(ctx.getImageData(0,0,450,360).data.some((v,i)=>i%4===3&&v>0),'Boundaries remain visible')
+  }
   layer.clear()
   assert(!layer.ready)
 })

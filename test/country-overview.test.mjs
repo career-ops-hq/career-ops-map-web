@@ -162,6 +162,12 @@ test('dense marker grid preserves the busiest pins and exact rectangle queries',
         if(d<distance){nearest=pin;distance=d}
       }
       assert.equal(grid.nearest(left,top,14),nearest)
+      // Neighbourhood labels reserve three pixels around each dot. Count
+      // even low-volume cities, but stop scoring a crowded box at seven.
+      const covered=pins.filter(p=>p.x>left-3&&p.x<left+width+3&&p.y>top-3&&p.y<top+height+3)
+      assert.equal(grid.obscured({x:left,y:top,width,height}),Math.min(7,covered.length))
+      const prominent=p=>p.x>w/2&&p.y>h/2
+      assert.equal(grid.obscured({x:left,y:top,width,height},prominent),Math.min(7,covered.filter(prominent).length))
       for(const every of [false,true]){
         const overlaps=(every?pins:busy).some(p=>
           p.x>left-pad&&p.x<left+width+pad&&p.y>top-pad&&p.y<top+height+pad)

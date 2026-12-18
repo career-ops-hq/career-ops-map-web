@@ -33,7 +33,7 @@ function roleCounts(published,version,rows,seed){
   }
   for(const row of rows){
     if(row.type==='country')add(row.cc,row.cc,true)
-    if(row.type!=='city')continue
+    if(row.type!=='city'||row.originOnly)continue
     // The row objects are shared by the seed and the prefix dictionaries.
     if(names.has(model.norm(row.name)))row.hub=1
     add(row.cc+':'+row.value,row.name,row.hub)
@@ -130,6 +130,14 @@ export function demandVocabulary(){
 // aliases may change independently of the catalog.
 export function entityAssets(published,meta){
   const rows=dictionary(mapEdition())
+  // Only prefix shards get new departure points. They do not have local
+  // posting totals and must not enter the landing seed or role-count files.
+  const menu=published.departures
+  if(menu){
+    for(const entry of rows)if(entry.type==='city'&&menu.commute.has(+entry.value))entry.commute=true
+    for(const entry of menu.entries)
+      rows.push({...entry,region:regionNames.get(entry.cc+'.'+entry.region)||entry.region})
+  }
   const companies=new Map(published.companies.index.map(c=>[model.norm(c.name),c]))
   const first=new Map()
   for(const entry of published.companies.entries.values()){
@@ -170,8 +178,8 @@ export function entityAssets(published,meta){
     representatives.set(firstKey,count+1)
     // A comma-qualified city can use a US state abbreviation. Keep all
     // states available for that precise lookup, even smaller job markets.
-    if(['age','mode','skill','country'].includes(row.type)||row.type==='region'&&row.cc==='US'||
-      row.weight===10000||row.n>=3000||count<3)seed.push(row)
+    if(!row.originOnly&&(['age','mode','skill','country'].includes(row.type)||row.type==='region'&&row.cc==='US'||
+      row.weight===10000||row.n>=3000||count<3))seed.push(row)
     const keys=new Set(model.names(row).flatMap(name=>name.split(' ').slice(0,4).map(model.shard)))
     keys.delete('seed')
     for(const k of keys){

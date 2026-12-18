@@ -279,6 +279,9 @@ const EntitySearch=(()=>{
     }
     if((review.profile||prefer||employer)&&/\b(?:desde|from)\s+/i.test(rest))return {rest,review}
   }
+  const validDrive=value=>['30','45','60'].includes(value)
+  const hasBudget=e=>validDrive(e.drive)||!e.drive&&['25','50','100'].includes(e.radius)
+  const duration=/\d[ -]?min(?:s|utes?|utos?)?\b/i
   // Split only at explicit qualifiers. A failed parse always leaves the user's
   // literal query available. In particular "not remote" is not a Remote filter.
   function phrase(raw){
@@ -312,13 +315,24 @@ const EntitySearch=(()=>{
       if(rest!==prior)explicit=true
     }
     trimJobWords()
+    // Only consume minutes in a location clause. A duration on its own
+    // could describe a shift, and other modes have no driving estimate.
+    const trip=rest.match(/(?:^| )(?:(?:within(?: a)?|up to|a|hasta) )?(30|45|60)[ -]?min(?:s|utes?|utos?)?\.?(?: (?:en (?:coche|auto|carro)|conduciendo|drive|driving|by car))? (?:desde|de|from|of) (?=\S)/i)
+    const drive=trip?.[1]
+    if(trip){
+      rest=rest.replace(trip[0],' near ').replace(/ (?:en (?:coche|auto|carro)|by car)$/i,'').trim()
+      if(duration.test(rest)||/\b(?:by (?:bus|train|subway|bike)|on foot|public (?:transport|transit)|en (?:bus|autob[uú]s|tren|metro|bici|transporte)|a pie|andando|walking|shift|turno|jornada)\b/i.test(rest))return empty
+      explicit=true
+    }
     const area=rest.match(/(?:^|\s+)(?:within\s+|a\s+)?(25|50|100)\s*km(?:\s+(?:of|de))?(?=\s|$)/i)
     if(area){
+      if(drive)return empty
       radius=area[1]
       rest=rest.replace(area[0],area.index+area[0].length===rest.length?'':' near ').trim()
       explicit=true
       if(!rest)return empty
     }
+    rest=rest.replace(/(^| )(?:en las afueras de|en los alrededores de|on the outskirts of) /gi,'$1near ')
     for(const [re,type,name,value] of [
       [/\b(?:remote|remot[oa]|teletrabajo|wfh|desde casa|work from home)\b/i,'mode','Remote','remote'],
       [/\b(?:hybrid|h[ií]brid[oa])\b/i,'mode','Hybrid','hybrid'],
@@ -329,7 +343,7 @@ const EntitySearch=(()=>{
       if(re.test(rest)){
         if(picked.some(e=>e.type===type))return empty
         picked.push({type,name,value})
-        rest=rest.replace(re,' ').replace(/\s+/g,' ').trim().replace(/\b(?:en|in)(?=\s+(?:desde|from)\b|$)/i,'').trim()
+        rest=rest.replace(re,' ').replace(/\s+/g,' ').trim().replace(/\b(?:en|in)(?=\s+(?:desde|from|near|cerca de)\b|$)/i,'').trim()
       }
     }
     trimJobWords()
@@ -347,7 +361,16 @@ const EntitySearch=(()=>{
       }
       chunks.push({text,pre,qualifier,singleTerm:/^\p{L}{3,}$/u.test(parts[i].trim())})
     }
-    return {picked,chunks,radius,explicit,review:request?.review}
+    // Explicit km and driving clauses also produce "near" internally.
+    // Only propose a default for an unmeasured request. A radius includes
+    // the centre, so even an exact match needs the user's confirmation.
+    let review=request?.review
+    if(!radius&&!drive&&chunks.some(c=>c.pre==='near'||c.pre==='cerca de')){
+      if(duration.test(raw)||/\d\s*km\b/i.test(raw))return empty
+      radius='25'
+      review={...review,nearby:true}
+    }
+    return {picked,chunks,radius,explicit,review,...(drive&&{drive})}
   }
   // These are also the only phrase shards the controller needs to prefetch.
   function partsFor(input){
@@ -439,13 +462,19 @@ const EntitySearch=(()=>{
   // Return distinct readings, not a union of unrelated jobs. The menu presents
   // them separately. Spelling fixes always need explicit confirmation.
   function interpretations(input,lookup,seed=[],country='',parsed=phrase(input)){
-    const {picked,chunks,radius,explicit,implicit,review}=parsed
+    const {picked,chunks,radius,drive,explicit,implicit,review}=parsed
     if(chunks.length>4||!chunks.length&&!picked.length)return []
     // Preserve a multiword title or employer intact, even if its ending
     // looks like a city or a two-letter country code.
     if(implicit&&lookup(implicit).some(e=>e.terms.includes(implicit)))return []
-    const from=chunks.some(c=>['from','desde'].includes(c.pre))
-    if(from&&!picked.some(e=>e.value==='remote'))return []
+    const from=picked.some(e=>e.value==='remote')&&chunks.some(c=>['from','desde'].includes(c.pre))
+    // A standalone origin needs a complete name. Keep the ordinary menu
+    // when an employer, a posting location or another intent shares it.
+    if(!picked.length&&chunks.length===1&&!chunks[0].pre&&!explicit&&!symbol(input)){
+      const q=norm(input),exact=lookup(q).filter(e=>e.terms.includes(q))
+      if(exact.length&&exact.every(e=>e.type==='city'&&e.originOnly))
+        return exact.filter(e=>e.terms[0]===q&&(!country||country===e.cc)&&hasBudget(e)).slice(0,3).map(e=>[e])
+    }
     // Both tables are part of the small seed. Never guess a preferred
     // skill or use the person's city as a hard posting location.
     const skill=review?.prefer&&seed.find(e=>e.type==='skill'&&e.terms.includes(norm(review.prefer)))
@@ -455,10 +484,11 @@ const EntitySearch=(()=>{
     let plans=[picked.filter(e=>!from||e.value!=='remote')],hasCity=false
     for(const chunk of chunks){
       const {text,pre,qualifier}=chunk
-      const eligible=['from','desde'].includes(pre)
-      const location=!!radius&&chunks.length===1||pre&&['in','en','near','cerca de'].includes(pre)
+      const source=['from','desde'].includes(pre)
+      const eligible=source&&from
+      const location=source&&!from||!!radius&&chunks.length===1||pre&&['in','en','near','cerca de'].includes(pre)
       const types=eligible?qualifier?['city']:['country','city']:['at','para'].includes(pre)?['org','company']:
-        ['con','with'].includes(pre)?['skill']:location?radius||qualifier?['city']:geo:
+        ['con','with'].includes(pre)?['skill']:location?radius||drive||source||qualifier?['city']:geo:
         ['role','org','company','skill']
       const cc=location?country:''
       let choices=qualifier?qualifiedCities(text,qualifier,lookup,seed):
@@ -468,7 +498,7 @@ const EntitySearch=(()=>{
       // In "empleo en Banco Santander en España" the first "en"
       // introduces a company. Only consider an exact employer when
       // a job introduction was present and a place did not match.
-      if(!choices.length&&explicit&&!radius&&pre==='en'&&!qualifier&&chunk===chunks[0])
+      if(!choices.length&&explicit&&(!radius||review?.nearby)&&!drive&&pre==='en'&&!qualifier&&chunk===chunks[0])
         choices=resolve(text,['org','company'],lookup,seed)
       if(implicit){
         if(!choices.length||choices.some(e=>e.approximate||!(location?['city','country']:['role']).includes(e.type)))return []
@@ -494,23 +524,31 @@ const EntitySearch=(()=>{
           const market=city?seed.find(row=>row.type==='country'&&row.cc===e.cc):e
           if(!market||city&&e.approximate)continue
           const note=city||review?{city:city?e.name:'',employers:review?.employers,prefer:skill?.name}:undefined
+          if(review?.nearby)note.nearby=true
           byCountry.set(e.cc,{type:'from',value:e.cc,cc:e.cc,name:'Remote from '+market.name,approximate:e.approximate,review:note})
         }
         choices=[...byCountry.values()]
         if(!choices.length)return []
       }
       if(review?.local&&location)choices=choices.map(e=>({...e,review}))
-      if(radius&&choices[0].type==='city'){
+      if(location&&choices[0].type==='city'){
+        if(review?.nearby)choices=choices.filter(e=>!cc||e.cc===cc).map(e=>({...e,review}))
+        if(source)choices=choices.filter(e=>e.originOnly)
+        if(drive)choices=choices.filter(e=>e.commute===true||validDrive(e.drive))
+        if(radius||drive)choices=choices.map(({drive:oldDrive,radius:oldRadius,...e})=>drive?{...e,drive}:{...e,radius})
+        else choices=choices.filter(e=>!e.originOnly||hasBudget(e)&&!duration.test(input))
+        if(!choices.length)return []
         hasCity=true
-        choices=choices.map(e=>({...e,radius}))
       }
       // Take one reading per existing branch before adding more places. With
       // "PM in Madrid" both professions should be visible before a second Madrid.
       plans=choices.flatMap(e=>plans.map(plan=>e.type==='text'?[e,...plan]:[...plan,e])).slice(0,3)
     }
-    if(radius&&!hasCity)return []
+    if((radius||drive)&&!hasCity)return []
     const valid=plans.filter(plan=>{
-      if(review){
+      if(review?.nearby&&!review.local&&!review.employers&&!review.prefer&&!review.profile){
+        if(plan.some(e=>e.approximate))return false
+      }else if(review){
         if(plan.some(e=>e.type==='text'||e.approximate))return false
         if(review.local){
           if(plan.length!==2||!plan.some(e=>e.type==='role')||!plan.some(e=>geo.includes(e.type)))return false
@@ -539,7 +577,7 @@ const EntitySearch=(()=>{
       if(entry.type==='text'&&title)entry={...entry,title:true}
       const existing=next.find(item=>group(item.type)===group(entry.type))
       if(existing&&key(existing)===key(entry)){
-        if(entry.radius&&entry.radius!==existing.radius)return
+        if(entry.radius&&entry.radius!==existing.radius||entry.drive&&entry.drive!==existing.drive)return
         continue
       }
       if(existing&&entry.type!=='skill')return
@@ -551,19 +589,22 @@ const EntitySearch=(()=>{
     if(next===list||next.length>12||(filters(next).entities||'').length>1500)return
     return next
   }
+  const singlePlace=e=>e.originOnly||e.commute===true&&validDrive(e.drive)
   // Represent the draft as editable entries. Only convert to the canonical API shape
   // when requesting a count, preview or search.
   function merge(list,entry){
     const g=group(entry.type)
     let next=list.filter(e=>key(e)!==key(entry))
     if(['age','text','mode'].includes(g))next=next.filter(e=>group(e.type)!==g)
-    if(g==='place')next=next.filter(e=>e.type!=='country')
+    if(g==='place')next=next.filter(e=>e.type!=='country'&&
+      !(group(e.type)==='place'&&(singlePlace(entry)||singlePlace(e))))
     if(g==='country')next=next.filter(e=>group(e.type)!=='place')
     return [...next,entry]
   }
   // Simple filters have a portable URL representation. Additional roles, skills and
   // alternative locations use the versioned entity grammar.
   function filters(list){
+    if(list.some(singlePlace)&&list.filter(e=>geo.includes(e.type)).length>1)list=list.reduce(merge,[])
     const f={},tokens=[]
     const places=list.filter(e=>group(e.type)==='place'),countries=list.filter(e=>e.type==='country')
     const employers=list.filter(e=>group(e.type)==='company')
@@ -571,7 +612,7 @@ const EntitySearch=(()=>{
     for(const e of list){
       const v=e.value??e.name
       if(e.type==='text'){f.q=v;if(e.title)f.scope='title'}
-      else if(e.type==='city'&&places.length===1){f.city=v;if(e.radius)f.radius=e.radius}
+      else if(e.type==='city'&&places.length===1){f.city=v;if(e.drive)f.drive=e.drive;else if(e.radius)f.radius=e.radius}
       else if(e.type==='country'&&countries.length===1)f.country=v
       else if(group(e.type)==='company'&&employers.length===1){
         f.employer=e.name
@@ -656,6 +697,7 @@ const EntitySearch=(()=>{
     if(matches==null||plans?.[0]?.count==null)return 'literal'
     const first=plans[0]
     const entries=first.entries
+    if(entries.some(e=>e.type==='city'&&(e.originOnly||validDrive(e.drive))))return 'choose'
     if(first.translated)return !matches&&first.count>0?'choose':'literal'
     if(entries.some(e=>e.implicit)){
       // A translated role can be much broader than scattered literal
@@ -692,6 +734,23 @@ const EntitySearch=(()=>{
     const role=entries.some(e=>e.type==='role')
     return first.count>0||intersection||!matches&&role&&(place||mode)?'open':'literal'
   }
-  return {norm,shard,group,key,labels,names,index,near,correction,rank,aliases,occupations,coreRoles,phrase,partsFor,shorthand,interpretations,interpret,refine,merge,filters,symbol,countBucket,countFile,tableCount,submission,spanishForms,localTitles,separatedTitle,anyLevel}
+  // A fixed delay can fire once per character on touch keyboards. Extend
+  // only the remote preview. The median ignores a single pause in fast
+  // typing and a quick pair of taps in slower typing. Two quick gaps
+  // restore the normal delay. Paste, IME and long pauses start fresh.
+  // The dialog keeps only two intervals. These timings never leave it.
+  function previewDelay(){
+    let last,previous=0,older=0
+    return (at,kind)=>{
+      const editing=kind==='insertText'||kind==='deleteContentBackward'||kind==='deleteContentForward'
+      const gap=editing&&at>last&&at-last<900?at-last:0
+      const pace=gap?[older,previous,gap].sort((a,b)=>a-b)[1]:0
+      older=gap?previous:0
+      previous=gap
+      last=editing?at:undefined
+      return Math.max(340,Math.min(700,Math.round(pace*1.45)))
+    }
+  }
+  return {previewDelay,norm,shard,group,key,labels,names,index,near,correction,rank,aliases,occupations,coreRoles,phrase,partsFor,shorthand,interpretations,interpret,refine,merge,filters,symbol,countBucket,countFile,tableCount,submission,spanishForms,localTitles,separatedTitle,anyLevel}
 })()
 if(typeof module!=='undefined')module.exports=EntitySearch

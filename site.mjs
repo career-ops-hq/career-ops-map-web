@@ -5,7 +5,7 @@ import {createRequire} from 'node:module'
 import links from './public/links.js'
 import {companyBundle} from './companies.mjs'
 import {logoStore} from './logos.mjs'
-import {meta,withPostingFacts} from './catalog.mjs'
+import {cityDB,meta,withPostingFacts} from './catalog.mjs'
 import {professionGroups} from './orbit-deck.mjs'
 import {mapEdition} from './map-edition.mjs'
 import {landRings} from './locations.mjs'
@@ -47,6 +47,12 @@ function checkOrigin(value){
 }
 export const api=checkOrigin(process.env.MAP_API_ORIGIN)
 export const site=checkOrigin(process.env.MAP_SITE_ORIGIN)
+// Public maps are pinned to one validated atlas. A developer's private
+// working directories must never enable a layer on the public host.
+const useTerrain=site?(process.env.MAP_ATLAS_DIR||process.env.MAP_ATLAS_ORIGIN):process.env.MAP_CONTEXT_DIR
+export const terrainLab=useTerrain?await import('./experiments/terrain/files.mjs'):null
+export const atlas=terrainLab?.atlas
+export const departures=terrainLab?.loadDepartures(cityDB,meta.version)
 if(Boolean(api)!==Boolean(site))throw Error('Set MAP_SITE_ORIGIN and MAP_API_ORIGIN together')
 export const immutable='public, max-age=31536000, immutable'
 export const publicPage='public, max-age=0, s-maxage=300, stale-while-revalidate=60'
@@ -66,7 +72,7 @@ function releaseSource(source,loader){
   if(result.warnings.length)throw Error(result.warnings.map(x=>x.text).join('\n'))
   return result.code
 }
-export const policy="default-src 'self'; connect-src 'self'"+(api?' '+api:'')+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:"+(api?' '+api:'')+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+export const policy="default-src 'self'; connect-src 'self'"+(api?' '+api:'')+(atlas?' '+atlas.origin:'')+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:"+(api?' '+api:'')+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 // The role, country and city pages can share the exact same country or
 // city list. Replace only byte-identical lists with a reference to their
@@ -170,10 +176,35 @@ export function prepareSite(){
   const layers=site?[storySources(inputs,{release:true}),searchSources(inputs,{release:true})]:[]
   if(site)config.entityIndex=layers[1].manifest
   const styles=[read('public/style.css','utf8'),...layers.map(layer=>layer.css)]
+  // Keep the worker same-origin. It only downloads static data after a
+  // close-up is opened. Its digest changes with the archive edition.
+  if(terrainLab?.urbanEdition){
+    const prelude=atlas?read('experiments/terrain/archive.js','utf8')+'\n;self.mapAtlas='+JSON.stringify(atlas.url)+';\n':''
+    const worker=asset('terrain.js',prelude+read('experiments/terrain/paint.js','utf8'))
+    config.terrain={...terrainLab.coverageManifest(terrainLab.urbanEdition,asset),worker}
+    if(atlas)config.terrain.atlas=atlas.url
+    if(terrainLab.drives){
+      config.terrain.driving={asOf:terrainLab.drives.asOf}
+      if(departures)config.terrain.departures=true
+      if(terrainLab.drives.files.size)
+        config.terrain.driving.renderer=asset('roads.js',read('experiments/terrain/routes.mjs'))
+    }
+    styles.push(read('experiments/terrain/layer.css','utf8'))
+    styles.push(read('experiments/terrain/explore.css','utf8'))
+  }
   paths.set('/style.css',asset('map.css',releaseSource(replacePaths(styles.join('\n')),'css')))
-  const scripts=[]
+  const scripts=config.terrain?[...(atlas?['archive']:[]),'control','references','explore',...(config.terrain.driving?['travel']:[])]
+    .map(file=>read('experiments/terrain/'+file+'.js','utf8')):[]
   // Preserve classic script order and a single global lexical scope.
+  // Include source notices in HTML, including for visitors without JavaScript.
+  const atlasPrivacy=atlas?'<p>For detailed maps and routes, your browser downloads files from '+
+    new URL(atlas.origin).hostname+'. This host can see your IP address and infer the area viewed. '+
+    'These requests omit cookies, search terms and the referring page.</p>':''
   const templateSource=read('public/index.html','utf8')
+    .replace('<!-- atlasPrivacy -->',atlasPrivacy).replace('<!-- terrainCredits -->',
+    config.terrain?read('experiments/terrain/credits.html','utf8')+
+      (atlas?'<p>Download the adapted data under ODbL 1.0 · <a href="'+atlas.url+'manifest.json">Map files and checksums</a> · <a href="'+atlas.url+'times.jsonl.gz">Driving estimates (JSONL, gzip)</a></p>':'')+
+      (config.terrain.driving?read('experiments/terrain/driving.html','utf8').replace('ROAD_DATE',config.terrain.driving.asOf):''):'')
   // Strip author notes before inserting any catalog or social data. Keep
   // them in the private preview for inspecting the original DOM structure.
   const markup=site?templateSource.replace(/<!--[\s\S]*?-->\s*/g,''):templateSource
@@ -215,7 +246,7 @@ export function prepareSite(){
   const icons=landing.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g).join('')
   // The cover is fetched only by social clients. Embed its URL, never its bytes.
   const templates={landing,profile,icons,cover:asset('cover.png',renderCover(meta))}
-  return {companies,directoryJS,css:paths.get('/style.css'),revision:posterRevision(),hints,logos,templates,page:makePage(templates),assets,land,initial,popular,professions:config.professions,asset}
+  return {companies,departures,directoryJS,css:paths.get('/style.css'),revision:posterRevision(),hints,logos,templates,page:makePage(templates),assets,land,initial,popular,professions:config.professions,asset}
 }
 
 export function makePage({landing,profile}){

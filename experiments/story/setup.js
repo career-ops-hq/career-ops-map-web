@@ -45,12 +45,13 @@ function showCareerSetup({saved=[],preview=[],active=0,handoff,explain=false,bac
   function logo(card){
     const initials=(card.company||'').trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join('').toUpperCase()
     const tile=node('span',initials||'','matchLogo')
-    if(/^\/map-assets\/[a-f0-9]{12,64}-(?:logo|initials|orbit)\.webp$/.test(card.logo||'')){
+    const src=card.thumb||card.logo
+    if(/^\/map-assets\/[a-f0-9]{12,64}-(?:logo|initials|orbit)\.webp$/.test(src||'')){
       const img=companyImage(30,card.brand?.inset)
       img.alt=''
       img.decoding='async'
       img.onerror=()=>img.remove()
-      img.src=card.logo
+      img.src=src
       tile.append(img)
     }
     return tile

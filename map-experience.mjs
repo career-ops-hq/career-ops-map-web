@@ -2,7 +2,6 @@
 // preview use different packaging with the same execution order.
 import {readFileSync as read,existsSync} from 'node:fs'
 import {orbitDeck} from './orbit-deck.mjs'
-import {tileLogo} from './orbit-icons.mjs'
 import {meta,search,withPostingFacts} from './catalog.mjs'
 import {entityAssets} from './entity-index.mjs'
 import {titlePairs} from './filters.mjs'
@@ -42,10 +41,6 @@ export function storySources(published,{release=false}={}){
   }
   // The original remains on each job for its detail and company links.
   const jobs=orbitDeck(published.logos)
-  for(const card of jobs){
-    const icon=tileLogo(published.assets.get(card.logo))
-    if(icon)card.thumb=published.asset('orbit.webp',icon)
-  }
   // Load the active country's geography on demand. A change of city or
   // search within it can reuse the same immutable resource.
   const areas={}

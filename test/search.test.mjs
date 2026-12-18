@@ -7,7 +7,8 @@ import {keywordQuery,matching,titlePairs} from '../filters.mjs'
 import model from '../experiments/entities/model.js'
 import {compileEntities} from '../entity-filters.mjs'
 import {buildColumns,decodeColumns,encodeColumns} from '../search-columns.mjs'
-import {subset} from '../search-geography.mjs'
+import {geography,subset} from '../search-geography.mjs'
+import {nearbyCityIds} from '../search-results.mjs'
 
 test('city and radius allocation hints never change the selected ids',()=>{
   const ids=Uint32Array.from([2,4,6,8,10,12,14,16,18,20])
@@ -294,6 +295,32 @@ test('facets count a job once globally and once in each applicable market',t=>{
   assert.equal(index.compare(world,cityDB.place(1)).remote,1)
   assert.deepEqual([...index.inCity(world.ids,cityDB.place(1),cityDB.place(5))],[1,5,7,8])
   assert.equal(index.discover(world).employers[0].name,'North')
+})
+
+test('an indexed neighborhood deduplicates jobs, preserves order and validates its link count',t=>{
+  const {db,index,cityDB,columns}=fixture(t)
+  const {local}=index.region(index.select('',0),'ES')
+  assert.deepEqual([...nearbyCityIds(db,local.places,8)],[1,2,3,4,7])
+  assert.equal(nearbyCityIds(db,local.places,7),undefined)
+  const read=geography(columns,cityDB,{})
+  const center=cityDB.place(1),times=new Map([[2,45],[3,15]])
+  const expected=read.neighborhood([1,2,3,4,7],center,local,true,times)
+
+  // Simulate a larger market with many national postings without
+  // a city. The number of indexed links in these towns stays the same.
+  const start=new Uint32Array(502).fill(columns.city.length)
+  start.set(columns.start)
+  const market=geography({...columns,start},cityDB,{})
+  const ids=Uint32Array.from({length:500},(_,i)=>i+1)
+  let calls=0
+  const lookup=(towns,n)=>{calls++;return nearbyCityIds(db,towns,n)}
+  assert.deepEqual(market.neighborhood(ids,center,local,true,times,lookup),expected)
+  assert.equal(calls,1)
+  assert.deepEqual(market.neighborhood(ids,center,local,true,times,()=>undefined),expected)
+  // A dense result keeps the linear scan.
+  assert.deepEqual(read.neighborhood([1,2,3,4,7],center,local,true,times,lookup),expected)
+  assert.equal(calls,1)
+  assert.equal(index.region(index.select('Engineer',0),'ES').wholeMarket,false)
 })
 
 // A single job can have several city links. Check the distinct-card union at each

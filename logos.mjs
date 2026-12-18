@@ -6,6 +6,7 @@ import {existsSync,readFileSync,mkdirSync,readdirSync} from 'node:fs'
 import {createCanvas,Image,loadImage} from '@napi-rs/canvas'
 import {atomic,digest} from './artifacts.mjs'
 import {accentColor} from './brand-palette.mjs'
+import {tileLogo} from './orbit-icons.mjs'
 
 const day=86400000
 // A transparent or rejected provider image must never become an empty tile.
@@ -86,12 +87,16 @@ export function logoStore(built,{root='data/logos',secret=process.env.LOGO_DEV_S
       if(!icon)continue
       const tile=entry.darkIcon?darkTile(icon):icon
       const logo=asset(entry.initials?'initials.webp':'logo.webp',tile)
+      // Encode the small tile once when building the release. A prepared
+      // server only reads the two URLs. The original stays on detail pages.
+      const small=!entry.initials&&tileLogo(tile)
+      const thumb=small?asset('orbit.webp',small):undefined
       const inset=!entry.darkIcon&&needsInset(icon,sample)||undefined
       const wordmark=!entry.skipMark&&local('brandmark')
       const mark=wordmark?asset('brandmark.webp',wordmark):undefined
       const derived=!profile.colors.length&&!!entry.iconColors?.length
       const colors=(derived?entry.iconColors:profile.colors.map(c=>c.hex)).filter(hex=>/^#[0-9a-f]{6}$/i.test(hex))
-      brands.set(entry.domain,{logo,inset,mark,colors,derived:derived||undefined,accent:accentColor(colors),darkMark:mark&&entry.darkMark||undefined,employer:entry.name,
+      brands.set(entry.domain,{logo,thumb,inset,mark,colors,derived:derived||undefined,accent:accentColor(colors),darkMark:mark&&entry.darkMark||undefined,employer:entry.name,
         skipLinkedin:entry.skipLinkedin||undefined})
     }
   }
@@ -169,23 +174,32 @@ export function logoStore(built,{root='data/logos',secret=process.env.LOGO_DEV_S
   }
   // Attach public IDs and precomputed colors to visible results only. Keep the
   // provider credentials and private registry outside the response.
-  function decorate(data,asset){
-    for(const card of [...(data.cards||[]),...(data.vicinity?.employers||[]),data.job,data.featured]){
-      if(!card||!company)continue
-      const row=company.get(card.id)
-      if(verified&&!row?.identity)continue
-      const domain=row?.domain
-      if(row?.identity)card.org=row.identity
-      if(!domain)continue
-      const id=digest(domain)
-      const brand=brands.get(domain)
-      if(brand&&(row.identity||brand.employer===card.company)){
-        card.logo=brand.logo
-        card.brand={accent:brand.accent,mark:brand.mark,darkMark:brand.darkMark,inset:brand.inset}
-      }
-      else if(asset&&existsSync(source(id)))card.logo=asset('icon.webp',get(id))
-      else if(enabled||existsSync(source(id)))card.logo='/map-icons/'+id+'.webp'
+  function attach(card,asset,usage){
+    if(!card||!company)return
+    const row=company.get(card.id)
+    if(verified&&!row?.identity)return
+    const domain=row?.domain
+    if(row?.identity)card.org=row.identity
+    if(!domain)return
+    const brand=brands.get(domain)
+    if(brand&&(row.identity||brand.employer===card.company)){
+      // Preview-only markers need one URL. Search cards also open a job
+      // detail, where the full-resolution square is the wordmark fallback.
+      card.logo=usage==='pin'&&brand.thumb?brand.thumb:brand.logo
+      if(usage==='card'&&brand.thumb)card.thumb=brand.thumb
+      card.brand={accent:brand.accent,mark:brand.mark,darkMark:brand.darkMark,inset:brand.inset}
+      return
     }
+    const id=digest(domain)
+    if(asset&&existsSync(source(id)))card.logo=asset('icon.webp',get(id))
+    else if(enabled||existsSync(source(id)))card.logo='/map-icons/'+id+'.webp'
+  }
+  function decorate(data,asset){
+    for(const card of data.cards||[])attach(card,asset,'card')
+    for(const pin of data.vicinity?.employers||[])attach(pin,asset,'pin')
+    for(const pin of data.vicinity?.examples||[])attach(pin,asset,'pin')
+    attach(data.job,asset,'detail')
+    attach(data.featured,asset,'detail')
     return data
   }
   return {read,decorate,importFiles,brands,domains,attribution:brands.size>0||enabled||!!cache.prepare('select 1 from icons where provider=1 limit 1').get()}

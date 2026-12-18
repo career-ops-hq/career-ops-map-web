@@ -165,7 +165,7 @@ const showStoryScene=(()=>{
     selectedJob.title=row.button.title
   }
   function fill(data,comparison,error=false){
-    context={data,filters:{...model.filters,city:'',radius:'',offset:0},tab:'jobs'}
+    context={data,filters:{...model.filters,city:'',radius:'',drive:'',offset:0},tab:'jobs'}
     rows=comparison
     jobs.replaceChildren()
     const query=[model.filters.q,model.filters.employer,...model.world.entityLabels||[]].filter(Boolean).join(' · ')||'All roles'
@@ -222,7 +222,7 @@ const showStoryScene=(()=>{
     jobs.textContent='Loading jobs…'
     summary.hidden=note.hidden=true
     market.textContent=''
-    const filters={...next.filters,city:'',radius:'',offset:0}
+    const filters={...next.filters,city:'',radius:'',drive:'',offset:0}
     let data={cards:[]},error=false
     try{
       if(next.data.countryCount)data=await mapData(filters,controller.signal)

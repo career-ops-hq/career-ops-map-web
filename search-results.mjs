@@ -8,6 +8,23 @@ import {summaries} from './search-summary.mjs'
 import {lru} from './lru.mjs'
 
 const MiB=1024*1024
+// The per-city counts are link counts. One opening can appear at multiple
+// offices. Read the covering (city,card) index without a DISTINCT sort in
+// SQLite, then sort the small typed array once and compact it in place.
+// Never broaden a selection if the per-city sums disagree with the source.
+export function nearbyCityIds(db,towns,links){
+  const sql='select card from cities.links where city in (select value from json_each(?))'
+  const raw=readIds(db,{sql,args:[JSON.stringify(towns.map(p=>p.id))]})
+  if(raw.length!==links)return
+  const sorted=new Uint32Array(raw).sort()
+  let n=0
+  for(let i=0;i<sorted.length;i++){
+    if(!i||sorted[i]!==sorted[i-1])sorted[n++]=sorted[i]
+  }
+  // Temporary view used only to compute a neighborhood, never cached.
+  return sorted.subarray(0,n)
+}
+
 export function resultsIndex(db,columns,cityDB,coords,meta){
   const {day,ages,seen,remote,start}=columns
   const geo=geography(columns,cityDB,coords)
@@ -87,7 +104,7 @@ export function resultsIndex(db,columns,cityDB,coords,meta){
           ids=Uint32Array.from(readIds(db,{sql:'select rowid from words where words match ? order by rowid',args:['tags:'+tag]}))
         }else ids=geo.marketIds(cc,n)
       }else ids=geo.inCountry(selection.ids,cc)
-      result={key,ids}
+      result={key,ids,wholeMarket:!!cc&&!!selection.worldwide}
     }
     if(withCities&&!result.local)result.local=geo.cities(result.ids,cc,selection)
     // Count retained place records too. The worldwide result alone can
@@ -95,15 +112,32 @@ export function resultsIndex(db,columns,cityDB,coords,meta){
     const cost=(result.ids===world?0:result.ids.byteLength)+(result.local?.places.length||0)*200
     return regions.put(key,result,cost)
   }
-  function nearby(region,place,km){
-    const key=place.id+'|'+region.key
+  const townPreview=process.env.MAP_SITE_ORIGIN?!!(process.env.MAP_ATLAS_DIR&&process.env.MAP_ATLAS_ORIGIN):
+    !!(process.env.MAP_CONTEXT_DIR||process.env.MAP_CITY_SAMPLES==='1')
+  function nearby(region,place,km,times,minutes=0){
+    // The local driving edition is fixed for the lifetime of a worker.
+    const key=(times?'drive|':'')+place.id+'|'+region.key
     let area=radii.get(key)
     if(!area){
-      area=geo.neighborhood(region.ids,place,region.local)
-      radii.put(key,area,area.cards.byteLength+area.bands.byteLength+area.towns.length*64)
+      // Only a whole, unfiltered market can be replaced by its city
+      // index. Keep keyword, date, location and employer filters intact.
+      const lookup=region.wholeMarket&&region.ids.length>=32768?
+        (towns,links)=>nearbyCityIds(db,towns,links):null
+      area=geo.neighborhood(region.ids,place,region.local,townPreview,times,lookup)
+      radii.put(key,area,area.cards.byteLength+area.bands.byteLength+area.towns.length*64+
+        (area.samples?.byteLength||0)+(area.sampleBands?.byteLength||0)+
+        (area.drive?area.drive.length*64+area.journeys.byteLength+(area.sampleTimes?.byteLength||0)+512:0))
     }
-    const ids=km===100?area.cards:subset(area.cards,(_,i)=>area.bands[i]<=km,area.totals[km])
-    return {ids,towns:area.towns,totals:area.totals}
+    const ids=minutes?subset(area.cards,(_,i)=>area.journeys[i]<=minutes,area.driveTotals[minutes]):
+      km===100?area.cards:subset(area.cards,(_,i)=>area.bands[i]<=km,area.totals[km])
+    return {ids,towns:area.towns,totals:area.totals,samples:area.samples,sampleBands:area.sampleBands,
+      drive:area.drive,driveTotals:area.driveTotals,driveOverlap:area.driveOverlap,sampleTimes:area.sampleTimes,
+      // Only a replacement teaser needs this lookup, at most twice when
+      // the area is first prepared. No second index of posting ids.
+      sampleLimits(id){
+        const i=area.cards.indexOf(id)
+        if(i>=0)return [area.bands[i],area.journeys?.[i]]
+      }}
   }
   function selectedCity(selection,place,other){
     return selection.worldwide?cityIds(other?[place.id,other.id]:[place.id]):inCity(selection.ids,place,other)

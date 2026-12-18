@@ -107,7 +107,7 @@ function syncMobile(){
   const scope=$('#sheetScope')
   const code=state.country
   const name=last.city?cityLabel(last.city):code==='XX'?'Country unknown':full.countries.find(p=>p.code===code)?.name
-  const label=[name,state.radius&&state.radius+' km',state.employer,...last.entityLabels||[],state.q,state.week&&'7 days',state.scope&&'Title only',state.from&&'From '+countryName(state.from),state.since&&'New'].filter(Boolean).join(' · ')
+  const label=[name,reachLabel(state),state.employer,...last.entityLabels||[],state.q,state.week&&'7 days',state.scope&&'Title only',state.from&&'From '+countryName(state.from),state.since&&'New'].filter(Boolean).join(' · ')
   scope.hidden=!label
   scope.title=label
   flagLabel(scope,code,label)
@@ -116,7 +116,8 @@ function syncMobile(){
   const badge=$('#openFilters span')
   badge.textContent=String(n);badge.hidden=!n
   $('#openFilters').setAttribute('aria-label','Filters'+(n?', '+n+' active':''))
-  $('#fitMap').setAttribute('aria-label',code&&code!=='XX'&&last.local?.places?.length?'Recenter country':'Fit world map')
+  $('#fitMap').setAttribute('aria-label',last.city?'Center on '+cityLabel(last.city):
+    code&&code!=='XX'&&last.local?.places?.length?'Recenter country':'Fit world map')
 }
 // Keyboard focus can shrink the visible viewport. Keep the search reachable without
 // treating the keyboard as a map pan.

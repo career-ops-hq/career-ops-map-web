@@ -44,7 +44,7 @@
 <!-- The same header switches actions between the story and the explorer. -->
 <header>
 <a href="https://career-ops.org/" class="brand" aria-label="career-ops home"><i>co</i><b>career-ops<span>.org/</span>map</b></a>
-<nav><button data-agent>AI agent</button><a href="https://career-ops.org/docs">Docs</a><a id="coreRepo" href="https://github.com/career-ops-hq/career-ops"><svg aria-hidden="true"><use href="#githubMark"/></svg>GitHub</a><a class="get" id="coreSetup" href="#career">Get career-ops <svg aria-hidden="true"><use href="#arrow"/></svg></a></nav>
+<nav><button data-agent>AI agent</button><a href="https://career-ops.org/docs">Docs</a><a id="coreRepo" data-stars="89.2K" href="https://github.com/career-ops-hq/career-ops"><svg aria-hidden="true"><use href="#githubMark"/></svg>GitHub</a><a class="get" id="coreSetup" href="#career">Get career-ops <svg aria-hidden="true"><use href="#arrow"/></svg></a></nav>
 <div class="exploreActions"><button class="quiet" id="selectionButton" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#shortlist-mark"/></svg>Shortlist <span></span></button><button id="save" class="quiet"><svg><use href="#link"/></svg>Share map</button><button id="moreMap" class="phoneOnly quiet" aria-label="Saved searches and more" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3.5" d="M5 12h.1m6.9 0h.1m6.9 0h.1"/></svg></button><button id="back" class="quiet" hidden>← Back<span> to story</span></button></div>
 </header>
 <main>
@@ -105,9 +105,17 @@
   <button type="button" class="textLink"></button>
 </div>
 <div class="regional" hidden>
-<div class="trail"><button id="world">← World</button><button id="countryHome"></button><button id="clearCity" hidden></button></div>
+<div class="trail">
+  <button id="world" aria-label="World">← World</button><button id="countryHome"></button><button id="clearCity" hidden></button>
+  <button id="regionFit" hidden>
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+      <circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.3"/><path d="M12 1v3.5M12 19.5V23M1 12h3.5M19.5 12H23"/>
+    </svg>
+    <span>Fit country</span>
+  </button>
+</div>
 <canvas tabindex="0" id="cityCanvas" aria-label="City map. Use the arrow keys to pan, plus and minus to zoom. Select a location from Cities."></canvas>
-<div class="credits"><span id="coverage"></span><span><a href="https://www.geonames.org/export/" target="_blank" rel="noreferrer">GeoNames</a> · Natural Earth</span></div>
+<div class="credits"><span id="coverage"></span></div>
 <div id="neighbors" role="group" aria-label="Explore nearby countries"></div><button id="nearby" hidden><span><strong></strong><small></small></span><span>Zoom in or tap to explore ↗</span></button>
 </div>
 <div class="planetTools">
@@ -118,7 +126,7 @@
 <span id="storyAnnouncement" role="status" aria-atomic="true"></span>
 </div>
 <button class="quiet" id="fold" aria-expanded="true" aria-controls="globeCanvas cityCanvas" aria-label="Hide map">Hide<span> map</span></button><button id="resume" class="quiet" hidden>Reset view</button><span class="hint">Drag to rotate</span><button class="quiet" id="expandMap"><svg><use href="#expand"/></svg>Explore map</button><button class="quiet small phoneOnly" id="fitMap" aria-label="Fit world map"><svg aria-hidden="true"><use href="#expand"/></svg></button><button class="quiet small" id="zoomOut" aria-label="Zoom out">−</button><button class="quiet small" id="zoomIn" aria-label="Zoom in">+</button><button type="button" class="quiet sound" id="sound" aria-label="Ambient sound" aria-pressed="false" data-state="off">
-<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="mute" d="m16 10 5 5m0-5-5 5"/><g class="levels"><path d="M15 10v4"/><path d="M18 7v10"/><path d="M21 9v6"/></g><path class="loading" d="M16 7a6 6 0 0 1 4 9"/></svg>
+<i class="soundIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="mute" d="m16 10 5 5m0-5-5 5"/><path class="loading" d="M16 7a6 6 0 0 1 4 9"/></svg><i class="levels"><i></i><i></i><i></i></i></i>
 <span>Sound off</span></button><button class="quiet small" id="pauseMap" aria-label="Pause motion"><svg><use href="#pause"/></svg></button></div>
 </div>
 <div class="progress" aria-hidden="true"></div></div>
@@ -203,6 +211,7 @@
 </details>
 <details><summary>Search privacy and this device</summary>
 <p id="searchPrivacy"></p>
+<!-- atlasPrivacy -->
 <p>This device remembers your last search, selected country, saved searches and followed companies. In Saved, you can check for new matches or clear your history.</p>
 <p>When you share a company, the cleaned address can be stored for review. Only submit public links.</p>
 <p>Find my city uses your location only when you ask. Your coordinates stay on this device.</p>
@@ -210,6 +219,8 @@
 <details id="mapCode"><summary>Code and licenses</summary>
 <p><a href="https://github.com/career-ops-hq/career-ops">career-ops</a>, the map server and the <a href="https://github.com/career-ops-hq/career-ops-map-web">map website</a> use the MIT license.</p>
 <p>The <a href="https://github.com/career-ops-hq/career-ops/tree/main/employers">employer registry</a> lists the job boards behind the map. Its <a href="https://github.com/career-ops-hq/career-ops/blob/main/employers/LICENSE">CC BY 4.0 license</a> covers the registry only.</p>
+<p>City names and coordinates come from <a href="https://www.geonames.org/export/">GeoNames</a> under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We simplify public domain boundaries from <a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth</a>.</p>
+<!-- terrainCredits -->
 </details>
 </div>
 <div class="insideLinks">

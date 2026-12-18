@@ -414,17 +414,21 @@ function cityScreenGrid(points,width,height){
       next[head-1]=i+1
     }
   }
-  function covers(x,y,w,h,all=false,pad=6){
+  function occupancy(x,y,w,h,all,pad,limit,guard){
+    let count=0
     const l=x-pad,r=x+w+pad,t=y-pad,b=y+h+pad
     const left=Math.max(0,Math.floor(l/gap)),right=Math.min(cols-1,Math.floor(r/gap))
     const top=Math.max(0,Math.floor(t/gap)),bottom=Math.min(rows-1,Math.floor(b/gap))
     for(let i=top;i<=bottom;i++)for(let j=left;j<=right;j++){
       for(let k=heads[i*cols+j];k;k=all?next[k-1]:0){
         const p=points[k-1]
-        if(p.x>l&&p.x<r&&p.y>t&&p.y<b)return true
+        if(p.x>l&&p.x<r&&p.y>t&&p.y<b&&(!guard||guard(p))&&++count>=limit)return count
       }
     }
-    return false
+    return count
+  }
+  function covers(x,y,w,h,all=false,pad=6){
+    return occupancy(x,y,w,h,all,pad,1)>0
   }
   // A hover test needs only the cells within the pick radius. Traverse all
   // pins in them, resolving ties by the original result order, just as a
@@ -441,7 +445,7 @@ function cityScreenGrid(points,width,height){
     }
     return points[best]
   }
-  return {candidates,covers,nearest}
+  return {candidates,covers,nearest,obscured:(box,guard)=>occupancy(box.x,box.y,box.width,box.height,true,3,7,guard)}
 }
 
 function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
@@ -495,7 +499,10 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     insets.inert=false
     insets.classList.add('visible')
   }
-  let vicinity=null,areaDrawn=false,provinces
+  let vicinity=null,areaDrawn=false,provinces,keptArea=false,roadOnly=false,roadLabels
+  const invalidate=()=>{dirty=true;request()}
+  const terrain=!still&&neighbor&&typeof mapConfig!=='undefined'&&mapConfig.terrain?
+    cityDetail(canvas,mapConfig.terrain,invalidate,()=>vicinity?.retryRoads?.()):null
   const under=(x,y)=>countryAt(visible,project.inverse(x,y))
   function clearHint(){
     clearTimeout(settle);intentZoom=1;canZoom=false
@@ -811,14 +818,26 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     }
     dirty=true
   }
-  function request(){
-    if(!still&&shown&&!frame&&!document.hidden)frame=requestAnimationFrame(draw)
+  function request(roads=false){
+    if(still||!shown||document.hidden)return
+    // A real map update always takes priority over an animation tick,
+    // even if the tick already reserved the next animation frame.
+    if(frame){if(roads!==true)roadOnly=false;return}
+    roadOnly=roads===true
+    frame=requestAnimationFrame(draw)
   }
-  function resize(keepCamera=false){
+  // A navigation can measure the split sheet then restore the map within
+  // a single frame. If the final size equals the last notification, no
+  // ResizeObserver callback follows. Confirm that intermediate measurement
+  // once, before projecting pins or updating the shared road overlay.
+  let confirmSize=false
+  function resize(keepCamera=false,afterLayout=false){
+    if(afterLayout)confirmSize=false
     const w=still?canvas.width:canvas.clientWidth,h=still?canvas.height:canvas.clientHeight
     if(!w||!h||!country)return
     const next=surfaceFrame(layer,w,h)
     if(W===w&&H===h&&background.width===next.width&&background.height===next.height&&background.y===next.y)return
+    if(!still&&!afterLayout)confirmSize=true
     background=next
     anchors=sample=null
     clearHint()
@@ -889,7 +908,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   function paint(){
     transient=!!(scrubbing?movingCoasts:flight||drag?.moved||pinching())
     dirty=false
-    areaDrawn=false
+    areaDrawn=false;roadLabels=null
     // While zooming, the enlarged globe and these coastlines share the
     // same center and radius, expressed in the city canvas's local space.
     const r=(worldFrame?.radius??unit)*camera.z
@@ -903,7 +922,13 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const clip={left:left-cx-8,right:left+extent-cx+8,top:upper-cy-8,bottom:upper+tall-cy+8}
     b.clearRect(left,upper,extent,tall)
     marks=[]
-    if(opacity===0)return
+    if(opacity===0){terrain?.hide();return}
+    const detail=terrain?.view({
+      code:country.code,origin:active,enabled:!storyCanvas(canvas)&&!scrubbing&&!leaving&&!departing&&!framing,
+      lon:camera.x,lat:camera.y,r,cx,cy,W,H,top,bottom:Math.max(bottom,vicinity?.terrainInset?.(r)||0),
+      ratio:Math.min(devicePixelRatio||1,W<600?1.5:1.35),moving:transient||!!previous,
+      instant:stopped,project
+    })||0
     const radius=Math.asin(Math.min(1,Math.hypot(cx-left,Math.max(cy-upper,upper+tall-cy))/r))
     const {a,c,d,e}=project.axes
     visible=land.filter(s=>((s.x*a+s.z*c)*e+s.y*d)>=Math.cos(Math.min(Math.PI,radius+s.cap)))
@@ -914,6 +939,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const water=b.createRadialGradient(cx,cy,0,cx,cy,Math.max(W,H)*.7)
     water.addColorStop(0,'#1b150e');water.addColorStop(1,'#090908')
     b.fillStyle=water;b.fillRect(left,upper,extent,tall)
+    if(detail){
+      b.globalAlpha=detail;b.fillStyle='#122c42';b.fillRect(left,upper,extent,tall);b.globalAlpha=1
+    }
     b.beginPath()
     const painted=[]
     for(const s of visible){
@@ -930,29 +958,45 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     }
     b.fillStyle='#171615';b.fill()
     b.strokeStyle=wide?'#ffdba245':'#ffdba22b';b.lineWidth=.8;b.stroke()
+    // Use the accurate shoreline, including inlets invisible on the world
+    // mesh. Keep administrative borders and all live search controls above it.
+    if(detail){
+      b.globalAlpha=detail
+      terrain.paint(b,project,r)
+      b.globalAlpha=1
+    }
     function emphasize(code,alpha,preview=false,regions=provinces){
       if(alpha<=0)return
       b.save();b.globalAlpha=alpha
       b.beginPath()
       for(const s of painted)if(s.code===code)outline(s,r,cx,cy,clip)
-      b.fillStyle=preview?'#ffbc542e':regions?'#211a12':'#291d11';b.fill()
-      b.strokeStyle=preview?'#ffca78c9':'#e79f51b5';b.lineWidth=1.15;b.stroke()
+      const amount=code===country.code&&!preview?detail:0
+      // Administrative boundaries can run down the middle of a lake.
+      // Let the detailed shoreline replace all regional tints together.
+      if(amount<1){
+        b.globalAlpha=alpha*(1-amount)
+        b.fillStyle=preview?'#ffbc542e':regions?'#211a12':'#291d11';b.fill()
+        b.strokeStyle=preview?'#ffca78c9':'#e79f51b5';b.lineWidth=1.15;b.stroke()
+      }
       if(!preview){
         b.clip()
-        const gap=W<520?5:7
-        const ink=regions&&!scrubbing?'#ffcb7531':'#ffcb7542'
-        const texture=!still&&dotPattern(gap,ink)
-        if(texture){
-          b.fillStyle=texture
-          b.fillRect(left,upper,extent,tall)
-        }else{
-          b.fillStyle=ink
-          for(let y=Math.ceil(upper/gap)*gap;y<upper+tall;y+=gap)
-            for(let x=Math.ceil(left/gap)*gap;x<W;x+=gap)b.fillRect(x,y,1.3,1.3)
+        if(amount<1){
+          const gap=W<520?5:7
+          const ink=regions&&!scrubbing?'#ffcb7531':'#ffcb7542'
+          const texture=!still&&dotPattern(gap,ink)
+          if(texture){
+            b.fillStyle=texture
+            b.fillRect(left,upper,extent,tall)
+          }else{
+            b.fillStyle=ink
+            for(let y=Math.ceil(upper/gap)*gap;y<upper+tall;y+=gap)
+              for(let x=Math.ceil(left/gap)*gap;x<W;x+=gap)b.fillRect(x,y,1.3,1.3)
+          }
         }
+        b.globalAlpha=alpha*(1-amount*(vicinity ? .66 : .36))
         // Use the country clip so higher-resolution provincial edges never
         // extend into the sea or into a neighbouring country's territory.
-        if(code===country.code||previous?.trip)regions?.paint(b,project,r,cx,cy,radius,clip)
+        if(code===country.code||previous?.trip)regions?.paint(b,project,r,cx,cy,radius,clip,1-amount)
       }
       b.restore()
     }
@@ -981,14 +1025,15 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     }
     for(let x=Math.ceil(west/step)*step;x<east;x+=step)gridLine(x,south,north,false)
     for(let y=Math.ceil(south/step)*step;y<north;y+=step)gridLine(y,west,east,true)
+    b.globalAlpha=1-detail*.71
     b.lineWidth=wide?.8:.6;b.strokeStyle=wide?'#ffdeab2e':'#ffeed81c';b.stroke()
     b.restore()
     if(previous)previous.marks=paintCities(previous.cities,1-blend,cx,cy,r)
     // Each place has a single target. The insets own the detached cities
     // while the country overview is open. City views use the full projection.
-    marks=paintCities(shownLayout?parts.cities:cities,blend,cx,cy,r)
+    marks=paintCities(shownLayout?parts.cities:cities,blend,cx,cy,r,vicinity?.highlighted?.(r))
     if(vicinity&&!leaving){
-      const tags=vicinity.paint(b,project,r,marks,flight?.progress??1,!!flight?.path)
+      const tags=vicinity.paint(b,project,r,marks,flight?.progress??1,!!flight?.path,detail,cityGrid,transient,textWidth)
       if(tags){
         areaDrawn=true
         boxes=tags;tip=tipTarget=layoutMarks=null
@@ -1001,12 +1046,15 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const outgoing=previous?.trip&&blend<.35?previous:null
     const regions=outgoing?outgoing.provinces:provinces
     const captionAlpha=previous?.trip?(outgoing?1-ease(blend/.35):ease((blend-.45)/.55)):previous?0:1
-    if(regions?.ready&&captionAlpha>0&&!leaving&&opacity>.55&&!awaitingCountry()){
+    if((regions?.ready||detail&&vicinity)&&captionAlpha>0&&!leaving&&opacity>.55&&!awaitingLabels()){
       const dots=outgoing?outgoing.marks:marks
       if(!areaDrawn)prepareLabels(dots,outgoing?outgoing.active:active,camera.z>(outgoing?outgoing.base:base)*.42)
-      const bounds={left:safeLeft,top,right:W-(phone()&&H>=248?55:6),grid:cityGrid(dots),hold:holdingLabels(),
-        floor:H-(safeLeft?90:bottom)-(vicinity?56:0),narrow:W<550}
-      const reserved=areaDrawn?vicinity.occupied:boxes.concat(neighborBoxes,shownLayout||[])
+      const bounds={left:safeLeft,top,right:W-(phone()&&H>=248?55:6),grid:cityGrid(dots),hold:holdingLabels(),textWidth,
+        floor:vicinity?.floor??(H-(safeLeft?90:bottom)-(vicinity?56:0)),narrow:W<550}
+      if(areaDrawn)bounds.roadPlan=vicinity.roadPlan
+      // Landmarks may avoid each other, but a temporary job preview
+      // must always take precedence over a road or province caption.
+      const reserved=areaDrawn?vicinity.occupied.slice():boxes.concat(neighborBoxes,shownLayout||[])
       b.globalAlpha=captionAlpha
       // Keep the near archipelago on the main projection. A quiet caption
       // identifies the islands when there is no corresponding city marker.
@@ -1026,7 +1074,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         }
         b.restore()
       }
-      regions.names(b,project,r,bounds,reserved,dots)
+      if(detail&&vicinity)terrain.references(b,project,r,bounds,reserved,detail)
+      if(regions?.ready)regions.names(b,project,r,bounds,reserved,dots)
+      if(areaDrawn)roadLabels=reserved
       b.globalAlpha=1
     }
   }
@@ -1050,7 +1100,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     }
     return points
   }
-  function paintCities(cities,alpha,cx,cy,radius){
+  function paintCities(cities,alpha,cx,cy,radius,highlighted){
     const marks=[]
     b.globalAlpha=alpha
     const {a,c,d,e}=project.axes,scale=W<500?.72:1
@@ -1074,9 +1124,13 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       while(start>60){
         b.fillStyle=start>200?'#ffbf6a9c':'#fcb556ca'
         const end=Math.max(start>200?200:60,start-size)
+        const last=start
+        let muted=false
         b.beginPath()
         while(start>end){
-          const m=marks[start--],radius=Math.max(.7,m.r*.56)
+          const m=marks[start--]
+          if(highlighted&&!highlighted.has(m.id)){muted=true;continue}
+          const radius=Math.max(.7,m.r*.56)
           if(stamping&&radius<1){
             // An equal-area stamp for the dimmest subpixel dots only.
             const half=halfSide*radius
@@ -1087,11 +1141,44 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
           }
         }
         b.fill()
+        // Preserve the budget distinction even for batched pins in
+        // metropolitan areas. Keep their hit areas and ranking intact.
+        if(muted){
+          b.fillStyle='#e3bf89a3';b.beginPath()
+          for(let j=last;j>end;j--){
+            const m=marks[j]
+            if(highlighted.has(m.id))continue
+            const radius=Math.max(1.7,m.r*.62)
+            b.moveTo(m.x+radius,m.y);b.arc(m.x,m.y,radius,0,Math.PI*2)
+          }
+          b.fill()
+        }
       }
     }
     for(let i=start;i>=0;i--){
-      const {x,y,r}=marks[i]
-      if(i<32)halo(b,x,y,r*4,.36)
+      const {x,y,id}=marks[i]
+      let r=marks[i].r
+      if(highlighted&&!highlighted.has(id)){
+        // Keep the full hit target. The dot still opens a neighbouring
+        // city, but it does not contribute to this budget's total.
+        dot(b,x,y,Math.max(1.7,r*.62),'#e3bf89a3')
+        continue
+      }
+      if(i<32){
+        // Fade overlapping glows continuously as the map scales. Only
+        // the 32 brightest pins have halos, so even Paris stays bounded.
+        let space=1
+        if(highlighted&&id!==active?.id){
+          for(let j=0;j<Math.min(32,marks.length);j++){
+            const p=marks[j]
+            if(i===j||!highlighted.has(p.id))continue
+            const reach=(p.r+r)*2.25
+            space=Math.min(space,((p.x-x)**2+(p.y-y)**2)/(reach*reach))
+          }
+          r*=.66+.34*space
+        }
+        halo(b,x,y,r*4,.12+.24*space)
+      }
       if(i>60){
         dot(b,x,y,Math.max(.7,r*.56),i>200?'#ffbf6a9c':'#fcb556ca')
         continue
@@ -1115,7 +1202,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   }
   const slots=[[1,-1],[-1,-1],[1,1],[-1,1],[0,-1],[0,1],[1,0],[-1,0],[0,-2],[0,2]]
   function mapEdges(){
-    return {left:safeLeft+7,right:W-(phone()&&H>=248?55:7),top:top+4,bottom:H-(safeLeft?90:bottom)-(vicinity?56:0)-4}
+    return {left:safeLeft+7,right:W-(phone()&&H>=248?55:7),top:top+4,bottom:(vicinity?.floor??(H-(safeLeft?90:bottom)))-4}
   }
   // Keep the side of an existing label during a drag whenever it fits.
   // Pointer hover can borrow spare space but never reranks the layout.
@@ -1128,15 +1215,27 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     const icon=(framing||selected)&&hasFlag(m.country)?(small?12:16):0
     const inset=icon?icon+6:0
     const text=textWidth(font,title)+inset
-    const width=text+textWidth(mono,count)+(small?22:31),height=phone()?32:small?24:32
+    const reading=strategy==='hover'&&vicinity&&m.id!==active?.id
+    const detail=reading?vicinity.describe(m):''
+    const width=reading?Math.max(text,textWidth(mono,detail))+(small?16:22):text+textWidth(mono,count)+(small?22:31)
+    const height=reading?(small?42:48):phone()?32:small?24:32
     const metrics={m,small,title,count,font,mono,icon,inset,text},bounds=mapEdges()
     if(strategy!=='normal'){
       // Neighbour links are laid out after the persistent city tags.
       // Only a transient hover label must avoid their old positions.
       const fixed=strategy==='priority'
-      const reserved=boxes.concat(fixed?[]:neighborBoxes,shownLayout||[])
-      const box=hoverBox(m,width,height,bounds,reserved,marks,fixed&&small)
-      return box&&{...box,...metrics}
+      // The selected city's card and edge controls are HTML overlays. A
+      // label behind either is as unhelpful as a missing one. Reserve both.
+      const reserved=areaDrawn?vicinity.occupied.filter(b=>b.width>8):
+        boxes.concat(fixed?[]:neighborBoxes,shownLayout||[])
+      let box=hoverBox(m,width,height,bounds,reserved,marks,fixed&&small)
+      if(!box&&reading){
+        // A very short split map may have room for a single line only.
+        const compact=text+textWidth(mono,count)+(small?22:31)
+        const flat=hoverBox(m,compact,30,bounds,reserved,marks,true)
+        if(flat)return {...flat,...metrics}
+      }
+      return box&&{...box,...metrics,detail}
     }
     const pad=small?10:17
     for(const slot of prior?[prior,...slots]:slots){
@@ -1164,15 +1263,21 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     g.textBaseline='middle';g.font=font;g.fillStyle=selected?'#221406':'#fffbf2'
     const start=x+(small?7:10)
     if(icon)drawFlag(g,m.country,start,y+height/2,icon)
-    g.fillText(title,start+inset,y+height/2+.5)
+    g.fillText(title,start+inset,y+height/2+(box.detail?-8:.5))
     g.font=mono;g.fillStyle=selected?'#422301':'#ffd187'
-    g.fillText(count,x+text+(small?15:21),y+height/2+.5)
+    if(box.detail)g.fillText(box.detail,start,y+height/2+10)
+    else g.fillText(count,x+text+(small?15:21),y+height/2+.5)
   }
   // Advance the camera before projecting any city points. The active area, crossing
   // fade and pins should all refer to the displayed frame.
   function draw(now){
     frame=0
     if(!shown||!W||!H||!camera)return
+    if(confirmSize)resize(false,true)
+    if(roadOnly&&!dirty&&!flight&&!previous&&!projectionFade&&areaDrawn){
+      if(vicinity?.advanceRoads?.(now,stopped||suspended||reduced.matches))request(true)
+      return
+    }
     // Read the viewport once before touching styles. Label layout and
     // map painting can ask for the projection hundreds of times per frame.
     paintingPhone=phone()
@@ -1217,24 +1322,57 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       // Keep the same buttons during a pan, pinch, wheel zoom or reset.
       // Only a new context (world, country, city or comparison) retires them.
       const arriving=flight&&!shownLayout&&flight.kind!=='wheel'
-      showInsets(!arriving&&!leaving&&!departing&&!projectionFade)
+      // When a city is cleared the user may be looking straight at an
+      // island. Its real pins must stay in the main view until the visitor
+      // explicitly fits the country or zooms back to the national overview.
+      if(keptArea&&storyFocus&&camera.z<=base*1.1&&
+        Math.hypot(delta(camera.x-storyFocus.x),camera.y-storyFocus.y)*rad*unit*base<Math.min(W,H)*.35)keptArea=false
+      showInsets(!keptArea&&!arriving&&!leaving&&!departing&&!projectionFade)
     }
     if(dirty||lighting)paint()
+    if(neighbor?.fit&&!transient){
+      const offer=!framing&&!leaving&&(keptArea||!!vicinity&&!areaDrawn)
+      if(neighbor.fit.hidden===offer)neighbor.fit.hidden=!offer
+    }
     g.clearRect(0,0,W,H)
     g.globalAlpha=opacity
     if(!background.wide)g.drawImage(layer,0,0,W,H)
     if(savedMarks&&!scrubbing&&!storyCanvas(canvas)&&opacity>.5){
-      for(const m of marks)if(savedMarks.has(m.id))selectionRing(g,m.x,m.y,Math.max(9,m.r+4))
+      for(const m of marks)if(savedMarks.has(m.id)){
+        const radius=Math.max(9,m.r+4)
+        if(areaDrawn&&boxes.some(box=>containsPoint(box,m.x,m.y,radius)))continue
+        selectionRing(g,m.x,m.y,radius)
+      }
     }
+    let inspect,anchor
     if(areaDrawn){
+      vicinity.markSample?.(g,marks,hover,roadLabels)
       const pointed=hover&&marks.find(m=>m.id===hover)
-      if(pointed)halo(g,pointed.x,pointed.y,24,.85)
+      if(pointed){
+        halo(g,pointed.x,pointed.y,22,.75)
+        // The neighbourhood used to paint a halo only. Reuse the country
+        // tooltip for any dot that isn't already named by the card/tags.
+        const named=boxes.find(box=>box.m===pointed)
+        if(named){
+          tip=tipTarget=null
+          g.beginPath();g.roundRect(named.x,named.y,named.width,named.height,9)
+          g.strokeStyle='#ffdc96';g.lineWidth=1.5;g.stroke()
+        }else if(pointed.id!==active.id)drawPointed(pointed,marks)
+        else tip=tipTarget=null
+        if(pointerCity===hover&&pointed.id!==active.id&&!flight&&!transient){
+          inspect=pointed
+          anchor=named||tip
+        }
+      }else tip=tipTarget=null
     }else{
       if(previous)drawLabels(previous.marks,previous.active,previous.base,1-ease(blend*2.35),now)
       drawLabels(marks,active,base,ease((blend-.35)/.65),now)
     }
+    vicinity?.inspectSpot(inspect,anchor,heldSpot)
+    const flow=vicinity?.trace?.(now,areaDrawn,hover,tip,roadLabels,stopped||suspended||reduced.matches||transient)
     g.globalAlpha=1
     if((!stopped&&!suspended&&!phone()&&!areaDrawn)||flight||projectionFade||previous||lighting)request()
+    else if(flow)request(true)
   }
   // A screen grid is useful when filling empty space, but even a tiny pan
   // changes which city wins each cell. Keep a separate set of named cities.
@@ -1244,8 +1382,11 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   // Flight frames have very different scales. Arrive on the lights, then
   // introduce one final set of names together with the country's insets.
   // Panning, zooming and recentering an existing view keep its anchors.
-  const awaitingCountry=()=>flight&&flight.kind!=='wheel'&&!anchors&&!active&&!framing&&
-    !still&&!scrubbing&&!storyCanvas(canvas)
+  // A direct link to a city also passes through the country's zoom
+  // level. Don't lay out names and clickable neighbours for a few frames
+  // just to replace them with the neighbourhood as the camera lands.
+  const awaitingLabels=()=>flight&&flight.kind!=='wheel'&&!anchors&&!framing&&
+    (!active||vicinity&&flight.kind==='enter'&&!areaDrawn)&&!still&&!scrubbing&&!storyCanvas(canvas)
   const holdingLabels=()=>!!anchors&&(transient||!!settleLabels)
   // A trackpad can send several short wheel gestures with a small gap in
   // between. Refill vacant slots after the last one, not between ticks.
@@ -1307,7 +1448,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   // movement can update the temporary label without a full layout pass.
   function prepareLabels(marks,active,visible){
     if(layoutMarks!==marks){
-      const waiting=awaitingCountry()
+      const waiting=awaitingLabels()
       const prior=new Map()
       if(!previous&&!waiting)for(const box of boxes)if(box.slot)prior.set(box.m.id,box.slot)
       layoutMarks=marks;boxes=[];tip=tipTarget=null
@@ -1431,6 +1572,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       drawCity(box,box.m===pointed||box.m.id===active?.id)
     }
     g.globalAlpha=opacityBefore
+    drawPointed(pointed,marks)
+  }
+  function drawPointed(pointed,marks){
     if(tipTarget!==pointed){
       tipTarget=pointed
       tip=pointed&&!boxes.some(box=>box.m===pointed)?placeCity(pointed,false,marks,'hover'):null
@@ -1450,7 +1594,13 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     if(previous?.trip&&blend<.55)return
     const target=directHit(x,y)
     if(target)return target
-    return cityGrid(marks).nearest(x,y,14)||(tip&&containsPoint(tip,x,y)?tip.m:null)
+    // A tooltip can be wider than the gap between neighbouring towns.
+    // Prefer a pin directly under the pointer. The rest of the open
+    // tooltip stays clickable, but never wins after the pointer has left.
+    const nearest=cityGrid(marks).nearest(x,y,14)
+    if(nearest&&Math.hypot(nearest.x-x,nearest.y-y)<=5)return nearest
+    if(tip&&hover===tip.m.id&&containsPoint(tip,x,y))return tip.m
+    return nearest
   }
   // A second tap on the active pin has a separate mobile action. Let the vicinity
   // controller decide whether to reveal the results.
@@ -1461,6 +1611,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   const wheelFactor=e=>Math.exp(-clamp(e.deltaY*(e.ctrlKey?.009:.0025),-.45,.45))
   function zoom(f,x=W/2,y=(H+top-bottom)/2,dx=0,dy=0){
     if(!camera||leaving||departing||crossing)return
+    clearTimeout(pendingTip);hover=0
 
     const target=flight?.kind==='wheel'?flight.to:camera
     const z=clamp(target.z*f,phone()?Math.max(1.62,base*.67):1,Math.max(base*80,(vicinity?.zoom||0)*4))
@@ -1486,11 +1637,21 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
   // Crossing a cluster en route to a drag should not flash a succession
   // of tooltips. Named cities respond immediately. Only an unlabelled dot
   // needs a brief dwell, and clicking it never waits for the tooltip.
-  let pendingTip
+  let pendingTip,pointerCity=0,heldSpot=false
   function pointAt(x,y){
     const id=hit(x,y)?.id||0
     canvas.style.cursor=id?'pointer':'grab'
     clearTimeout(pendingTip)
+    if(hover&&id!==hover&&!heldSpot&&vicinity?.approaching(x,y)){
+      // On the way from a dot to its preview, crossing a leader or a
+      // neighbouring dot shouldn't make the button vanish under the
+      // cursor. A click always hit-tests immediately at its real position.
+      pendingTip=setTimeout(()=>{
+        if(!drag&&!flight&&shown){pointerCity=hover=hit(x,y)?.id||0;request()}
+      },id?100:190)
+      return
+    }
+    pointerCity=id;heldSpot=false
     if(hover===id)return
     const before=hover
     if(!id||areaDrawn||boxes.some(box=>box.m.id===id))hover=id
@@ -1507,12 +1668,29 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     clearTimeout(pendingTip)
     flight=null
     drag={x:e.clientX,y:e.clientY,dx:camera.x,dy:camera.y,link,mark:link?null:hit(e.offsetX,e.offsetY)}
+    if(e.pointerType==='touch'&&hover){hover=0;request()}
+    if(e.pointerType==='touch'&&drag.mark&&vicinity){
+      // A quick tap still flies to the town. Pressing a dot to inspect it
+      // must not change the search on release or turn a pinch into a click.
+      const start=drag
+      pendingTip=setTimeout(()=>{
+        if(drag===start&&!start.moved&&!pinching()){
+          // A close group can sit underneath the city-centre glow.
+          // A deliberate hold can still inspect the nearest distinct dot.
+          const dot=start.mark.id===active?.id?cityGrid(marks).nearest(e.offsetX,e.offsetY,8):null
+          start.inspect=heldSpot=true;pointerCity=hover=(dot||start.mark).id;request()
+        }
+      },330)
+    }
     // Keep the gesture on the canvas if a label moves out of view.
     canvas.setPointerCapture(e.pointerId)
   }
   // A hidden canvas should have no outstanding animation or neighbor controls. Keep
   // the decoded geography for returning to this view.
   function hide(){
+    terrain?.hide()
+    keptArea=false
+    if(neighbor?.fit)neighbor.fit.hidden=true
     clearTimeout(pendingTip);clearTimeout(settleLabels);settleLabels=null
     showInsets(false);revealNames=false;anchors=parts=layout=storyFocus=renderedLayout=null
     insets?.replaceChildren()
@@ -1539,7 +1717,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
     canvas.onpointermove=e=>{
       if(!e.isPrimary||leaving)return
       if(!drag){
-        if(!awaitingCountry())pointAt(e.offsetX,e.offsetY)
+        if(!awaitingLabels())pointAt(e.offsetX,e.offsetY)
         return
       }
       const x=e.clientX-drag.x,y=e.clientY-drag.y
@@ -1551,6 +1729,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       hover=0;dirty=true;request()
     }
     canvas.onpointerup=e=>{
+      clearTimeout(pendingTip)
+      if(drag?.inspect&&!drag.moved){
+        // Keep the label visible briefly after the finger moves out of
+        // the way. A new tap, pan or pinch cancels the reading immediately.
+        const id=hover
+        pendingTip=setTimeout(()=>{if(hover===id){hover=0;request()}},vicinity?.inspecting?10000:1800)
+        drag=null;request();return
+      }
       if(drag&&!drag.moved&&drag.link)confirmNeighbor(null,drag.link.button.dataset.country,drag.link)
       else if(drag&&!drag.moved&&phone()&&chooseTouchPoint(e.offsetX,e.offsetY,
         directHit(e.offsetX,e.offsetY),marks,null,selectMark)){
@@ -1565,8 +1751,14 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       else if(!drag&&transient&&!pinching()){dirty=true;finishLabelMotion()}
       drag=null;hover=0;request()
     }
-    canvas.onpointerleave=()=>{clearTimeout(pendingTip);hover=0;request()}
+    canvas.onpointerleave=e=>{
+      if(e.pointerType==='touch'&&!drag&&hover)return
+      if(e.relatedTarget?.closest?.('.townPeek,.townDismiss')){clearTimeout(pendingTip);return}
+      pointerCity=0
+      clearTimeout(pendingTip);hover=0;request()
+    }
     function finishGesture(){
+      if(drag){clearTimeout(pendingTip);hover=0}
       drag=null
       // The final pointer can leave without another move or animation.
       // Restore exact coastlines now. Let short repeated gestures share
@@ -1593,7 +1785,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       }else return
       e.preventDefault()
     }
-    const observer=new ResizeObserver(()=>{if(shown)resize()})
+    const observer=new ResizeObserver(()=>{if(shown)resize(false,true)})
     observer.observe(canvas)
     if(layer.isConnected)observer.observe(layer)
     document.fonts?.ready.then(()=>{anchors=layoutMarks=null;request()})
@@ -1675,11 +1867,17 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       const interrupted=scrubbing&&(opacity<1||camera.z<base*.995)
       framing=frame;highlights=data.comparison||[];scrubbing=false;worldFrame=storyFocus=null
       const next=data.vicinity&&!framing&&data.city&&!storyCanvas(canvas)?neighbor?.vicinity:null
+      // Changing only the list scope must not send the camera to the
+      // national bounding box. Keep the actual pose, even mid-wheel.
+      const release=same&&!framing&&!data.city&&!!active&&!interrupted&&!still&&!storyCanvas(canvas)
+      keptArea=release||keptArea&&same&&!data.city&&!framing
+      if(release)flight=null
       const movingCity=same&&vicinity&&next&&active?.id!==data.city.id
-      const refocus=interrupted||data.entityArea||!same||active?.id!==data.city?.id||vicinity?.radius!==(next?data.vicinity.radius:undefined)
+      const refocus=interrupted||data.entityArea||!same||active?.id!==data.city?.id||
+        vicinity?.radius!==(next?data.vicinity.radius:undefined)||vicinity?.minutes!==(next?data.vicinity.minutes:undefined)
       if(vicinity&&!next)vicinity.hide()
       vicinity=next
-      vicinity?.set(data)
+      vicinity?.set(data,invalidate)
       // Keep the outgoing geometry (already loaded) with its own city data
       // until the camera leaves it. A fast retarget keeps whichever market
       // was still dominant, rather than flashing the intermediate one.
@@ -1726,7 +1924,7 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       leaving=null;departing=false;dirty=true
       const entering=!shown,reversing=projectionFade?.to===0
       if(entering&&!still)opacity=0
-      shown=true;resize(!!vicinity&&same&&refocus)
+      shown=true;resize(release||!!vicinity&&same&&refocus)
       const focus=home()
       if(still){camera=focus;draw(0);return}
       // Reusing a hidden regional layer may resize it against its previous
@@ -1737,7 +1935,11 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         flatTravel(focus,'enter')
         return
       }
-      if(adjacent){
+      if(release){
+        // home() has prepared the country's base scale for a future fit.
+        // The camera itself stays on the neighbourhood under inspection.
+        consider()
+      }else if(adjacent){
         // Preserve the user's scale on each crossing. A small country
         // should not cause a sudden jump to its full national zoom.
         const to=adjacent.destination||{...camera}
@@ -1779,8 +1981,12 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
       canvas.focus({preventScroll:true})
       return true
     },
-    highlight(id){clearTimeout(pendingTip);hover=id||0;request()},
-    reset(){travel(home(),440,'focus')},
+    highlight(id){clearTimeout(pendingTip);pointerCity=0;hover=id||0;request()},
+    reset(pose){
+      keptArea=false
+      const target=home()
+      travel(pose&&Number.isFinite(pose.z)?pose:target,440,'focus')
+    },
     suspend(v){suspended=v;if(!v)request()},
     zoom,pause(v){stopped=v;request()}
   }
