@@ -33,6 +33,8 @@ Drag a country or zoom in. City names follow their points while you move, then n
 
 The [globe](public/earth.js) and [country map](public/cities.js) use frame timing to adjust the amount of detail during movement. The map can simplify coastlines and group small lights while you drag. Search results and the locations you can select stay the same. See the [browser tests](experiments/performance/BROWSER-TESTS.md) for ways to reproduce these gestures and check for label jumps.
 
+With an [atlas](deploy/origin/ATLAS.md) installed, open a city to see nearby towns, example jobs and local features. **Distance** filters by kilometres between town centres. Where a road table is available, **Drive time** estimates which towns you could reach by car in 30, 45 or 60 minutes. These examples exclude live traffic, parking and ferries. Check the actual office and journey before making a decision. A job listed in several towns counts once.
+
 ## Find your way through the code
 
 | Area | Entry points |
@@ -40,6 +42,8 @@ The [globe](public/earth.js) and [country map](public/cities.js) use frame timin
 | Story and globe | [Chapters](public/story.js), [globe](public/earth.js), [camera](experiments/story/flights.js), [mobile navigation](experiments/story/navigation.js) |
 | Search box | [Suggestions and intent](experiments/entities/model.js), [controls](experiments/entities/search.js), [requests](public/data.js) |
 | Results and ranking | [Catalog](catalog.mjs), [candidate sets](search-results.mjs), [ranking](search-ranking.mjs), [location filters](search-geography.mjs) |
+| Project stars | [Server-side count from career-ops.org](project-stars.mjs), [header and closing credits](experiments/story/recognition.js) |
+| Map detail and travel | [City controls](experiments/story/vicinity.js), [roads](experiments/terrain/travel.js), [map worker](experiments/terrain/paint.js), [offline preparation](experiments/terrain/BUILD.md) |
 | Comparing jobs | [Browser storage](public/selection-store.js), [review](public/shortlist.js), [selection map](public/selection-map.js) |
 | Getting started | [Install and waitlist dialog](experiments/story/setup.js), [dialog styles](experiments/story/setup.css) |
 | Employer contributions | [Submit a public link](public/intake.js), [receipt tests](test/intake.test.mjs) |
@@ -66,6 +70,10 @@ On the hosted map, visitors can submit a public company website, careers page or
 Your shortlist, saved searches and followed companies live in this browser. Sharing a search exposes the filters you include in the link. To return results and place suggestions, the server processes your filters in a POST request.
 
 Hosts can enable weekly search counts. They are off by default in a new installation. For eligible searches the [classifier](search-demand.mjs) recognizes categories such as a role or an employer. The [counter](map-insights.mjs) saves each category separately, in batches of five searches per week, with separate totals for searches with and without results. These counts exclude the text you typed, IP addresses, visitor IDs, precise coordinates and shortlisted jobs. You can [exclude your searches](public/usage.js) under **Search privacy and this device**. The server also honors Do Not Track and Global Privacy Control.
+
+### Detailed maps and driving times
+
+On a deployment with an atlas, the browser requests small, versioned files for the area you explore. The [archive reader](experiments/terrain/archive.js) omits cookies, search text and referrer. The static host (Cloudflare Pages for this release) receives normal connection metadata, including your IP address. File identifiers can reveal the area or town you viewed. These requests are separate from the optional search counts. The application looks up travel times in its own local table. Exploring a city makes no request to a directions service.
 
 ### Map visits
 

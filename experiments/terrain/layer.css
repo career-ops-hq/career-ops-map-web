@@ -1,0 +1,66 @@
+/* Stay inside the breadcrumb, leaving touch targets for the map itself. */
+#mapDetail{
+  margin-left:auto;display:inline-flex;align-items:center;justify-content:center;flex:none;
+  min-height:40px;padding:0 12px;gap:8px;font-size:13px;font-weight:500;
+  color:#e4dacb;border-radius:22px;border:1px solid #ffdc9140;background:#14120fdf;
+}
+#mapDetail svg{width:18px;height:18px;flex:none}
+#mapDetail[hidden],.regional .urbanScale[hidden]{display:none}
+#mapDetail:before{display:none}
+#mapDetail[aria-pressed=true]{color:#ffe1ad;background:#302317f5;border-color:#d6a461}
+#mapDetail i{display:flex;width:23px;border-radius:8px;background:#9e9282;padding:2px}
+#mapDetail i:after{content:'';width:10px;height:10px;background:#15110c;border-radius:50%}
+#mapDetail[aria-pressed=true] i{background:#ffcf80;justify-content:end}
+.regional .urbanScale{display:inline-flex;align-items:center;gap:7px;flex:none;margin-left:auto;color:#fbe5be;font-size:11px}
+.urbanScale i{height:5px;border:1px solid currentColor;border-top:0}
+.urbanScale b{font-weight:500;white-space:nowrap}
+@media(max-width:999px){
+  #mapDetail{width:44px;min-height:44px;border:0;background:transparent;margin:0 -8px 0 0;color:#ddd4cb}
+  /* The phone hides the switch. Repeat its state with a visible boundary
+     around the icon without reducing the 44px hit area. */
+  #mapDetail[aria-pressed=true]{position:relative;color:#ffdc99;background:transparent}
+  #mapDetail[aria-pressed=true]::after{
+    content:'';position:absolute;inset:6px;border-radius:50%;
+    box-shadow:inset 0 0 0 1px #e3b46e;background:#ffca7417
+  }
+  #mapDetail span,#mapDetail i{display:none}
+  #mapDetail svg{width:19px;height:19px}
+  .regional .urbanScale{gap:4px}
+}
+/* On short split maps the zoom controls share this row. Four 44px
+   buttons plus the three zoom controls fit a 320px screen. If recenter
+   appears, the country and clear-city buttons would do the same thing. */
+@media(max-width:399px){
+  .sceneTrial.exploring.hasVicinity .planet:has(.shortMap) .regional .trail{
+    margin-left:2px;max-width:calc(100% - 144px);padding-inline:0;gap:0
+  }
+  .sceneTrial.exploring .planet:has(.shortMap) .trail #mapDetail{margin:0}
+  .hasVicinity .planet:has(.shortMap) .regional .trail #countryHome[data-market]:has(.countryFlag){
+    width:44px;padding:0
+  }
+  .hasVicinity .planet:has(.shortMap) .regional .trail #countryHome[data-market]::before,
+  .hasVicinity .planet:has(.shortMap) .regional .trail #countryHome[data-market]::after{content:none}
+  .hasVicinity .planet:has(.shortMap) .trail .countryFlag{margin:0}
+  .hasVicinity .planet:has(.shortMap) .trail #clearCity{justify-content:center;gap:0}
+  .hasVicinity .planet:has(.shortMap) .regional .trail:has(#regionFit:not([hidden])) #countryHome{display:none}
+}
+
+/* The estimate can use road data even with the basemap switched off.
+   Wait through the camera flight and five full seconds of reading time.
+   Keep the copyright link in reach when the text recedes. */
+.regional .credits .osmAttribution{
+  display:none;flex:none;align-items:center;justify-content:center;min-width:24px;
+  min-height:24px;color:#fbe5be;font:11px/1.35 var(--font);white-space:nowrap
+}
+.exploring.hasVicinity .credits .osmAttribution,
+.exploring .credits:has(.urbanScale:not([hidden])) .osmAttribution{display:inline-flex}
+.osmAttribution span{display:inline-block;text-decoration:underline;text-underline-offset:2px;margin-right:4px}
+.osmAttribution:not(:hover,:focus) span{animation:mapSource 280ms ease 8s forwards}
+@keyframes mapSource{
+  0%{opacity:1}99%{opacity:0}100%{opacity:0;width:0;margin:0;overflow:hidden}
+}
+.regional .credits .osmAttribution:focus-visible{outline:2px solid #ffe1ad;outline-offset:1px}
+.regional .credits #coverage{flex:1}
+.regional .urbanScale{margin-left:0}
+@media(max-width:480px){.regional .credits{gap:4px}}
+@media(prefers-reduced-motion:reduce){.osmAttribution:not(:hover,:focus) span{animation:none}}

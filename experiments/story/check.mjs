@@ -101,10 +101,11 @@ w.fetch=(url,options)=>{
 }
 w.AbortController=AbortController
 if(review)w.Response=Response
-// Both regional suites drive an explicit canvas size. Without this the
-// phone fallback silently keeps rendering the initial 430 × 241 story.
+// These suites exercise different controls on compact and desktop layouts.
+// A named desktop run must not silently fall back to the phone viewport.
 const areaTest=process.env.VICINITY||process.env.PROVINCES
-const desktop=process.env.FINALE==='desktop'||process.env.ORBIT==='desktop'||process.env.ROUTES==='desktop'||areaTest==='desktop'||process.env.RETRY==='desktop'
+const desktop=[areaTest,process.env.FINALE,process.env.ORBIT,process.env.ROUTES,process.env.RETRY,
+  process.env.SELECTION_CHECK,process.env.ENTITIES].includes('desktop')
 w.innerWidth=desktop?1440:430;w.innerHeight=desktop?900:724
 const media=[]
 w.matchMedia=query=>{
@@ -113,7 +114,8 @@ w.matchMedia=query=>{
     // A deep link into the spark must start with motion enabled, before
     // the first story frame. Reduced motion deliberately skips the flash.
     return query.includes('reduced-motion: reduce')&&!(startID==='shared'&&process.env.PULSE)||
-      query.includes('max-width: 999px')&&w.innerWidth<=999||
+      // The globe and the story use the same breakpoint with different spacing.
+      /max-width:\s*999px/.test(query)&&w.innerWidth<=999||
       query.includes('orientation: portrait')&&(w.innerWidth<=w.innerHeight||w.innerWidth<480)
   }}
   media.push(item)
@@ -396,7 +398,9 @@ async function checkVicinity(){
       const count=n.toLocaleString('en-US')+(n===1?' job':' jobs')
       const label=count+(larger?' · '+(gain?gain.toLocaleString('en-US')+' more':'No additional jobs'):'')
       assert(option(km).getAttribute('aria-label').endsWith(label))
-      return larger?'+'+gain.toLocaleString('en-US'):count
+      if(larger&&gain)return '+'+gain.toLocaleString('en-US')
+      if(larger&&n)return n===1?'Same job':'Same jobs'
+      return count
     }))
     return totals
   }
@@ -643,7 +647,7 @@ async function checkVicinity(){
   assert.equal(js('last.matches'),0)
   assert.equal(d.querySelectorAll('.areaLogo').length,0)
   assert.equal($('.areaJobs').textContent,'See alternatives')
-  assert.deepEqual(values(),['0 jobs','+0','+0','+0'])
+  assert.deepEqual(values(),['0 jobs','0 jobs','0 jobs','0 jobs'])
   assert(!$('.areaFlight'))
   // Select an off-screen destination without leaving the map, losing
   // the search, or carrying the old radius to a new city.
@@ -678,9 +682,17 @@ async function checkVicinity(){
   const low=Math.min(...zooms)
   assert(low<.9*Math.min(original.z,zooms.at(-1)),'The trip needs a wider view between the two city cameras')
   console.log('Manchester → London',travel.length,'frames',londonButton.title)
+  // Clearing a filter must not lose the patch of the map being explored.
+  // Zooming back out to the whole country is a separate, explicit action.
+  const beforeClear=js('regional.snapshot()')
   $('#clearCity').click()
-  await wait(()=>!js('state.city')&&$('.vicinity').hidden,'exit city')
+  await wait(()=>!js('state.city')&&$('.vicinity').hidden&&!$('#regionFit').hidden,'exit city')
   assert(!js('state.radius'))
+  const afterClear=js('regional.snapshot()')
+  for(const axis of ['x','y','z'])assert.equal(afterClear[axis],beforeClear[axis],'Preserve '+axis+' on exit')
+  assert.equal($('#regionFit').getAttribute('aria-label'),'Fit country')
+  $('#regionFit').click()
+  await wait(()=>js('regional.snapshot().z')<beforeClear.z&&$('#regionFit').hidden,'fit country on request')
   assert.deepEqual(errors,[])
 }
 // Measure the explorer with a constrained mobile viewport. Cover toolbar actions,
@@ -978,6 +990,10 @@ async function checkScreens(){
   assert.equal($('#coreRepo').href,repo)
   assert.equal($('.insideLinks a:has(svg use[href="#githubMark"])').href,repo)
   assert($('#mapCode a[href="https://github.com/career-ops-hq/career-ops-map-web"]'))
+  for(const domain of ['geonames.org','naturalearthdata.com']){
+    assert($('#mapCode a[href*="'+domain+'"]'))
+    assert(!$('.regional a[href*="'+domain+'"]'))
+  }
   assert($('#coreRepo svg use')&&$('#coreRepo .repoStars svg'))
   for(const href of [repo,repo+'/tree/main/employers']){
     assert($('#open .insideLinks a[href="'+href+'"]'))

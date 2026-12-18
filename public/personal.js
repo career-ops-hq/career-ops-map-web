@@ -44,7 +44,7 @@ function startPersonal(){
 }
 function searchLabel(f,data){
   const area=data.comparison?.map(p=>p.name).join(' vs ')||[data.city?.name,f.country&&countryName(f.country)].filter(Boolean).join(', ')
-  return [f.q||f.employer||(!f.entities&&'All roles'),...data.entityLabels||[],f.q&&f.employer,area,+f.radius?f.radius+' km':'',f.scope&&'Title only',f.remote&&'Remote',
+  return [f.q||f.employer||(!f.entities&&'All roles'),...data.entityLabels||[],f.q&&f.employer,area,reachLabel(f),f.scope&&'Title only',f.remote&&'Remote',
     f.from&&'Remote from '+countryName(f.from),f.week&&'Posted 7d'].filter(Boolean).join(' · ')
 }
 // Keep a recent search separately from explicit bookmarks. Returning to the site

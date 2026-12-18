@@ -4,7 +4,10 @@
 function recognition(){
   const repo='https://github.com/career-ops-hq/career-ops'
   const all=repo+'#builders'
-  const stars='88k+',count='900+'
+  const nav=$('#coreRepo'),count='900+'
+  // The server shares a single compact figure between both placements.
+  // The release template supplies the offline value for an unconnected demo.
+  const stars=mapConfig.starLabel||nav.dataset.stars
   // Reserve the image box before loading and fall back to an initial. The link still
   // carries the GitHub identity when a portrait is unavailable.
   function portrait({login,contributions,src},details=false){
@@ -64,16 +67,21 @@ function recognition(){
     number.prepend(icon)
     link.append(number,' '+label)
     links.append(link)
+    return number
   }
-  stat(repo,stars,'GitHub stars',star)
+  const closingStars=stat(repo,stars,'GitHub stars',star)
   stat(all,count,'contributors','M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M16 3a4 4 0 0 1 0 8m2 3a5 5 0 0 1 4 5v2')
   stat('https://discord.gg/8pRpHETxa4','5k+','on Discord','M21 11.5a9 9 0 0 1-13 8L3 21l1.5-5a9 9 0 1 1 16.5-4.5ZM8 12h.2m3.8 0h.2m3.8 0h.2','communityLink')
-  const nav=$('#coreRepo')
-  if(nav){
-    const tally=node('span',stars,'repoStars')
-    tally.prepend(symbol(star))
-    nav.append(tally)
-    nav.setAttribute('aria-label','career-ops on GitHub · '+stars+' stars')
+  const tally=node('span',stars,'repoStars')
+  tally.prepend(symbol(star))
+  nav.append(tally)
+  mapConfig.updateStars=value=>{
+    nav.dataset.stars=value
+    nav.setAttribute('aria-label','career-ops on GitHub · '+value+' stars')
+    // Keep the vector icons and focus intact if the cold response arrived
+    // before the shared website statistic was ready.
+    tally.lastChild.textContent=closingStars.lastChild.textContent=value
   }
+  mapConfig.updateStars(stars)
   return links
 }

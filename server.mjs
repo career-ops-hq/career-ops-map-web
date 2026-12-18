@@ -9,7 +9,7 @@ import {posterService} from './poster-service.mjs'
 import {gzip} from 'node:zlib'
 import {promisify} from 'node:util'
 import {lru} from './lru.mjs'
-import {site,api,policy,immutable,publicPage} from './site.mjs'
+import {site,api,policy,immutable,publicPage,terrainLab,departures} from './site.mjs'
 import {digest} from './artifacts.mjs'
 import {posters,quota,responseCache,workBudget,responseCoding} from './cache.mjs'
 import {originMetrics} from './origin-metrics.mjs'
@@ -22,8 +22,9 @@ import {compactFor,searchService} from './search-service.mjs'
 import {cityDB,meta,identities,migrateShare} from './catalog.mjs'
 import http from 'node:http'
 import {isIP} from 'node:net'
+import {projectStars,withStars} from './project-stars.mjs'
 import {previewAddress,isPrivatePeer} from './preview-address.mjs'
-import {containerOptions,publicDocuments,publicPath} from './single-origin.mjs'
+import {containerOptions,publicDocuments,companyDocuments,notModified,publicPath} from './single-origin.mjs'
 import {readFileSync as read,existsSync} from 'node:fs'
 const container=containerOptions({site,api})
 const port=container?.port??Number(process.argv[2]||3211)
@@ -31,7 +32,18 @@ const port=container?.port??Number(process.argv[2]||3211)
 // serves the release selected at bundle preparation.
 const trial=!site&&(port===3296||process.argv.includes('--story-trial'))
 const published=loadSite({trial,classic:trial&&process.argv.includes('--classic-search')})
-const documents=container&&publicDocuments(published,site,meta)
+// Resolve the optional point of departure outside the worker. Only the
+// validated centre and its small travel table cross the thread boundary.
+const sharedPlaces=departures||cityDB
+function travelData(id){
+  const departure=departures?.place(id)
+  const start=departure||cityDB.place(id)
+  const table=start&&terrainLab?.drivingFor(start)
+  return {start,departure,table,times:table?.from(start,cityDB.place)}
+}
+const stars=container&&site==='https://career-ops.org'&&process.env.MAP_LIVE_STARS==='1'?projectStars():undefined
+const documents=container&&publicDocuments(published,site,meta,stars)
+const companyDocument=container&&companyDocuments(published,site,stars)
 const samples='data/logos/gallery-'+Date.parse(meta.built)+'.json'
 const gallery=!site&&existsSync(samples)?JSON.parse(read(samples)).flatMap(({domain,...job})=>{
   const brand=published.logos.brands.get(domain)
@@ -81,10 +93,14 @@ if(api)allowedHosts.add(new URL(api).host)
 // live only as long as its original RAM buffer, never in the HTTP cache.
 const compress=promisify(gzip),zipped=lru(48,6*1024*1024),encoded=new WeakMap()
 const compressing=new Map()
-async function send(req,res,bytes,type,key){
+async function send(req,res,bytes,type,key,hash){
   res.setHeader('Content-Type',type)
   const text=/^(text|application\/json)/.test(type)
   if(text)res.setHeader('Vary','Accept-Encoding')
+  if(hash&&notModified(req,res,hash))return
+  // A HEAD probe for a named binary needs no bytes. Text still negotiates
+  // its coding, so caches get the same headers as for GET.
+  if(hash&&!text&&req.method==='HEAD')return res.end()
   const prepared=key&&text&&published.assets.compressed?.(key)
   const coding=text&&responseCoding(req.headers['accept-encoding'],!!prepared)
   if(prepared&&coding){
@@ -140,13 +156,16 @@ export async function serveMap(req,res){
     if(container&&(!publicPath(url.pathname)||!req.url.startsWith('/')||req.url.startsWith('//'))){
       res.writeHead(404);return res.end('Not found')
     }
+    if(!site&&terrainLab?.urbanEdition&&url.pathname.startsWith('/map-urban/'))return await terrainLab.serveUrban(req,res,url.pathname)
+    if(!site&&terrainLab?.drives&&url.pathname.startsWith('/map-roads/'))return await terrainLab.serveRoutes(req,res,url.pathname)
     let confirmed=false
     if(form){
-      const {status,params}=await searchForm(req,site)
+      const staged=container?.directOrigin(req)
+      const {status,params}=await searchForm(req,staged||site)
       if(status){res.writeHead(status);return res.end()}
       // The marker is deliberately excluded from cache keys, workers and
       // shared links. Both browser signals also work without any client UI.
-      confirmed=usage&&url.pathname==='/api/map'&&!excludesCounts(req.headers)&&isResultsRequest(params)
+      confirmed=usage&&!staged&&url.pathname==='/api/map'&&!excludesCounts(req.headers)&&isResultsRequest(params)
       params.delete('action')
       url.search=params.toString()
     }
@@ -157,6 +176,10 @@ export async function serveMap(req,res){
       res.setHeader('CDN-Cache-Control','public, max-age=300, stale-while-revalidate=60')
       res.setHeader('Vercel-Cache-Tag','map-'+meta.version)
       if(index)res.setHeader('X-Robots-Tag','index, follow')
+    }
+    function sendDocument(doc,type='text/html; charset=utf-8'){
+      documentHeaders(doc.index)
+      return send(req,res,doc.bytes,type,undefined,doc.hash)
     }
     // Only a local reverse proxy configured to overwrite X-Real-IP may opt in.
     const real=req.headers['x-real-ip']
@@ -179,7 +202,18 @@ export async function serveMap(req,res){
         return sendAudio(req,res,ext,media,hash)
       }
       res.setHeader('Cache-Control',cache)
-      return await send(req,res,undefined,mime[ext],asset)
+      // Only after a manifest hit. Audio has its own Range/no-store handler.
+      // Set the shared policy on both hops, including external site rewrites.
+      const hash=container&&asset===url.pathname&&asset.match(/^\/map-assets\/([a-f0-9]{24})-/)?.[1]
+      if(hash){
+        res.setHeader('Vercel-CDN-Cache-Control',immutable)
+        res.setHeader('CDN-Cache-Control',immutable)
+      }
+      return await send(req,res,undefined,mime[ext],asset,hash)
+    }
+    if(container&&url.pathname.startsWith('/map-assets/')){
+      res.writeHead(404)
+      return res.end('Asset unavailable')
     }
     if(!site&&url.pathname==='/brand-preview.json')return await send(req,res,JSON.stringify(gallery),'application/json')
     const icon=/^\/map-icons\/([a-f0-9]{24})\.webp$/.exec(url.pathname)
@@ -202,6 +236,10 @@ export async function serveMap(req,res){
       // A HEAD request can check the policy without looking up a country.
       res.setHeader('Cache-Control','private, no-store')
       res.setHeader('X-Map-Allow-Counts',excludesCounts(req.headers)?'0':'1')
+      // The first page may have left before this process finished its first
+      // refresh. Reuse an existing response to bring that tab up to date.
+      const starLabel=stars?.()
+      if(starLabel)res.setHeader('X-Map-Stars',starLabel)
       if(req.method==='HEAD'){
         res.writeHead(200,{'Content-Type':'application/json'})
         return res.end()
@@ -210,11 +248,11 @@ export async function serveMap(req,res){
       return await send(req,res,published.assets.get(published.hints[country])||'{}','application/json')
     }
     if(container&&url.pathname==='/map-sitemap.xml'){
-      documentHeaders()
-      return await send(req,res,documents.sitemap,'application/xml; charset=utf-8')
+      return await sendDocument(documents.sitemap,'application/xml; charset=utf-8')
     }
     if(url.pathname==='/map-version.json'){
       res.setHeader('Cache-Control',container?'public, max-age=120, s-maxage=300':publicPage)
+      if(container)return await send(req,res,documents.version.bytes,'application/json',undefined,documents.version.hash)
       return await send(req,res,JSON.stringify({version:meta.version}),'application/json')
     }
     if(url.pathname==='/api/places'){
@@ -234,44 +272,61 @@ export async function serveMap(req,res){
     }
     if(['/','/index.html','/map','/map/','/map-visual'].includes(url.pathname)){
       if(container){
-        documentHeaders()
-        return await mapPage(documents.home)
+        label?.('page')
+        return await sendDocument(documents.home)
       }
       res.setHeader('Cache-Control',publicPage)
       return await mapPage(published.page(homeHead(origin,meta,published.templates.cover)))
     }
     if(url.pathname==='/map/companies'){
-      if(container)documentHeaders()
-      return await send(req,res,documents?.directory??companyDirectory(published,origin),'text/html; charset=utf-8')
+      if(container)return await sendDocument(documents.directory)
+      return await send(req,res,companyDirectory(published,origin),'text/html; charset=utf-8')
     }
     const orgRoute=/^\/map\/company\/([^/]+)(?:\/(preview|story)\.png)?\/?$/.exec(url.pathname)
     // Resolve approved employers and their redirects before the generic role and
     // location route. A location may legitimately follow the word "company".
     if(orgRoute){
       label?.(orgRoute[2]?'poster':'page')
-      const slug=decodeURIComponent(orgRoute[1]),item=published.companies.entries.get(slug)
+      const slug=decodeURIComponent(orgRoute[1])
       const target=published.companies.redirects.get(slug)
       if(target){
         res.writeHead(308,{Location:'/map/company/'+target+(orgRoute[2]?'/'+orgRoute[2]+'.png':'')+url.search})
         return res.end()
       }
+      const page=container&&!orgRoute[2]
+      if(page){
+        const doc=companyDocument(slug)
+        if(doc)return await sendDocument(doc)
+      }
+      const item=!page&&published.companies.entries.get(slug)
       if(item){
         if(!orgRoute[2]){
-          const html=companyPage(published,item,origin,!!container)
-          if(container)documentHeaders(item.profile.seo)
-          else res.setHeader('Cache-Control',publicPage)
-          return await mapPage(html)
+          res.setHeader('Cache-Control',publicPage)
+          return await mapPage(companyPage(published,item,origin))
+        }
+        // Only the exact version emitted by companyPage gets the extended
+        // TTL. A stale share or arbitrary query must revalidate promptly.
+        const version=digest(item.file+published.revision)
+        const pinned=container&&url.search==='?v='+version
+        res.setHeader('Cache-Control',pinned?'public, max-age=86400, s-maxage=604800':publicPage)
+        if(container){
+          res.setHeader('Content-Type','image/png')
+          res.setHeader('Vercel-Cache-Tag','map-'+meta.version)
+          if(pinned)res.setHeader('CDN-Cache-Control','public, max-age=604800')
+          if(notModified(req,res,digest(version+orgRoute[2])))return
+          // The approved profile already proves existence. A metadata probe
+          // does not need to start a renderer or occupy a render slot.
+          if(req.method==='HEAD')return res.end()
         }
         const {bytes,status}=await getPoster(item.file+orgRoute[2],()=>{
           charge(3)
           const {name,logo,accent}=item.profile
           return renderPoster(item.data,{employer:name},orgRoute[2],{logo:published.assets.get(logo),accent})
         })
-        res.setHeader('Cache-Control',publicPage)
         res.setHeader('X-Map-Cache',status)
         return await send(req,res,bytes,'image/png')
       }
-      if(!cityDB.slug(slug)&&!/^(world|remote|country-[a-z]{2})$/.test(slug)){
+      if(!sharedPlaces.slug(slug)&&!/^(world|remote|country-[a-z]{2})$/.test(slug)){
         res.writeHead(404);return res.end('Company unavailable')
       }
     }
@@ -283,21 +338,37 @@ export async function serveMap(req,res){
       if(prior&&prior!==meta.version){
         charge(1)
         migrateShare(url)
-        resolveMap(url,cityDB,meta)
+        resolveMap(url,sharedPlaces,meta)
         res.writeHead(302,{Location:url.pathname+url.search,'Cache-Control':'no-store'})
         return res.end()
       }
-      const {filters,format}=resolveMap(url,cityDB,meta)
+      const {filters,format}=resolveMap(url,sharedPlaces,meta)
       if(filters.org){
         const company=identities.get(filters.org)
         if(!company)throw Error('Unknown company')
         filters.employer=company.name
         filters.exact='1'
       }
-      const getData=()=>searches.run('search',new URLSearchParams({...filters,v:meta.version}).toString())
+      // radius=0 includes the same deduplicated alternatives as the city picker.
+      // HTML, non-local images and comparisons use the existing lighter query.
+      const localCard=!site&&format&&filters.city&&!filters.job&&!filters.compare&&!filters.radius&&
+        (terrainLab?.urbanEdition?.world||terrainLab?.urbanEdition?.countries.includes(filters.country))
+      const {times,departure}=filters.city?travelData(filters.city):{}
+      // A link may outlive the road edition. Render the original city,
+      // never a fabricated travel time or an unrelated first result page.
+      if(filters.drive&&!times){
+        delete filters.drive
+        filters.offset=0
+        filters.driveUnavailable=true
+        url.searchParams.delete('drive')
+        url.searchParams.delete('offset')
+      }
+      const getData=()=>searches.run('search',new URLSearchParams({...filters,...(localCard?{radius:'0'}:{}),v:meta.version}).toString(),undefined,times,departure)
       if(format){
         label?.('poster')
-        const {bytes,status}=await getPoster(JSON.stringify([filters,format]),async()=>{
+        // A changed road edition can change counts under the same catalog.
+        const key=times?[filters,format,[...times]]:[filters,format]
+        const {bytes,status}=await getPoster(JSON.stringify(key),async()=>{
           charge(3)
           return renderPoster(await getData(),filters,format)
         })
@@ -307,7 +378,7 @@ export async function serveMap(req,res){
         return await send(req,res,bytes,'image/png')
       }
       charge(1)
-      const page=published.page(mapHead(url,origin,await getData(),filters))
+      const page=withStars(published.page(mapHead(url,origin,await getData(),filters)),stars?.())
       // Keep arbitrary searches out of the index while allowing crawlers
       // to follow their public links. Private previews keep both restrictions.
       if(container)res.setHeader('X-Robots-Tag','noindex')
@@ -336,7 +407,8 @@ export async function serveMap(req,res){
       if(params.has('snapshot')&&params.get('snapshot')!==meta.version)throw Error('Expired snapshot')
       // mapKey intentionally omits the radius for comparisons and the
       // world view. Reject invalid input before it can hit a public example.
-      if(params.get('radius')&&(!params.get('city')||params.get('compare'))&&
+      const byCity=params.get('radius')||params.get('drive')
+      if(byCity&&(!params.get('city')||params.get('compare'))&&
         params.get('cities')!=='world'&&params.get('discover')!=='1')throw Error('Invalid city radius')
       const key=links.mapKey(params)
       const example=published.examples?.get(key)
@@ -350,7 +422,7 @@ export async function serveMap(req,res){
       }else if(!discover)visit(client,1)
       // Compact responses differ depending on which location dictionary is
       // already in the tab. Keep validation-only fields in the private key.
-      const id=digest(JSON.stringify([key,params.get('compact'),params.get('radius')]))
+      const id=digest(JSON.stringify([key,params.get('compact'),params.get('radius'),params.get('drive')]))
       const body=await responses(id,res,async cancelled=>{
         if(example)return example(params.get('compact'))
         if(prepared)return compactFor(params,prepared)
@@ -358,7 +430,19 @@ export async function serveMap(req,res){
         // Meter the shared CPU budget here, after the cache/flight check.
         if(discover)charge(5)
         else work(1)
-        return published.logos.decorate(await searches.run('search',params.toString(),cancelled))
+        const {start,departure,table,times}=terrainLab?.drives&&params.get('city')&&
+          (byCity||departures)?travelData(params.get('city')):{}
+        // Keep the API strict for counts and saved alerts. Only an interactive
+        // search may retry as city-only after a specific coverage error.
+        if(!times&&['30','45','60'].includes(params.get('drive'))&&
+           (!params.get('radius')||params.get('radius')==='0')&&(departure?.country===params.get('country')||cityDB.get(params.get('city'),params.get('country'))))
+          throw Error('Driving area unavailable')
+        const result=await searches.run('search',params.toString(),cancelled,times,departure)
+        // A road can run longer than an hour. Expose its geometry on
+        // inspection without manufacturing a row of available time bands.
+        if(table&&result.vicinity&&(result.vicinity.towns?.length??result.sameArea?.towns)>1)
+          result.vicinity.routes=table.route(start)
+        return published.logos.decorate(result)
       })
       // Finish excludes failed, rate-limited and abandoned responses. The
       // timing includes compression, but not the user's network or rendering.
@@ -383,6 +467,12 @@ export async function serveMap(req,res){
     res.setHeader('Content-Type',mime[file.split('.').pop()])
     res.end(content)
   }catch(error){
+    // A failed read or compression must not turn a transient error into a
+    // long-lived public response, even after the success headers were set.
+    res.setHeader('Cache-Control','no-store')
+    res.setHeader('X-Robots-Tag','noindex, nofollow')
+    for(const key of ['ETag','Content-Encoding','Vercel-Cache-Tag','CDN-Cache-Control','Vercel-CDN-Cache-Control'])
+      res.removeHeader?.(key)
     // Return short errors without echoing search text or internal catalog paths.
     // Only transient failures advertise a retry delay.
     if(site&&(error.status===429||error.status===503))res.setHeader('Access-Control-Expose-Headers','Retry-After')
@@ -393,6 +483,10 @@ export async function serveMap(req,res){
     if(error.status===429){
       res.writeHead(429,{'Retry-After':String(error.retryAfter??10)})
       return res.end('Please try again shortly')
+    }
+    if(error.message==='Driving area unavailable'){
+      res.writeHead(422,{'Cache-Control':'no-store'})
+      return res.end('Driving area unavailable')
     }
     if(error.message==='Expired snapshot'){
       res.writeHead(410,{'Content-Type':'text/html; charset=utf-8'})

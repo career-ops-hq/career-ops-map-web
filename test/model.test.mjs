@@ -54,3 +54,39 @@ test('reject malformed, stale and excessively long collections',()=>{
     assert.throws(()=>compileEntities(JSON.stringify(input),{place:()=>null},[],new Map()))
   }
 })
+
+test('network previews follow consecutive edits without delaying fast typing, paste or a new dialog',()=>{
+  const delay=model.previewDelay()
+  const type=t=>delay(t,'insertText')
+  assert.deepEqual([0,85,180,270,375].map(type),[340,340,340,340,340])
+  assert.equal(type(950),340) // a single pause
+  assert(type(1350)>400)
+  assert(delay(1850,'deleteContentBackward')>500)
+  assert.equal(type(2560),700)
+  assert.equal(type(3300),700) // upper bound
+  assert.equal(model.previewDelay()(3301,'insertText'),340)
+  assert.equal(type(5200),340)
+  assert.equal(type(5650),340)
+  assert(type(6100)>450)
+  assert.equal(delay(6610,'insertFromPaste'),340)
+  assert.equal(type(7120),340)
+  assert.equal(type(7600),340)
+  assert(type(8100)>500)
+  assert.equal(delay(),340) // programmatic edit or composition commit
+  assert.equal(type(8600),340)
+  assert.equal(type(8530),340) // non-monotonic event clock
+})
+
+test('one fast tap does not restart the remote preview for every following character',()=>{
+  const delay=model.previewDelay()
+  let at=100
+  const gap=ms=>delay(at+=ms,'insertText')
+  assert.deepEqual([0,390,390,100,410,395].map(gap),[340,340,566,566,566,573])
+  assert(gap(75)>500)
+  assert.equal(gap(135),340)
+  assert.equal(gap(520),340)
+  assert.equal(gap(140),340)
+  assert.equal(gap(915),340)
+  assert.equal(gap(480),340)
+  assert.equal(gap(465),674)
+})

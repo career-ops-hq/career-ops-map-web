@@ -1,5 +1,5 @@
-// The opening can rotate through many companies. Its 36px tiles need far
-// fewer pixels than a job detail. Make the smaller variants once, offline.
+// The globe, map pins and search cards use tiles up to 36 CSS pixels.
+// Share their smaller variant and leave the full logo for larger surfaces.
 import {Image,createCanvas} from '@napi-rs/canvas'
 
 const edge=128,display=36*3

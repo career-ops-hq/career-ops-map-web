@@ -213,3 +213,113 @@ test('a busy origin pauses dynamic reads without blocking static or cached searc
   await assert.rejects(mapData({q:'busy'}),{retryAt:now+10000})
   assert.equal(requests.length,6)
 })
+
+test('commute changes reuse only the exact town list and never reuse job membership',async()=>{
+  const config={version:'winter',terrain:{driving:{}}}
+  const modes=[]
+  const {mapData,tabResults}=client(async (url,options)=>{
+    const query=new URLSearchParams(options.body),compact=query.get('compact')
+    modes.push(compact)
+    assert.equal(query.get('snapshot'),'winter')
+    const limit=+(query.get('drive')||query.get('radius'))
+    const data={meta:{version:'winter'},city:{id:+query.get('city'),country:'US'},total:8000,
+      countryCount:4321,cards:[{id:limit}],matches:limit+3,vicinity:{minutes:+query.get('drive'),
+        drive:[[2,30,1]],routes:'a'.repeat(24),examples:[{id:1,inResults:limit>=45}]}}
+    if(compact==='area')data.sameArea={mapped:4000,places:11000,towns:2}
+    else{
+      data.countries=[{code:'US',n:4321}]
+      data.local={mapped:4000,places:Array(11000)}
+      data.vicinity.towns=[{id:data.city.id},{id:2}]
+    }
+    return {ok:true,json:async()=>data}
+  },config)
+  const base={q:'data',country:'US',city:42}
+  const initial=await mapData({...base,radius:25})
+  for(const change of [{drive:30},{drive:45},{drive:60},{drive:60,offset:10},{radius:50}]){
+    const data=await mapData({...base,...change})
+    assert.equal(data.countries,initial.countries)
+    assert.equal(data.local,initial.local)
+    assert.equal(data.vicinity.towns,initial.vicinity.towns)
+    const limit=change.drive||change.radius
+    assert.equal(data.cards[0].id,limit)
+    assert.equal(data.vicinity.examples[0].inResults,limit>=45)
+    assert.equal(data.matches,limit+3)
+    assert.equal(data.vicinity.routes,'a'.repeat(24))
+    assert(!('sameArea' in data))
+  }
+  assert.equal(tabResults.size,6)
+  assert.equal(await mapData({...base,radius:25}),initial)
+  assert.deepEqual(modes,['1',...Array(5).fill('area')])
+  for(const change of [{q:'design'},{country:'GB'},{city:55},{remote:1},{week:1},{compare:6}]){
+    await mapData({...base,radius:50,...change})
+    assert.equal(modes.at(-1),'1')
+  }
+})
+
+test('inconsistent area references fail closed and never enter tab results',async()=>{
+  const data={meta:{version:'a'},city:{id:42,country:'ES'},countries:[],
+    local:{mapped:1,places:[{id:42}]},vicinity:{towns:[{id:42}]}}
+  const filters={country:'ES',city:42}
+  for(const dirty of [{meta:{version:'b'}},{city:{id:43}},{sameArea:{mapped:0,places:1,towns:1}},{total:22}]){
+    const {mapData,tabResults}=client(async (url,{body})=>({ok:true,json:async()=>
+      body.includes('compact=area')?{meta:data.meta,city:data.city,vicinity:{},
+        sameArea:{mapped:1,places:1,towns:1},...dirty}:data
+    }),{version:'a',terrain:{driving:{}}})
+    await mapData({...filters,drive:30})
+    await assert.rejects(mapData({...filters,drive:45}),/catalog-changed/)
+    assert.equal(tabResults.size,1)
+  }
+})
+
+test('a commute switch reuses the verified guide and keeps logos separate from posting membership',async()=>{
+  const journeyKey='ab'.repeat(12),requests=[]
+  const {mapData}=client(async (url,{body})=>{
+    const params=new URLSearchParams(body)
+    assert(!body.includes(journeyKey))
+    requests.push(params.get('compact'))
+    const minutes=+params.get('drive')
+    const data={meta:{version:'a'},city:{id:42,country:'ES'},total:7,countryCount:5,
+      cards:[{id:minutes}],vicinity:{journeyKey,minutes,employers:[{id:minutes}]}}
+    if(params.get('compact')==='commute'){
+      data.sameArea={mapped:5,places:2,towns:2,included:[+(minutes>=45)]}
+    }else{
+      data.countries=[]
+      data.local={mapped:5,places:[{id:42},{id:43}]}
+      Object.assign(data.vicinity,{towns:[{id:42},{id:43}],drive:[[43,45,3]],
+        driveTotals:{0:2,30:2,45:5,60:5},driveOverlap:{25:{30:2}},
+        examples:[{city:43,id:5,title:'Pilot',logo:'/verified.webp',inResults:false}]})
+    }
+    return {ok:true,json:async()=>data}
+  },{version:'a',terrain:{driving:{}}})
+  const get=drive=>mapData({country:'ES',city:42,drive})
+  const a=await get(30),b=await get(45)
+  assert.deepEqual(requests,['1','commute'])
+  assert.equal(a.vicinity.drive,b.vicinity.drive)
+  assert.equal(a.vicinity.examples[0].inResults,false)
+  assert.equal(b.vicinity.examples[0].inResults,true)
+  assert.equal(b.vicinity.examples[0].logo,'/verified.webp')
+  assert.equal(b.vicinity.employers[0].id,45)
+  assert.equal(b.cards[0].id,45)
+  assert.equal((await get(30)).vicinity.examples[0].inResults,false)
+})
+
+test('incompatible commute summaries cannot join two road editions or mislabel an example',async()=>{
+  const version='winter',baseKey='a'.repeat(24)
+  for(const [journeyKey,included] of [['b'.repeat(24),[0]],[baseKey,[]],[baseKey,[0,1]],[baseKey,[2]],[baseKey,null]]){
+    const {mapData,tabResults}=client(async(url,{body})=>{
+      const data={meta:{version},city:{id:10,country:'US'}}
+      if(body.includes('compact=commute')){
+        data.vicinity={journeyKey}
+        data.sameArea={mapped:1,places:1,towns:1,included}
+      }else{
+        data.countries=[]
+        data.local={mapped:1,places:[{id:10}]}
+        data.vicinity={journeyKey:baseKey,towns:[{id:10}],drive:[],driveTotals:{},driveOverlap:{},examples:[{id:11}]}
+      }
+      return {ok:true,json:async()=>data}
+    },{version,terrain:{driving:{}}})
+    await mapData({country:'US',city:10,drive:30})
+    await assert.rejects(mapData({country:'US',city:10,drive:60}),/catalog-changed/)
+    assert.equal(tabResults.size,1)
+  }
+})

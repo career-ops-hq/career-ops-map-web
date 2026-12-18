@@ -12,6 +12,11 @@
     return manifest??=readJSON(entityIndex).catch(err=>{manifest=null;throw err})
   }
   const jobs=n=>jobCountText(n)
+  const journey=e=>e.type==='city'&&(e.originOnly||['30','45','60'].includes(e.drive))
+  const journeyPlans=plans=>plans?.some(p=>p.entries.some(journey))
+  const budget=e=>e.drive?'Within '+e.drive+' min by car from ':e.radius?'Within '+e.radius+' km of ':''
+  const placeKind=e=>e.originOnly?'Starting point · jobs nearby':'Starting point'
+  const placeHint=e=>[journey(e)?placeKind(e):'City',e.region!==e.name&&e.region,countryName(e.cc)].filter(Boolean).join(' · ')
   // A single, edition-bound file can answer e.g. London in three countries.
   // Keep the last four files, never the full dictionary. Any missing file or
   // extra filter falls back to one exact count at the search origin.
@@ -25,9 +30,12 @@
   }
   async function fillCounts(plans,signal,base,submitted=false){
     if(!plans?.length||signal.aborted||plans[0].count!=null)return plans
+    // A journey is an explicit choice even without a verified count. City
+    // totals describe postings at the centre, not reachable destinations.
+    if(journeyPlans(plans))return plans
     // Plain locations already carry verified totals for this edition.
     if(plans.every(p=>p.next.length===1&&['country','city'].includes(p.focus.type)&&
-      !p.focus.radius&&Number.isSafeInteger(p.focus.n))){
+      !p.focus.radius&&!p.focus.drive&&Number.isSafeInteger(p.focus.n))){
       for(const p of plans)p.count=p.focus.n
       return preferredPlaces(plans)
     }
@@ -143,11 +151,15 @@
       const review=entries.find(e=>e.review)?.review
       const withPreference=!!review?.prefer&&entries.some(e=>e.type==='skill'&&e.name===review.prefer)
       const name=entries.map(e=>e.type==='skill'?e.name+' in title':short(e)).join(' · ')
-      const location=place?[place.region!==place.name&&place.region,countryName(place.cc)].filter(Boolean).join(', '):''
+      const location=place?journey(place)?placeHint(place):[place.region!==place.name&&place.region,countryName(place.cc)].filter(Boolean).join(', '):''
       const hint=review?.prefer?(withPreference?'Require a title mention':review.prefer+' optional'):
         location||entries.some(e=>e.type==='from')&&'Eligible location · check the posting'||
         entries.map(e=>labels[e.type]).join(' + ')
       const limits=[]
+      // “Outskirts” has no fixed boundary. Always show the proposed
+      // radius, and make the inclusion of the centre explicit before
+      // the visitor accepts it. The original words remain selectable.
+      if(review?.nearby&&place?.radius)limits.push('The suggested '+place.radius+' km radius includes the city centre.')
       if(review?.local)limits.push('Search by job location. Remote eligibility is a separate filter.')
       if(review?.city)limits.push('For '+review.city+', we search by country.')
       const check=[]
@@ -200,7 +212,8 @@
     const list=[]
     if(s.q)list.push({type:'text',name:s.q,title:!!s.scope})
     if(s.employer)list.push({type:s.org?'org':'company',name:s.employer,value:s.org||s.employer,exact:!!s.exact,logo:orgCache.get(s.org)?.profile.logo})
-    if(s.city&&d.city)list.push({type:'city',name:d.city.name,cc:s.country,value:s.city,radius:s.radius})
+    if(s.city&&d.city)list.push({type:'city',name:d.city.name,cc:s.country,value:s.city,radius:s.radius,
+      drive:s.drive,originOnly:d.city.originOnly,commute:!!s.drive})
     else if(s.country&&!d.entityArea)list.push({type:'country',cc:s.country,name:countryName(s.country),value:s.country})
     if(s.remote)list.push({type:'mode',name:'Remote',value:'remote'})
     if(s.week)list.push({type:'age',name:'Posted 7d',value:'7'})
@@ -213,7 +226,7 @@
     }
     return list
   }
-  const short=e=>(e.title?'Title · ':e.type==='text'?'Keywords · ':'')+e.name+(e.radius&&+e.radius?' +'+e.radius+' km':'')
+  const short=e=>journey(e)?budget(e)+e.name:(e.title?'Title · ':e.type==='text'?'Keywords · ':'')+e.name+(+e.radius?' +'+e.radius+' km':'')
   const either=forms=>forms.map(e=>e.name).join(' or ')
   // Only for an empty literal and an empty first interpretation. A new
   // reading cannot rewrite a confirmed title, or resolve an ambiguous role.
@@ -235,8 +248,9 @@
       const b=action('',()=>edit(i),'entityEdit')
       chip.dataset.type=e.type
       if(e.type==='role'&&list[i-1]?.type==='role')chip.append(node('span','or','entityOr'))
-      b.append(mark(e),node('span',compact&&group(e.type)==='company'?compactEmployer(e.name):short(e)))
-      b.title=e.type==='text'?short(e):labels[e.type]+' · '+short(e)
+      b.append(mark(e),node('span',compact&&group(e.type)==='company'?compactEmployer(e.name):
+        e.originOnly?'From '+e.name+' · '+(e.drive?e.drive+' min by car':e.radius?e.radius+' km':'Nearby'):short(e)))
+      b.title=e.type==='text'?short(e):(journey(e)?placeKind(e):labels[e.type])+' · '+short(e)
       b.setAttribute('aria-label','Edit '+b.title)
       const x=action('×',()=>remove(i),'entityRemove')
       x.setAttribute('aria-label','Remove '+b.title)
@@ -292,7 +306,16 @@
       // back to words bypasses interpretation even if those words had hits.
       if(prior.limits&&!state.offset){
         const note=node('div','','entityLimit')
-        note.append(node('span',prior.limits),edit)
+        let message=prior.limits
+        const local=last.vicinity?.totals?.[0]
+        if(prior.review?.nearby&&last.vicinity?.radius&&Number.isInteger(local)&&last.matches>=local){
+          // A job with offices both inside and outside the city counts
+          // only once. Use the same totals as the active area selector.
+          const gain=last.matches-local
+          message=jobs(local)+' in '+last.city.name+' · '+
+            (gain?fmt(gain)+' more':'No additional jobs')+' within '+last.vicinity.radius+' km'
+        }
+        note.append(node('span',message),edit)
         $('#items').prepend(note)
       }else if(prior.automatic&&!state.offset){
         const note=node('div','','entityReading')
@@ -321,7 +344,7 @@
     const options=node('div','','entityAlternatives')
     options.setAttribute('aria-live','polite')
     const company=list.find(e=>group(e.type)==='company'),city=list.find(e=>e.type==='city')
-    const exactPair=company&&city&&list.length===2&&!Number(city.radius)
+    const exactPair=company&&city&&list.length===2&&!Number(city.radius)&&!city.drive
     options.classList.toggle('companyChoices',!!exactPair)
     const title=node('p',state.q?'No matches for “'+state.q+'”.':exactPair?
       'No jobs at '+compactEmployer(company.name)+' in '+city.name+'.':'No jobs match all these filters.')
@@ -367,7 +390,7 @@
         // offer its country only on request, never a different homonym.
         const only=local.length===1&&local[0]
         if(only&&only.count===0&&!base.length&&first.type==='city'&&!first.approximate&&
-           !first.radius&&only.next.length===2&&available()){
+           !first.radius&&!first.drive&&only.next.length===2&&available()){
           const words=only.next.find(e=>e.type==='text')
           if(words){
             const name=countryName(first.cc)
@@ -401,11 +424,12 @@
         offer('Spanish titles · '+either(translated.forms),n,()=>apply(translated.next),'useMeaning')
         if(!available())return
       }
-      const totals=snapshot.vicinity?.totals
+      const totals=city?.drive?snapshot.vicinity?.driveTotals:snapshot.vicinity?.totals
       if(city&&totals){
-        const radius=[25,50,100].find(k=>k>(+city.radius||0)&&totals[k]>0)
-        if(radius)offer('Within '+radius+' km of '+city.name,totals[radius],
-          ()=>apply(list.map(e=>e===city?{...city,radius:String(radius)}:e)))
+        const field=city.drive?'drive':'radius'
+        const reach=(city.drive?[30,45,60]:[25,50,100]).find(k=>k>(+city[field]||0)&&totals[k]>0)
+        if(reach)offer('Within '+reach+(city.drive?' min by car from ':' km of ')+city.name,totals[reach],
+          ()=>apply(list.map(e=>e===city?{...city,[field]:String(reach)}:e)))
       }
       if(list.length<2)return
       // Widen just one dimension and spell out what will change. Keep the
@@ -437,7 +461,7 @@
         if(entry.type==='skill')label='Remove '+entry.name+' title filter'
         if(entry.type==='city'&&!entry.extra)label='Search worldwide'
         if(company&&city&&list.length===2)label=entry===city?compactEmployer(company.name)+' worldwide':
-          'All employers '+(Number(city.radius)?'near ':'in ')+city.name
+          'All employers '+(journey(city)?short(city):(Number(city.radius)?'near ':'in ')+city.name)
         offer(label,n,()=>apply(rest))
       }
     }
@@ -458,7 +482,15 @@
     const {chunks,picked}=parsed
     if(EntitySearch.symbol(value))return chunks.some(c=>['en','in','near','cerca de','desde','from'].includes(c.pre))
     return !!(chunks.some(c=>c.pre)||picked.length&&(chunks.length||parsed.explicit)||
-      parsed.radius||EntitySearch.shorthand(value,parsed))
+      parsed.radius||parsed.drive||EntitySearch.shorthand(value,parsed))
+  }
+  function standaloneText(value){
+    if(!mapConfig.terrain?.departures)return false
+    const {chunks,picked,explicit}=EntitySearch.phrase(value)
+    return norm(value).length>=2&&!picked.length&&chunks.length===1&&!chunks[0].pre&&!explicit&&!EntitySearch.symbol(value)
+  }
+  function standaloneOrigin(value){
+    return standaloneText(value)&&interpretations(value,lookup,loaded.get('seed')||[]).some(entries=>entries.some(journey))
   }
   // The input dialog keeps an editable copy until submission. The revision guards
   // async responses inside this session, while the session id protects a newly
@@ -584,7 +616,8 @@
     function edit(i,typed=false){
       const [e]=list.splice(i,1)
       titleOnly=!!e.title
-      if(!typed)input.value=e.name
+      if(!typed)input.value=e.drive?'within a '+e.drive+' minute drive of '+e.name:
+        e.originOnly&&e.radius?'within '+e.radius+' km of '+e.name:e.name
       update()
       if(!typed)input.select()
     }
@@ -621,9 +654,15 @@
       const base=!list.length||list.length===1&&list[0].type==='role'
       return base&&(value!==prior?.input||prior?.limits)&&hasQualifiers(value)
     }
+    function journeyProbe(value){
+      if(!mapConfig.terrain?.departures)return false
+      return !!EntitySearch.phrase(value).drive||standaloneText(value)&&!loaded.has(shard(norm(value)))||
+        journeyPlans(readings(value,list,false))
+    }
     // Use one decision for the menu, keyboard and native submit. A pasted
     // posting title that already matches verbatim stays a keyword search.
     function decision(value,plans){
+      if(journeyPlans(plans))return 'choose'
       if(!canInterpret(value)||!typed||typed.cards.some(c=>norm(c.title)===norm(value)))return 'literal'
       return EntitySearch.submission(typed.matches,plans)
     }
@@ -705,7 +744,7 @@
         status.textContent='Using suggested filters'
       }else if(next==='choose'){
         submit.textContent='Choose a search →'
-        status.textContent=typed.review?'Review filters':'Choose a search'
+        status.textContent=typed?.review?'Review filters':'Choose a search'
       }
     }
     // Enter should work even if the debounce hasn't fired or dictionaries
@@ -723,6 +762,24 @@
       const shards=Promise.all([...groupsFor(value)].map(k=>readGroup(k,signal))).catch(()=>null)
       let timeout
       try{
+        const choose=plans=>{
+          menu={...menuFor(norm(value),value,false),plans}
+          cancelSubmit()
+          render()
+          select(0,true)
+          announce.textContent=status.textContent='Choose a search'
+          return true
+        }
+        // Confirm a recognised journey before waiting for a keyword result
+        // or a count. A plain name can arrive before its prefix shard.
+        if(journeyProbe(value)){
+          const ready=await Promise.race([shards,new Promise(done=>{timeout=setTimeout(done,1500)})])
+          clearTimeout(timeout)
+          if(!current())return true
+          const plans=ready?readings(value,list,titleScope(value)):[]
+          if(journeyPlans(plans))return choose(plans)
+          if(!canInterpret(value))return false
+        }
         const words=typed&&!typed.review?typed:await previewWords(value,filters(result),signal)
         if(!current())return true
         typed=words
@@ -743,12 +800,7 @@
         if(next==='choose'){
           // A second Enter confirms the highlighted reading. Merely pressing
           // the first Enter never chooses between professions or busy cities.
-          menu={...menuFor(norm(value),value,false),plans}
-          cancelSubmit()
-          render()
-          select(0,true)
-          announce.textContent=status.textContent='Choose a search'
-          return true
+          return choose(plans)
         }
         return false
       }catch(error){
@@ -779,7 +831,7 @@
       if(hero&&!role)source.value=''
       const value=input.value.trim()
       if(!card&&!literal){
-        if(canInterpret(value)&&await submitPhrase(result,value))return
+        if((canInterpret(value)||journeyProbe(value))&&await submitPhrase(result,value))return
         if(EntitySearch.phrase(value).review){
           if(active()){
             showIntent()
@@ -854,6 +906,10 @@
       rail.scrollLeft=rail.scrollWidth
     }
     function pick(e){
+      if(journey(e)){
+        option({...e,name:short(e)},()=>add([e]),placeHint(e))
+        return
+      }
       let hint=labels[e.type],n=list.length?null:e.n
       if(e.type==='city')hint+=' · '+[e.region,countryName(e.cc)].filter(Boolean).join(', ')
       if(e.type==='region')hint+=' · '+countryName(e.cc)
@@ -1074,7 +1130,8 @@
     }
     // Prefix ranking stays local. Only a pause after enough characters starts a job
     // preview, and a new keystroke cancels the last timer and read.
-    function schedulePreview(id,q){
+    const previewDelay=EntitySearch.previewDelay()
+    function schedulePreview(id,q,delay){
       stopTyping()
       const listNow=draft()
       if(q.length<4&&q!=='go'&&!EntitySearch.symbol(input.value)||!listNow||listNow.length>12)return
@@ -1087,7 +1144,7 @@
       typingTimer=setTimeout(async()=>{
         if(!valid())return
         const target=filters(listNow)
-        if(target.city&&cityControls.vicinity)target.radius||='0'
+        if(target.city&&!target.drive&&cityControls.vicinity)target.radius||='0'
         status.textContent='Searching…'
         const summary=box.querySelector('.keywordChoice small')
         if(summary)summary.textContent='Searching…'
@@ -1123,15 +1180,17 @@
             if(detail)detail.textContent='Press Search to retry'
           }
         }
-      },340)
+      },delay)
     }
     // Register consumers for the new prefix before aborting the previous ones.
     // Neighboring keystrokes often need the same pending dictionary download.
-    function suggest(){
+    function suggest(event){
       cancelSubmit()
       const id=++revision,q=norm(input.value)
       pointing=false
-      schedulePreview(id,q)
+      // Ranking and dictionary lookup still start on this very event.
+      // Enter cancels the timer and resolves the submitted text immediately.
+      schedulePreview(id,q,previewDelay(event?.timeStamp,event?.inputType))
       menu=null
       const keys=groupsFor(input.value)
       const missing=[]
@@ -1178,7 +1237,7 @@
       status.textContent=preview?jobs(preview.matches):'Counting jobs…'
       suggest()
       if(!preview){
-        if(target.city&&cityControls.vicinity)target.radius||='0'
+        if(target.city&&!target.drive&&cityControls.vicinity)target.radius||='0'
         mapData(target,current.signal).then(data=>{
           if(!active()||current.signal.aborted)return
           preview=data
@@ -1199,7 +1258,7 @@
         })
       }
     }
-    input.oninput=()=>{if(!composing)suggest()}
+    input.oninput=event=>{if(!composing&&!event.isComposing)suggest(event)}
     let composing=false
     input.oncompositionstart=()=>{composing=true;revision++;cancelSubmit();shardRequest?.abort();stopTyping()}
     input.oncompositionend=()=>{composing=false;suggest()}
@@ -1236,9 +1295,8 @@
     form.onsubmit=e=>{
       const value=input.value.trim()
       const changed=input===field&&value&&value!==state.q
-      if(!changed&&!hasQualifiers(value)||input===roleEntry&&value===roleLabel||input===field&&value===state.q)
+      if(input===roleEntry&&value===roleLabel||input===field&&value===state.q)
         return originalSubmit(e)
-      e.preventDefault()
       const send=()=>{
         if(dialog.open||value!==input.value.trim())return
         if(!full)return originalSubmit(e)
@@ -1246,6 +1304,21 @@
         else input.value=input===field?state.q:''
         return begin(input,value,input===field&&activeCompany&&state.q?0:-1)?.submit()
       }
+      if(!changed&&!hasQualifiers(value)&&!standaloneOrigin(value)){
+        const k=shard(norm(value))
+        if(!standaloneText(value)||loaded.has(k)||!full)return originalSubmit(e)
+        e.preventDefault()
+        // Native Enter may arrive before the first input event. Only open
+        // the dialog for an actual standalone origin on this path.
+        const controller=new AbortController()
+        let timeout
+        return Promise.race([readGroup(k,controller.signal),new Promise(done=>{timeout=setTimeout(done,1500)})])
+          .catch(()=>{}).then(()=>{
+            if(dialog.open||value!==input.value.trim())return
+            return standaloneOrigin(value)?send():originalSubmit(e)
+          }).finally(()=>{clearTimeout(timeout);controller.abort()})
+      }
+      e.preventDefault()
       return !full&&initializing?initializing.then(send):send()
     }
     input.setAttribute('aria-haspopup','dialog')

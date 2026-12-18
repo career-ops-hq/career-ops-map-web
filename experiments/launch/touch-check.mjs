@@ -271,7 +271,33 @@ async function exercise(browser,engine,width,height){
       assert(await page.evaluate(()=>state.country==='ES'&&last.city.lat>=27&&last.city.lat<=30&&last.matches>0))
       if(mobile)assert(await page.evaluate(()=>document.body.classList.contains('mapOnly')))
       await one('.islandViews.visible').waitFor({state:'detached'})
+      // Wait until the camera reaches the island. Clearing the city during
+      // the approach could leave us looking at mainland Spain by accident.
+      await page.waitForFunction(()=>{
+        const p=regional.snapshot(),city=last.city
+        return p&&city&&Math.abs(p.y-city.lat)<1&&Math.abs(p.x-city.lon)<1
+      })
+      const landed=await page.evaluate(async()=>{
+        const pose=()=>{const {x,y,z}=regional.snapshot();return [x,y,z]}
+        let p=pose(),steady=0
+        for(let i=0;i<120&&steady<3;i++){
+          await new Promise(requestAnimationFrame)
+          const next=pose()
+          steady=p.every((v,j)=>v===next[j])?steady+1:0
+          p=next
+        }
+        return p
+      })
+      // Removing a city expands the list but keeps the local camera and
+      // island pins. Only fitting the country should restore the insets.
       await tap('#countryHome')
+      await page.waitForFunction(()=>state.country==='ES'&&!state.city&&!last.city)
+      await one('#regionFit').waitFor()
+      assert.equal(await one('#regionFit').getAttribute('aria-label'),'Fit country')
+      assert.equal(await one('.islandViews.visible').count(),0)
+      const {x,y,z}=await pose()
+      assert.deepEqual([x,y,z],landed,'Leaving the island city moved the map')
+      await tap('#regionFit')
       await checkBoxes()
     }
 

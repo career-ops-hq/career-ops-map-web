@@ -1,8 +1,6 @@
 // Produce only a fragment for the website owner. Do not write to the main site.
-const origin=process.argv[2]||''
-if(!/^https:\/\/[a-z0-9.-]+$/.test(origin)||new URL(origin).origin!==origin||
-  ['https://career-ops.org','https://www.career-ops.org',process.env.MAP_SITE_ORIGIN].includes(origin))
-  throw Error('Use the separate HTTPS transport host of the map container to avoid a routing loop')
+import {publicRewrites} from './delivery.mjs'
+const [origin,cdn]=process.argv.slice(2)
 const cache=['/map','/map/companies','/map/company/:slug','/map/:role/:area/:image(preview\\.png|story\\.png)',
   // Match the website rule. Keep Range requests out of rewrite caching.
   '/map-assets/:file((?!.*\\.(?:webm|m4a)$).*)','/map-icons/:file','/map-version.json','/map-sitemap.xml']
@@ -18,5 +16,5 @@ console.log(JSON.stringify({
       {key:'CDN-Cache-Control',value:'no-store'}
     ]}
   ],
-  rewrites:routes.map(source=>({source,destination:origin+source}))
+  rewrites:[...publicRewrites(origin,cdn),...routes.map(source=>({source,destination:origin+source}))]
 },null,2))

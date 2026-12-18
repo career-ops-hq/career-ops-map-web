@@ -5,7 +5,9 @@ import {compileEntities} from './entity-filters.mjs'
 import {companyKey,keywordQuery} from './filters.mjs'
 import {localColumns} from './search-columns.mjs'
 import {resultsIndex} from './search-results.mjs'
+import {exampleTowns} from './search-geography.mjs'
 import {isMainThread} from 'node:worker_threads'
+import {createHash} from 'node:crypto'
 import {regionsOf} from './data/places.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {existsSync,readFileSync as read} from 'node:fs'
@@ -120,7 +122,7 @@ export function titleReach(title){
 }
 // Build the common candidate set first. Geographic drill-down narrows the visible
 // list later so the world totals survive a change of city.
-function search(params){
+function search(params,times,departure){
   const q=(params.get('q')||'').trim().slice(0,160)
   const titleOnly=params.get('scope')==='title'
   let keywords=q?keywordQuery(q,titleOnly):null
@@ -166,8 +168,15 @@ function search(params){
   const code=params.get('country')||''
   const offset=Math.min(meta.total,Math.max(0,parseInt(params.get('offset'))||0))
   if(code&&code!=='XX'&&!iso.includes(code))throw Error('Unknown country')
-  const city=cityDB.get(params.get('city'),code)
-  const radius=params.get('radius')
+  // Only the server can supply a centre absent from the job dictionary.
+  // Never substitute it for a live market or for either side of Compare.
+  if(departure&&(!departure.originOnly||String(departure.id)!==params.get('city')||
+     departure.country!==code||cityDB.place(departure.id)||params.get('compare')))
+    throw Error('Invalid departure')
+  const city=departure||cityDB.get(params.get('city'),code)
+  const drive=params.get('drive')
+  const radius=params.get('radius')||(drive?'0':'')
+  if(drive&&(!times||!['30','45','60'].includes(drive)||radius!=='0'))throw Error('Invalid driving time')
   if(radius&&(!city||params.get('compare')||!['0','25','50','100'].includes(radius)))throw Error('Invalid city radius')
   const countOnly=params.get('count')==='1',insights=params.get('insights')==='1'
   const compare=params.get('compare')
@@ -182,7 +191,7 @@ function search(params){
   }
   const showPlaces=iso.includes(code)&&(!countOnly&&!insights||!!radius)
   const region=index.region(selection,code,showPlaces)
-  const nearby=radius?index.nearby(region,city,+radius):null
+  const nearby=radius?index.nearby(region,city,+radius,times,+drive):null
   // Comparison alerts count either city once, even across country borders.
   const ids=nearby?nearby.ids:city?index.inCity(region.ids,city):region.ids
   if(countOnly)return {matches:ids.length}
@@ -193,7 +202,7 @@ function search(params){
   const country=facets.countries.find(x=>x.code===code)
   const countryCount=code==='XX'?facets.unplaced:code?country?.n||0:facets.total
   const local=showPlaces?region.local:{mapped:0,places:[]}
-  const matches=nearby?nearby.totals[radius]:city?local.places.find(p=>p.id===city.id)?.n||0:countryCount
+  const matches=nearby?ids.length:city?local.places.find(p=>p.id===city.id)?.n||0:countryCount
   const cards=matches?index.page(ids,keywords?[keywords]:extra?.roles||[],offset):[]
   cards.forEach(enrich)
   let comparison=null
@@ -223,6 +232,13 @@ function search(params){
   if(nearby){
     const employers=index.employers(ids,4,true)
     result.vicinity={towns:nearby.towns,totals:nearby.totals,radius:+radius,employers}
+    if(nearby.drive){
+      result.vicinity.drive=nearby.drive
+      result.vicinity.driveTotals=nearby.driveTotals
+      result.vicinity.driveOverlap=nearby.driveOverlap
+      result.vicinity.minutes=+drive
+    }
+    if(nearby.samples)addTownExamples(result,nearby,region,index)
   }
   return result
   function enrich(card){
@@ -232,6 +248,66 @@ function search(params){
   }
 }
 export const suggestions=id=>relatedJobs(db,readJob,id)
+
+// Keep the full list and all counts intact. Avoid inviting someone to
+// open an evident test entry or a posting with an availability warning.
+// Match the entire title so that "Test Engineer" remains eligible.
+function suitableExample(card){
+  return card?.title&&card.company&&!warnings.has(card.url)&&
+    !/^(?:test(?: job| posting)?|prueba|oferta de prueba|do not apply)[.!]?$/i.test(card.title.trim())
+}
+let previewStatement
+// A cached list of towns belongs to one exact query and city. Keep at
+// most 56 public samples alongside that entry. A WeakMap lets eviction
+// from the 16-area search cache release these samples too. No URL or
+// private fields are retained here. The selected limit is applied below.
+const townGuides=new WeakMap()
+function buildTownGuide(nearby,region,index){
+  previewStatement??=db.prepare('select rowid id,title,company,url from card where rowid=?')
+  const show=exampleTowns(nearby)
+  const examples=[]
+  let retries=2
+  for(const {id:city,i} of show){
+    let card=previewStatement.get(nearby.samples[i])
+    let band=nearby.sampleBands[i],duration=nearby.sampleTimes?.[i]
+    if(!suitableExample(card)){
+      if(!retries)continue
+      retries--
+      const local=index.inCity(region.ids,cityDB.place(city))
+      card=index.page(local,[],0).find(suitableExample)
+      if(!card)continue
+      // An alternative posting can have more locations. Its first
+      // qualifying distance and time need not match the main example.
+      const limits=nearby.sampleLimits(card.id)
+      if(!limits)continue
+      band=limits[0]
+      duration=limits[1]
+    }
+    examples.push({city,band,duration,id:card.id,title:card.title,company:card.company})
+  }
+  // An opaque checksum of public response fields guards the optional
+  // abbreviated reply if separate workers serve different road editions.
+  // Never send the key in a URL or use it to identify a visitor.
+  const journeyKey=nearby.drive?createHash('sha256').update(JSON.stringify([
+    nearby.towns,nearby.drive,nearby.driveTotals,nearby.driveOverlap,examples
+  ])).digest('hex').slice(0,24):null
+  return {examples,journeyKey}
+}
+function addTownExamples({cards,vicinity},nearby,region,index){
+  const omit=cards.filter(c=>!suitableExample(c)).map(c=>c.id)
+  if(omit.length)vicinity.skipPreviews=omit
+  let guide=townGuides.get(nearby.towns)
+  if(!guide){
+    guide=buildTownGuide(nearby,region,index)
+    townGuides.set(nearby.towns,guide)
+  }
+  if(guide.journeyKey)vicinity.journeyKey=guide.journeyKey
+  // Result cards can be decorated with a logo after leaving this worker.
+  // Return fresh objects so that cannot mutate the cached samples.
+  vicinity.examples=guide.examples.map(({city,band,duration,id,title,company})=>({
+    city,inResults:vicinity.minutes?duration<=vicinity.minutes:band<=vicinity.radius,id,title,company
+  }))
+}
 
 // Only public share links can migrate. Old API clients must reload the full
 // snapshot, including its city dictionary, instead of mixing row numbers.

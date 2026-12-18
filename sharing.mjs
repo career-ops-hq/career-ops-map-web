@@ -1,4 +1,4 @@
-import {readFileSync as read} from 'node:fs'
+import {readFileSync as read,existsSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {createCanvas,GlobalFonts,loadImage,Path2D} from '@napi-rs/canvas'
 import {digest} from './artifacts.mjs'
@@ -27,7 +27,8 @@ export function resolveMap(url,cities,meta){
     view:['compare','cities','countries','discover'].includes(p.get('view'))?p.get('view'):'jobs'
   }
   if(filters.compare)filters.view='compare'
-  if(city&&!filters.compare&&['25','50','100'].includes(p.get('radius')))filters.radius=p.get('radius')
+  if(city&&!filters.compare&&['30','45','60'].includes(p.get('drive')))filters.drive=p.get('drive')
+  else if(city&&!filters.compare&&['25','50','100'].includes(p.get('radius')))filters.radius=p.get('radius')
   return {filters,format}
 }
 
@@ -93,7 +94,7 @@ export function homeHead(origin,meta,cover){
 
 export function mapHead(url,origin,data,filters){
   const {city,comparison,job,matches,countries,meta}=data
-  const area=city?city.name+(city.country?', '+city.country:'')+(+filters.radius?' · '+filters.radius+' km':'')
+  const area=city?city.name+(city.country?', '+city.country:'')+(links.reachLabel(filters)?' · '+links.reachLabel(filters):'')
     :filters.country==='XX'?'Country unknown':countries.find(c=>c.code===filters.country)?.name||filters.country||'Worldwide'
   const role=[filters.q,filters.employer,...data.entityLabels||[]].filter(Boolean).join(' · ')||'All roles'
   // Some networks only display the title. Keep a job's location and the
@@ -119,11 +120,17 @@ export function mapHead(url,origin,data,filters){
 const drawingScripts=['links','map-engine','flags','earth','cities','poster'].map(n=>'public/'+n+'.js')
 const drawingFonts=[['Inter-latin','Inter'],['JetBrainsMono-400','Mono'],['Instrument','Serif'],['InstrumentItalic','Serif']]
   .map(([file,name])=>['public/fonts/'+file+'.woff2',name])
+// Limit the experiment to the same private build as the interactive map.
+const contextPath=!process.env.MAP_SITE_ORIGIN&&process.env.MAP_CONTEXT_DIR
 
 // A change to a typeface or the shared projection also changes the exported
 // PNGs. Use the same input lists for cache invalidation and rendering.
 export function posterRevision(){
   const files=['sharing.mjs','public/flags.png',...drawingScripts,...drawingFonts.map(([path])=>path)]
+  if(contextPath){
+    files.push('public/career-ops.svg','experiments/terrain/paint.js','experiments/terrain/poster.mjs')
+    if(existsSync(contextPath+'/index.json'))files.push(contextPath+'/index.json')
+  }
   return digest(files.map(path=>digest(read(path))).join('|'))
 }
 
@@ -209,6 +216,13 @@ export async function renderImage(data,filters,format,land,branding){
     const env={clearTimeout,flagSprite:await loadImage('public/flags.png'),document:{createElement:()=>createCanvas(1,1)},matchMedia:()=>({matches:true})}
     env.window=env
     renderer=runInNewContext(scripts+'\n;({makePoster,cityShapes})',env)
+  }
+  if(contextPath&&data.city&&!branding&&!data.comparison&&!data.job){
+    try{
+      const {cityPoster}=await import('./experiments/terrain/poster.mjs')
+      const card=await cityPoster(data,filters,format)
+      if(card)return card
+    }catch{/* A missing local tile must never prevent an ordinary share. */}
   }
   const shapes=filters.country&&filters.country!=='XX'?await renderer.cityShapes(land):null
   return renderer.makePoster(data,filters,shapes,format==='story',branding).encode('png')

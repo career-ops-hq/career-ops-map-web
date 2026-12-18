@@ -14,6 +14,22 @@ const unavailable=()=>Object.assign(Error('Search unavailable'),{status:503})
 
 export function compactFor(params,data){
   const mode=params.get('compact')
+  if((mode==='area'||mode==='commute')&&data.vicinity?.towns&&data.local?.places&&
+    data.countries&&data.meta?.version&&data.meta.version===params.get('snapshot')){
+    // Omit unchanged arrays before structured cloning across the worker
+    // boundary. Each switch still returns the current page and employers.
+    const {countries,local,vicinity,...result}=data
+    const {towns,...details}=vicinity
+    const sameArea={mapped:local.mapped,places:local.places.length,towns:towns.length}
+    if(mode==='commute'&&details.journeyKey){
+      // A caller with the same guide only needs to know which examples
+      // are now in the results. The browser verifies the checksum first.
+      const {examples,drive,driveTotals,driveOverlap,...page}=details
+      sameArea.included=examples.map(item=>Number(item.inResults))
+      return {...result,vicinity:page,sameArea}
+    }
+    return {...result,vicinity:details,sameArea}
+  }
   if(mode!=='1'&&mode!=='known')return data
   const area=params.get('cities')==='world'?'':params.get('country')
   return compact(data,area,mode==='known')
@@ -21,10 +37,10 @@ export function compactFor(params,data){
 
 // Keep identical semantics in command-line tools and workers. A plain query
 // string crosses the thread boundary because URLSearchParams is not cloned.
-export function execute({kind,input}){
+export function execute({kind,input,times,departure}){
   if(kind==='related')return withPostingFacts(suggestions(Number(input)))
   const params=new URLSearchParams(input)
-  return compactFor(params,withPostingFacts(search(params)))
+  return compactFor(params,withPostingFacts(search(params,times,departure)))
 }
 
 function sharedColumns(source){
@@ -44,9 +60,9 @@ export function searchService(indexBytes,size=Number(process.env.MAP_SEARCH_WORK
   if(!size){
     if(indexBytes)installColumns(decodeColumns(indexBytes(),meta))
     return {
-      async run(kind,input){
+      async run(kind,input,cancelled,times,departure){
         const done=metrics?.enqueue(0)()
-        try{return execute({kind,input})}
+        try{return execute({kind,input,times,departure})}
         finally{done?.()}
       },
       close:async()=>{}
@@ -91,7 +107,11 @@ export function searchService(indexBytes,size=Number(process.env.MAP_SEARCH_WORK
     const bytes=columns?null:indexBytes()
     const payload=columns||decodeColumns(bytes,meta)
     const worker=new Worker(new URL('./search-worker.mjs',import.meta.url),{
-      env:{MAP_EDITION:mapEdition().id},workerData:{columns:payload,cityOrder},execArgv:[],
+      // The worker needs only a feature flag. Never pass the process
+      // environment (or even the private preview directory) through.
+      env:{MAP_EDITION:mapEdition().id,...((process.env.MAP_SITE_ORIGIN?
+        process.env.MAP_ATLAS_DIR&&process.env.MAP_ATLAS_ORIGIN:process.env.MAP_CONTEXT_DIR)?
+        {MAP_CITY_SAMPLES:'1'}:{})},workerData:{columns:payload,cityOrder},execArgv:[],
       transferList:columns?[]:[payload.day.buffer]
     })
     const slot={worker,job:null}
@@ -110,7 +130,7 @@ export function searchService(indexBytes,size=Number(process.env.MAP_SEARCH_WORK
     worker.unref()
   }
   for(let i=0;i<size;i++)start()
-  function run(kind,input,cancelled=()=>false){
+  function run(kind,input,cancelled=()=>false,times,departure){
     if(closed)return Promise.reject(unavailable())
     // Typing or map movement may already have cancelled some queued reads.
     // Only scan the queue at its limit, preserving FIFO order for live work.
@@ -126,7 +146,7 @@ export function searchService(indexBytes,size=Number(process.env.MAP_SEARCH_WORK
     if(workers.size<size)start()
     return new Promise((resolve,reject)=>{
       const begin=metrics?.enqueue(waiting.length+Number([...workers].every(slot=>slot.job)))
-      waiting.push({request:{kind,input},resolve,reject,cancelled,begin})
+      waiting.push({request:{kind,input,times,departure},resolve,reject,cancelled,begin})
       for(const slot of workers)dispatch(slot)
     })
   }

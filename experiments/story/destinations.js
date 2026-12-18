@@ -1,13 +1,40 @@
 // Compare like with like. The map API already groups the active filters by
 // city. Do not add these counts to the radius gains, which are deduplicated.
-function nearbyDestinations(city,places,radius,matches){
+function citySeparationKm(city,p){
   const rad=Math.PI/180
+  const a=Math.sin((p.lat-city.lat)*rad/2)**2+
+    Math.cos(city.lat*rad)*Math.cos(p.lat*rad)*Math.sin((p.lon-city.lon)*rad/2)**2
+  return 12742*Math.asin(Math.sqrt(Math.min(1,a)))
+}
+// For a multi-site posting, use the same qualifying town in the list,
+// the job preview and the map hover. A duration is between centres, never
+// a door-to-door estimate. Tied times follow the server's distance order.
+function nearbyWorkplace(job,model){
+  const area=model.vicinity
+  if(!area||!(area.minutes||area.radius)||!job.cities?.length||job.cities.includes(model.city.id))return
+  let best,measure
+  if(area.minutes){
+    for(const [id,t] of area.drive){
+      if(t<=area.minutes&&(!best||t<measure)&&job.cities.includes(id)){
+        best=id
+        measure=t
+      }
+    }
+  }else{
+    const town=area.towns.find(t=>t.km<=area.radius&&job.cities.includes(t.id))
+    if(town){best=town.id;measure=town.km}
+  }
+  const place=best&&job.locations?.find(p=>p.id===best)
+  if(!place)return
+  const label=area.minutes?'~'+measure+' min by car':(measure<1?'<1':Math.round(measure))+' km'
+  return {place,label}
+}
+
+function nearbyDestinations(city,places,radius,matches){
   const candidates=[]
   for(const p of places){
     if(!(p.n>0)||p.country!==city.country||p.id===city.id)continue
-    const a=Math.sin((p.lat-city.lat)*rad/2)**2+
-      Math.cos(city.lat*rad)*Math.cos(p.lat*rad)*Math.sin((p.lon-city.lon)*rad/2)**2
-    const km=12742*Math.asin(Math.sqrt(Math.min(1,a)))
+    const km=citySeparationKm(city,p)
     if(km<=radius||km>350)continue
     // A close alternative can be useful even in the busiest city. Never
     // describe its total as a gain. Rank busier destinations first.

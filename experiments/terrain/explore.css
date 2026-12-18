@@ -1,0 +1,264 @@
+/* The header opens the result sheet. The body opens one real posting.
+   Separate siblings let each action have its own full touch target. */
+.vicinity button.areaCard.sampleHeader{
+  height:45px!important;display:flex;align-items:center;justify-content:space-between;
+  padding:0 12px;gap:8px;font-size:15px;border-radius:16px 16px 0 0;
+  background:linear-gradient(112deg,#302316fa,#17130ffb);border-bottom-color:#ffd18826
+}
+.sampleHeader .areaEmployers,.sampleHeader .areaCount,.sampleHeader .areaJobs::before{display:none}
+.vicinity .sampleHeader .areaJobs{
+  background:none;border:0;padding:0;margin:0;
+  font:570 12px/1.2 var(--font);gap:5px;height:40px
+}
+.vicinity .sampleHeader .areaJobs::after{content:'↓';flex:none;font-size:15px}
+.mapOnly .vicinity .sampleHeader .areaJobs::after{content:'↑'}
+@media(min-width:1000px){
+  .vicinity .sampleHeader .areaJobs::before{display:block;content:'←';font-size:15px}
+  .vicinity .sampleHeader .areaJobs::after{display:none}
+}
+.citySample{
+  position:absolute;inset:0 auto auto 0;display:grid;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;border:1px solid #ffc66982;border-top:0;border-radius:0 0 16px 16px;
+  pointer-events:auto;overflow:hidden;background:linear-gradient(122deg,#1d1813fc,#120f0dfc);
+  box-shadow:0 9px 18px #0005;color:var(--ink)
+}
+.citySample[hidden],.citySample button[hidden]{display:none}
+.vicinity .sampleOpen{
+  align-self:stretch;display:flex;gap:10px;align-items:center;
+  text-align:left;padding:4px 4px 4px 11px;min-width:0;color:var(--ink)
+}
+.sampleCopy{display:flex;flex-direction:column;min-width:0;gap:3px}
+.sampleEmployer{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e3cda9}
+.sampleTitle{
+  font-size:14px;line-height:1.28;font-weight:580;letter-spacing:-.02em;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden
+}
+.sampleJourney:not([hidden]){
+  display:flex;align-items:center;gap:5px;line-height:14px;font-size:12px;color:#a0f4dc
+}
+.sampleJourney::before{
+  content:'';background:#8ff0d6;flex:none;width:7px;height:7px;border-radius:50%
+}
+.sampleJourney bdi{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sampleJourney span{flex:none;white-space:nowrap}
+.sampleJourney span::before{content:'· '}
+@media(max-width:559px){
+  /* Two lines of title, employer and estimate fit inside a 70px dock,
+     including WebKit's fractional line boxes and the bottom border. */
+  .vicinity .sampleOpen{padding-block:2px}
+  .citySample .sampleCopy:has(.sampleJourney:not([hidden])){gap:1px}
+  .citySample .sampleEmployer{line-height:14px}
+  .citySample .sampleTitle{line-height:1.15}
+}
+.sampleLogo{
+  position:relative;display:grid;place-items:center;flex:none;width:34px;height:34px;
+  font:600 13px/1 var(--font);color:var(--tone);background:#382a18;
+  background:color-mix(in srgb,var(--tone) 17%,#151310);
+  border-radius:9px;overflow:hidden
+}
+.sampleLogo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;background:#fff}
+.sampleLogo img.logoInset{padding:3px}
+.sampleLogo img.loaded{opacity:1}
+.vicinity .sampleNext{
+  align-self:stretch;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:5px;width:55px;color:#ffdb9f;border-inline-start:1px solid #ffc66924
+}
+.sampleAdvance{display:flex;align-items:center;font:590 12px/1.2 var(--font);gap:1px}
+.sampleNext svg{width:14px;height:14px}
+.sampleMore{display:flex;align-items:center;margin-top:3px}
+.sampleMore .sampleLogo{
+  width:21px;height:21px;font-size:9px;border-radius:6px;border:1px solid #14100e
+}
+.sampleMore .sampleLogo+.sampleLogo{margin-left:-7px}
+.sampleMore img.logoInset{padding:1px}
+.citySample button:focus-visible{outline-offset:-4px}
+.vicinity .townPeek{
+  position:absolute;inset:0 auto auto 0;z-index:2;pointer-events:auto;
+  height:76px;display:flex;align-items:center;text-align:left;gap:8px;
+  color:#fff9ed;background:linear-gradient(112deg,#302619,#18130f);
+  border:1px solid #ffcf88a1;border-radius:12px;padding:7px 10px;
+  box-shadow:0 10px 24px #0005
+}
+.vicinity .townPeek[hidden],.vicinity .townDismiss[hidden]{display:none}
+.vicinity .heldPreview{
+  display:grid;grid-template-columns:34px minmax(0,1fr) 16px;grid-template-rows:43px 1fr;
+  gap:0 10px;padding:0 12px;border-radius:16px;background:linear-gradient(115deg,#332819,#19150f)
+}
+.heldTown{
+  grid-column:1/-1;display:flex;align-items:center;gap:7px;min-width:0;
+  padding-right:32px;height:44px;border-bottom:1px solid #ffc66940
+}
+.heldTown bdi{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;font-weight:600}
+.heldTown span{color:#ffdc9b;white-space:nowrap;font-size:11px;flex:none;margin-left:auto}
+.heldTown.withJourney{
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;grid-template-rows:23px 16px;
+  align-content:center;gap:0 6px
+}
+.vicinity .pairedPreview{
+  display:grid;grid-template-columns:30px minmax(0,1fr) 14px;grid-template-rows:1fr 22px;
+  gap:0 8px
+}
+.pairedPreview::after{grid-column:3;grid-row:1}
+.townPeek .townJourney{
+  grid-column:1/-1;grid-row:2;margin:0;font:500 11px/1.2 var(--font);color:#e4d8c6;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.pairedPreview .townJourney{border-top:1px solid #ffc66940;padding-top:6px;color:#ffe0ac}
+/* Keep both measures when a label cannot fit the 96px card. Two title
+   lines, the employer and the journey fit without moving another pin. */
+.vicinity .tightPreview{
+  height:76px;padding:3px 8px;grid-template-rows:1fr 17px
+}
+.tightPreview .sampleCopy{gap:1px}
+.tightPreview .sampleEmployer{line-height:14px}
+.tightPreview .townJourney{padding-top:2px}
+.vicinity .townDismiss{
+  position:absolute;inset:0 auto auto 0;z-index:3;pointer-events:auto;
+  width:44px;height:44px;color:#ffdc9b;border-radius:50%;font:22px/1 var(--font)
+}
+.vicinity .heldPreview .sampleTitle{font-size:14px}
+.townPeek .sampleTitle{font-size:13px}
+.townPeek .sampleEmployer{font-size:12px;color:#ffdaa4}
+.townPeek .sampleLogo{width:30px;height:30px;font-size:11px}
+.townPeek::after{content:'↗︎';color:#ffdaa4;margin-inline-start:auto;flex:none}
+.vicinity .townPeek:is(:hover,:focus-visible){background:#392813;border-color:#ffcf88}
+.townPeek.cityOnlyPeek::after{content:'→'}
+.townPeek.cityOnlyPeek .sampleLogo{--tone:#ffcf88}
+.townPeek[aria-busy]{cursor:progress}
+@media (hover:hover) and (pointer:fine){
+  .vicinity .citySample button:hover,.vicinity button.areaCard.sampleHeader:hover{
+    background:#382a1a;color:#fff4db
+  }
+}
+
+
+/* A single area control for both travel units. The lower row keeps its
+   size and order when changing units, including on a touch screen. */
+.areaPicker [hidden]{display:none}
+.areaPicker.departure{--budget-count:3}
+.areaPicker.hasTime{
+  display:grid;grid-template-columns:repeat(var(--budget-count,4),minmax(0,1fr));grid-template-rows:44px 44px;
+  width:min(390px,calc(100% - 14px));border-radius:24px;
+  background:linear-gradient(135deg,#211b14fd,#110f0cfd 75%);z-index:2
+}
+.areaPicker.hasTime .areaOption{padding-inline:1px}
+.result .areaMeasure{color:#ffda99;font-weight:510;white-space:nowrap}
+.areaModes{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 44px;align-items:center;container-type:inline-size}
+/* Show what a change of units will apply before the tap. The selected
+   limit already appears in the row below. Narrow toolbars keep the icon. */
+@container (min-width:294px){
+  .areaModes button[aria-pressed=false]::after{
+    content:attr(data-limit);font-size:11px;font-weight:500;color:#e5ca9e;white-space:nowrap
+  }
+}
+@container (min-width:294px) and (max-width:343px){
+  .areaModes button[aria-pressed=false]{gap:4px;padding-inline:3px;font-size:12px}
+  .areaModes button[aria-pressed=false]::after{font-size:10px}
+}
+.areaModes button{
+  position:relative;display:flex;align-items:center;justify-content:center;gap:7px;
+  font-size:13px;font-weight:560;letter-spacing:-.01em;line-height:1;
+  background:none;color:#d9d0c3;min-height:44px;padding:0 6px;border-radius:22px
+}
+/* The upper row selects the measurement. Outline the active mode in the
+   colour of the map geometry, leaving the solid gold fill for the limit.
+   The outline stays visible when both modes collapse to icons. */
+.areaPicker .areaModes button[aria-pressed=true]{
+  isolation:isolate;background:none;font-weight:650;color:#ffdda2;
+  --mode-edge:#d6a45e;--mode-fill:#3a2a16
+}
+.areaPicker .areaModes .timeToggle[aria-pressed=true]{
+  color:#b3ffe2;--mode-edge:#71c5a9;--mode-fill:#14392f
+}
+.areaModes button[aria-pressed=true]::before{
+  content:'';position:absolute;inset:5px 3px;border-radius:20px;z-index:-1;
+  background:var(--mode-fill);border:1px solid var(--mode-edge)
+}
+.areaModes button:is(:hover,:focus-visible,[aria-expanded=true]){color:#fff3dc}
+.areaPicker .areaModes button:focus-visible{outline-offset:-2px;outline-color:var(--ink)}
+.areaModes .areaHelp svg{width:19px;height:19px}
+.areaNotes{
+  position:absolute;bottom:calc(100% + 6px);left:0;right:0;
+  max-height:min(408px,var(--noteRoom));overflow:auto;overscroll-behavior:contain;
+  padding:15px 18px;font:400 14px/1.45 var(--font);color:#e2d9ca;
+  background:#17130f;border:1px solid #ffd29065;border-radius:18px;box-shadow:0 8px 26px #0007
+}
+.areaNotes p{margin:0;font:inherit;color:inherit;letter-spacing:normal}
+.areaNotes p+p{margin-top:9px}
+.areaNotes p:first-child{color:#fff3dc;font-weight:580}
+.areaComparison{padding-bottom:11px;margin-bottom:10px;border-bottom:1px solid #ffd29036}
+.areaComparison dl{margin:8px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.areaComparison dt{font-size:12px;color:#c3b9ab}
+.areaComparison dd{margin:0;color:#fff4db;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.areaComparison dl div:nth-child(2) dd{color:#a7ecd5}
+.areaPicker:has(.areaNotes:not([hidden]))::before{display:none}
+.compactModes .areaPicker.hasTime{
+  width:min(664px,calc(100% - 12px));grid-template-columns:min(38%,248px) repeat(var(--budget-count,4),minmax(0,1fr));
+  grid-template-rows:44px
+}
+.compactModes .areaModes{grid-column:1}
+@media(max-width:650px){
+  .compactModes .areaPicker.hasTime{grid-template-columns:88px repeat(var(--budget-count,4),minmax(0,1fr))}
+  .compactModes .areaModes{grid-template-columns:44px 44px}
+  .compactModes .areaModes span,.compactModes .areaModes .areaHelp{display:none}
+  .compactModes .areaModes svg{width:20px;height:20px}
+  .compactModes .areaPicker.hasTime .areaValue{font-size:11px}
+  .compactModes .areaPicker.hasTime .areaSuffix{display:none}
+}
+@media(max-width:999px){
+  body.sceneTrial.exploring.hasVicinity #home .regional:has(:where(.vicinity:not(.compactModes)) .hasTime)~.planetTools:not(.shortMap){
+    top:min(50%,calc(100% - 189px))
+  }
+  /* In the map-only view the dock takes up another 122px. Keep zoom
+     controls in the clear map area, away from the job-opening action. */
+  body.sceneTrial.exploring.hasVicinity #home .regional:has(.docked)~.planetTools:not(.shortMap){
+    top:calc(50% - 72px)
+  }
+  body.sceneTrial.exploring.hasVicinity #home .regional:has(.docked .hasTime)~.planetTools:not(.shortMap){
+    top:calc(50% - 94px)
+  }
+  /* Docking the card moves the toolbar to the middle. Reclaim its old
+     corner for the breadcrumb and keep the selected town legible. */
+  .sceneTrial.exploring.hasVicinity .regional:has(.docked) .trail{max-width:calc(100% - 12px)}
+  .sceneTrial.exploring.hasVicinity .regional:has(.docked) #clearCity{max-width:54%}
+  .sceneTrial.exploring .regional:has(.areaNotes:not([hidden]))~.planetTools{visibility:hidden}
+  .areaPicker.hasTime[data-hint]::before{font-size:11px}
+}
+@media(max-width:365px){
+  .travelFrom,.travelCaption strong{font-size:13px}
+  .travelVisit .visitArrow{font-size:11px}
+  .travelTray .routeJob:not([hidden]){gap:2px 6px;padding:0 6px}
+  .sampleTitle{font-size:13px}
+}
+/* Keep the bottom controls and the 3 × 44px map toolbar in separate
+   regions, even when the browser's address bar shortens the viewport. */
+@media(max-width:999px){
+  /* The notes use the map width on portrait phones. Hide the floating
+     zoom controls only while they would overlap the explanation. */
+  body.sceneTrial.exploring.hasVicinity #home .regional:has(.byTime .travelTray:not(.sideRide) .travelNotes:not([hidden]))~.planetTools{
+    visibility:hidden
+  }
+  body.sceneTrial.exploring.hasVicinity #home .regional:has(.byTime)~.planetTools:not(.shortMap){
+    top:clamp(124px,42%,calc(100% - 306px))
+  }
+  body.sceneTrial.exploring.hasVicinity #home .regional:has(.byTime .shortRide)~.planetTools:not(.shortMap){
+    top:clamp(120px,46%,calc(100% - 254px))
+  }
+  body.sceneTrial.exploring.hasVicinity #home .regional:has(.byTime .sideRide)~.planetTools:not(.shortMap){top:50%}
+  body.sceneTrial.exploring.hasVicinity #home .regional:has(.byTime.tightRide)~.planetTools{
+    flex-direction:row;width:136px;top:28px
+  }
+  .sceneTrial.exploring.hasVicinity .regional:has(.byTime.tightRide) .trail{max-width:calc(100% - 154px)}
+}
+@media(max-width:365px){
+  .sceneTrial.exploring.hasVicinity .regional .trail{padding-inline:6px;gap:1px}
+  .sceneTrial.exploring.hasVicinity .regional .trail button+button:before{margin-right:4px}
+}
+
+
+/* The optional route canvas is cropped to the visible roads. It shares
+   the camera with the pins and never intercepts touches or keyboard focus. */
+.vicinity .roadTrace{
+  position:absolute;top:0;left:0;pointer-events:none;display:block
+}
+.vicinity .roadTrace[hidden]{display:none}

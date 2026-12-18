@@ -416,9 +416,14 @@ function makeEarth(canvas, select, still=false) {
   const motion=matchMedia('(prefers-reduced-motion: reduce)')
   let w,h,r,cx,cy,dpr,dirty=true,suspended=false,paused=still||motion.matches
   let lon=-19,lat=25,zoom=1,goal=null,active='',over='',press=null
-  // Story frames have just changed CSS properties. Reading innerWidth
-  // before ruling out the explorer can force their layout synchronously.
-  const flat=()=>!still&&document.body.classList.contains('exploring')&&innerWidth<1000
+  // Keep the CSS breakpoint in sync across rotation and split view. A
+  // fresh innerWidth after every chip, sheet or camera style write can
+  // force a synchronous layout. The live atlas owns one listener, while
+  // the shortlist and poster canvases never subscribe.
+  const compact=still?null:matchMedia('(max-width:999px)')
+  let narrow=compact?.matches
+  compact?.addEventListener?.('change',()=>{narrow=compact.matches})
+  const flat=()=>!still&&narrow&&document.body.classList.contains('exploring')
   const defaultWorld={x:4,y:18,z:1.75,auto:true}
   let world,coasts,loadingCoasts,worldPose=defaultWorld,worldBridge,unfold,coastFailure=0
   // The regional renderer shares this promise. The opening scene never
@@ -1171,7 +1176,10 @@ function makeEarth(canvas, select, still=false) {
     if(orbit&&scene<1&&project)opening.draw(project,w,h,ctx,paused||press?0:dt,!!press)
     const focus=dots.find(p=>p.code===(over||preview||active))
     ctx.globalAlpha=(cue?.ink??1)*Math.max(0,1-detail*3)*(paused?1:clamp((now-labelsAfter)/220,0,1))
-    if(labels){
+    // The regional camera takes over input and fades these labels
+    // completely at one third of the crossfade. Avoid computing an
+    // invisible label layout on every subsequent zoom frame.
+    if(labels&&!(controlled&&detail>=1/3)){
       // paint() replaces dots only when the geography changes. Pointer
       // movement can change ink and a single tooltip, never this layout.
       if(layoutDots!==dots)layoutLabels()

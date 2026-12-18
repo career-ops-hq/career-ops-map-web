@@ -6,6 +6,12 @@
 - [GeoNames](https://www.geonames.org/export/) provides names, identifiers and coordinates under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [regional table](data/geo/regions.txt) comes from [admin1CodesASCII.txt](https://download.geonames.org/export/dump/admin1CodesASCII.txt). The fictional catalog uses a small selection of [cities1000](https://download.geonames.org/export/dump/cities1000.zip) coordinates, with names normalized and coordinates rounded. The subdivision lookup combines administrative identifiers with the Natural Earth outlines.
 - [Place parsing](data/places.mjs) comes from the career-ops search-store contract, with its [MIT notice](data/LICENSE).
 
+## Optional city map and driving estimates
+
+- © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) applies to the adapted geographic database. City features are extracted and simplified from [Protomaps](https://docs.protomaps.com/basemaps/downloads). Road geometry and approximate town-to-town times are calculated offline with [Valhalla](https://valhalla.github.io/valhalla/) from dated [Geofabrik](https://download.geofabrik.de/) road extracts.
+- Selected landmark names, town identifiers and centre positions are adapted from [GeoNames](https://www.geonames.org/export/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The landmark symbols use [Maki](https://github.com/mapbox/maki) paths under CC0.
+- On a deployment using these features, open **Code and licenses** on the map for the matching downloadable files, checksums and machine-readable travel times. The [release guide](deploy/origin/ATLAS.md) describes the format and display requirements. Preserve these source notices and the database licence when redistributing an atlas. The MIT licence covers the original software.
+
 ## Interface
 
 - The raster flag sheets are rendered from [flag-icons 7.8.0](https://github.com/lipis/flag-icons) by Panayiotis Lipiridis. See the [MIT notice](public/flags-LICENSE.txt).
