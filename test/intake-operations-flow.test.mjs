@@ -15,6 +15,8 @@ const sample={version:1,at:instant(0),started:instant(-632),state:'listening',
 const release={observed:instant(-75),built:instant(-86400),postings:1307,boards:91,added:19,sources:3}
 const handoff={cut:instant(-3600),status:'sent',forms:8,discoveries:5,waiting:2}
 const current={...sample,version:3,release,handoff,recent:[{...transition,number:32,reason:'none'}]}
+const recovery={total:5,waiting:2,running:1,mapped:1,held:1,mode:'active'}
+const resumed={...current,version:4,recovery}
 const report={
   mode:'shadow',generatedAt:'2026-01-03T08:05:06.789Z',editionAt:null,map:541,mcp:539,sameEdition:false,
   automatic:14,groups:16,externalCalls:7,costMicros:0,blocks:[],incidents:[],runs:[],
@@ -78,7 +80,7 @@ function frame(t,hash='#studio',hidden=false){
 test('a direct Studio visit reads only local paths and exposes the flow even if the report fails',async t=>{
   const {doc,$,all,requests,flows,reports,reply,panel,state,visits,button}=frame(t)
   assert.deepEqual(requests.map(r=>r.path),['/status','/flow'])
-  assert.equal(flows()[0].options.headers['X-Studio-Flow'],'3')
+  assert.equal(flows()[0].options.headers['X-Studio-Flow'],'4')
   const {method,cache,mode,credentials,redirect,referrerPolicy,body}=flows()[0].options
   assert.deepEqual([method,cache,mode,credentials,redirect,referrerPolicy,body],
     ['GET','no-store','same-origin','omit','error','no-referrer',undefined])
@@ -147,9 +149,10 @@ test('only the exact visible fragment polls, and suspended or abandoned requests
   assert.equal(timers.size,0)
   win.dispatchEvent(new win.Event('pageshow'))
   await reply({...sample,at:instant(52),state:'retry'})
-  body.resolve(current)
+  body.resolve(resumed)
   await flush()
   assert.equal(panel.dataset.state,'retry')
+  assert.equal($('#flow-recovery').hidden,true)
   assert.equal($('#flow-context').hidden,true)
   assert.equal($('#flow-context [datetime]'),null)
   await advance(5000)
@@ -627,6 +630,132 @@ test('flow v3 ticks touch only changed fields and retire old evidence after a fa
   assert.equal($('#studio-journal').outerHTML,journal)
 })
 
+test('flow v4 shows previously counted receipts without changing the map, release or delivery',async t=>{
+  const {$,all,reports,reply,advance,panel}=frame(t)
+  await reply(report,reports()[0])
+  await reply(current)
+  const untouched=['#snapshot','#flow-counts','#flow-recent','#flow-context','#studio-journal']
+  const content=()=>untouched.map(selector=>$(selector).outerHTML)
+  const previous=content()
+  await advance(5000)
+  await reply(resumed)
+  assert.equal(panel.dataset.state,'listening')
+  const group=$('#flow-recovery')
+  assert.equal(group.closest('[hidden]'),null)
+  assert.equal(group.getAttribute('role'),'group')
+  assert.match($('#'+group.getAttribute('aria-labelledby')).textContent,/Envíos previos retenidos por cupo/)
+  const note=$('#'+group.getAttribute('aria-describedby'))
+  assert.match(note.textContent,/5 recibos ya incluidos en el total/)
+  assert.match(note.textContent,/reintentos sin publicar figuran en revisión/)
+  assert.deepEqual(all('#flow-recovery dt').map(n=>n.textContent),['Pendientes','Procesando','En Map','En revisión'])
+  assert.deepEqual(all('#flow-recovery dd').map(n=>n.textContent),['2','1','1','1'])
+  assert.equal($('#flow-recovery-mode').textContent,'En curso')
+  assert.equal(all('#flow [aria-live],#flow [role="status"]').length,1)
+  assert.equal(group.querySelector('button,a,input,[tabindex],[style]'),null)
+  assert.deepEqual(content(),previous)
+  for(const [mode,label] of [['waiting','En espera'],['paused','En pausa'],['done','Lote finalizado']]){
+    await advance(5000)
+    const item={total:1,waiting:mode==='done'?0:1,running:0,mapped:0,held:mode==='done'?1:0,mode}
+    await reply({...resumed,recovery:item})
+    assert.equal($('#flow-recovery-mode').textContent,label)
+    assert.match(note.textContent,/1 recibo ya incluido en el total/)
+    assert.deepEqual(content(),previous)
+  }
+  assert.deepEqual(all('#flow-recovery dd').map(n=>n.textContent),['0','0','0','1'])
+  assert.doesNotMatch(group.textContent,/nuevas empresas|publicados|recuperados|112/i)
+})
+
+test('flow v4 rejects a malformed subset and never attaches it to earlier editions',async t=>{
+  const {reply,advance,reports,panel,$}=frame(t)
+  await reply(report,reports()[0])
+  await reply(resumed)
+  const bad=[null,[],undefined,{...recovery,host:'private'},{...recovery,mode:'done'},
+    {...recovery,mode:'constructor'},{...recovery,mode:['active']},{...recovery,mode:'<img src=private>'},
+    {...recovery,waiting:0,running:0,total:2},{...recovery,total:6},{...recovery,total:7,waiting:4},
+    {...recovery,mapped:0.5,running:1.5},{...recovery,waiting:-1,held:4},
+    {mode:'done',total:0,waiting:0,running:0,mapped:0,held:0}]
+  for(const key of Object.keys(recovery)){
+    const partial={...recovery}
+    delete partial[key]
+    bad.push(partial,{...recovery,[key]:null},{...recovery,[key]:'1'})
+  }
+  const invalid=[{...current,version:4},{...resumed,version:5},{...resumed,version:'4'},
+    {...resumed,release:undefined},{...resumed,handoff:{...handoff,id:'private'}},
+    {...resumed,recent:[transition]},{...resumed,receipt:'private'},
+    {...sample,recovery},{...sample,version:2,recent:current.recent,recovery},{...current,recovery},
+    ...bad.map(recovery=>({...resumed,recovery}))]
+  for(const [i,data] of invalid.entries()){
+    await advance(5000)
+    await reply(data)
+    assert.equal(panel.dataset.state,'invalid','case '+i)
+    assert.equal($('#flow-recovery').hidden,true)
+    assert.doesNotMatch($('#flow-recovery').textContent,/\d|En curso/)
+    assert.equal(panel.querySelector('li,img,[datetime]'),null)
+    assert.doesNotMatch(panel.outerHTML,/private/)
+    assert.equal($('#status').dataset.state,'ready')
+  }
+  await advance(5000)
+  const max=1e9
+  await reply({...resumed,at:instant((Date.now()-start)/1000),release:null,handoff:null,
+    counts:{...sample.counts,received:max},recovery:{...recovery,total:max,waiting:max-3}})
+  assert.equal(panel.dataset.state,'listening')
+  assert.equal($('#flow-context').hidden,true)
+  assert.match($('#flow-recovery').textContent,/1\.000\.000\.000 recibos/)
+})
+
+test('flow v4 updates only changed values, marks stale progress and clears it on downgrade or exit',async t=>{
+  const {win,doc,$,panel,history,reply,advance,reports,visibility,navigate,visits}=frame(t)
+  await reply(report,reports()[0])
+  await reply(resumed)
+  const group=$('#flow-recovery'),link=$('a[href="#studio"]'),summary=$('#studio-others summary')
+  summary.click()
+  history.focus()
+  history.scrollTop=30
+  const updates=[]
+  const observer=new win.MutationObserver(records=>updates.push(...records))
+  observer.observe(panel,{subtree:true,characterData:true,childList:true,attributes:true})
+  await advance(5000)
+  await reply(resumed)
+  assert.equal(updates.length,0)
+  await advance(5000)
+  await reply({...resumed,recovery:{...recovery,running:0,mapped:2}})
+  assert.deepEqual(updates.map(record=>record.target.id).sort(),['flow-recovery-mapped','flow-recovery-running'])
+  observer.disconnect()
+  assert.equal(doc.activeElement,history)
+  assert.equal(history.scrollTop,30)
+  assert.equal($('#studio-others').open,true)
+  summary.focus()
+  visibility('hidden')
+  await advance(40001)
+  visibility('visible')
+  assert.equal(panel.dataset.state,'stale')
+  assert.equal($('#flow-recovery-mode').textContent,'Último estado · En curso')
+  const cleared=()=>{
+    assert.equal(group.hidden,true)
+    assert.doesNotMatch(group.textContent,/\d|En curso|Último estado/)
+  }
+  await reply(null,undefined,503)
+  cleared()
+  const tick=async data=>{
+    await advance(5000)
+    await reply({...data,at:instant(Math.floor((Date.now()-start)/1000))})
+    assert.equal(panel.dataset.state,'listening')
+    assert.equal(doc.activeElement,summary)
+  }
+  for(const previous of [current,{...sample,version:2,recent:current.recent},sample]){
+    await tick(resumed)
+    assert.equal(group.hidden,false)
+    await tick(previous)
+    cleared()
+  }
+  await tick(resumed)
+  assert.equal($('a[href="#studio"]'),link)
+  assert.equal(win.location.hash,'#studio')
+  assert.deepEqual(visits,['studio'])
+  navigate('#incidents')
+  cleared()
+})
+
 test('heartbeat ticks leave keyboard focus, scroll, native disclosures and untouched rows in place',async t=>{
   const {win,doc,$,focus,visits,panel,state,history,reply,advance,reports,button}=frame(t)
   await reply(report,reports()[0])
@@ -709,21 +838,22 @@ test('a longer Madrid date does not move the start time or history at midnight',
   }
 })
 
-for(const version of [1,2,3])test('flow v'+version+' fits a phone and reflows the full history with enlarged type',async t=>{
+for(const version of [1,2,3,4])test('flow v'+version+' fits a phone and reflows the full history with enlarged type',async t=>{
   const {doc,reply,reports}=frame(t)
   await reply(report,reports()[0])
   const max=1e9,counts={received:max,pending:max,review:max,map:max,mcp:max,postings:max}
   const step=version===1?{phase:'branding'}:{phase:'review',number:max,reason:'operator'}
   const recent=Array.from({length:16},(_,i)=>({...transition,at:instant(-54-i),...step,seconds:max,jobs:max}))
-  const context=version===3?{
+  const context=version>=3?{
     release:{...release,postings:max,boards:max,added:max,sources:max},
     handoff:{...handoff,status:'check',forms:max,discoveries:max,waiting:max}
   }:{}
+  if(version===4)context.recovery={total:max,waiting:max/4,running:max/4,mapped:max/4,held:max/4,mode:'paused'}
   await reply({...sample,version,at:instant(-50),counts,recent,...context})
   const layout=await flowLayout(),body=doc.body.cloneNode(true)
   body.querySelectorAll('noscript,template').forEach(n=>n.remove())
   const bottom=node=>node.box[1]+node.box[3]
-  for(const width of [320,375,1024,1025,1366])for(const zoom of [100,200]){
+  for(const width of [320,375,480,1024,1025,1366])for(const zoom of [100,200]){
     const nodes=layout(body.outerHTML,width,zoom)
     const visible=nodes.filter(n=>n.box&&n.box[2]&&n.box[3])
     const byId=id=>visible.find(n=>n.attrs?.id===id)
@@ -752,8 +882,18 @@ for(const version of [1,2,3])test('flow v'+version+' fits a phone and reflows th
       assert.ok(bottom(reason)<=bottom(events[i]))
     }
     assert.ok(bottom(byId('flow-history'))<bottom(events.at(-1)))
-    assert.equal(rows.filter(n=>n.tag==='dd'&&n.lines.length===1).length,version===3?9:6)
-    if(version===3){
+    assert.equal(rows.filter(n=>n.tag==='dd'&&n.lines.length===1).length,version===4?13:version===3?9:6)
+    if(version===4){
+      const group=byId('flow-recovery')
+      assert.ok(bottom(byId('flow-history'))<=group.box[1])
+      assert.ok(bottom(group)<=byId('flow-context').box[1])
+      if(width<=480&&zoom===100){
+        assert.equal(byId('flow-recovery-waiting').box[1],byId('flow-recovery-running').box[1])
+        assert.equal(byId('flow-recovery-mapped').box[1],byId('flow-recovery-held').box[1])
+        assert.ok(bottom(byId('flow-recovery-waiting'))<=byId('flow-recovery-mapped').box[1])
+      }
+    }else assert.equal(byId('flow-recovery'),undefined)
+    if(version>=3){
       const release=byId('flow-release'),handoff=byId('flow-handoff')
       assert.ok(bottom(byId('flow-history'))<=release.box[1])
       assert.ok(bottom(byId('flow-history'))<=handoff.box[1])

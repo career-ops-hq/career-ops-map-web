@@ -322,6 +322,21 @@
           <p id="flow-empty" class="note"></p>
           <ol id="flow-recent" role="list"></ol>
         </div>
+        <div id="flow-recovery" role="group" aria-labelledby="flow-recovery-title" aria-describedby="flow-recovery-note" hidden>
+          <div>
+            <div class="heading">
+              <h3 id="flow-recovery-title">Envíos previos retenidos por cupo</h3>
+              <span id="flow-recovery-mode"></span>
+            </div>
+            <p class="note" id="flow-recovery-note"><span id="flow-recovery-total"></span> Los reintentos sin publicar figuran en revisión.</p>
+          </div>
+          <dl aria-label="Desglose de los recibos retenidos por cupo">
+            <div><dt>Pendientes</dt><dd id="flow-recovery-waiting"></dd></div>
+            <div><dt>Procesando</dt><dd id="flow-recovery-running"></dd></div>
+            <div><dt>En Map</dt><dd id="flow-recovery-mapped"></dd></div>
+            <div><dt>En revisión</dt><dd id="flow-recovery-held"></dd></div>
+          </dl>
+        </div>
         <div id="flow-context" hidden>
           <div id="flow-release" role="group" aria-labelledby="flow-release-title" hidden>
             <h3 id="flow-release-title">Edición pública</h3>

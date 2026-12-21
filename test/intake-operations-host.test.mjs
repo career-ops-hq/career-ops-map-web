@@ -862,7 +862,9 @@ test('flow v3 keeps public edition counts, live additions and registry delivery 
     recent:[{at,channel:'inbox',phase:'mapped',jobs:6,seconds:10,number:8,reason:'none'}]}
   let data=good
   const {read}=await report(t,options=>operationsHost({...options,flow:()=>data}),sample)
-  const [result,legacy]=await Promise.all([read('/flow',{headers:{'x-studio-flow':'3'}}),read('/flow')])
+  const [result,legacy,modern]=await Promise.all([read('/flow',{headers:{'x-studio-flow':'3'}}),read('/flow'),
+    read('/flow',{headers:{'x-studio-flow':'4'}})])
+  assert.deepEqual(JSON.parse(modern.body),good)
   assert.equal(result.status,200)
   assert.deepEqual(JSON.parse(result.body),good)
   const {release:omitRelease,handoff:omitCut,...older}=good
@@ -894,6 +896,65 @@ test('flow v3 keeps public edition counts, live additions and registry delivery 
     assert.equal(failed.body.length,0)
   }
   assert.equal(touched,0)
+})
+
+test('flow v4 projects only the counted recovery subset and rejects inconsistent modes',async t=>{
+  const at='2025-03-05T05:10:26Z'
+  const recovery={total:10,waiting:4,running:1,mapped:3,held:2,mode:'active'}
+  const good={version:4,at,started:at,state:'busy',release:null,handoff:null,recovery,
+    counts:{received:12,pending:5,review:2,map:4,mcp:1,postings:60},
+    recent:[{at,channel:'inbox',phase:'mapped',jobs:4,seconds:10,number:8,reason:'none'}]}
+  const copy=flowSnapshot(good)
+  assert.deepEqual(copy,good)
+  assert.notEqual(copy.recovery,recovery)
+  const done={total:1,waiting:0,running:0,mapped:0,held:1,mode:'done'}
+  for(const item of [done,{...recovery,mode:'paused'},{...recovery,mode:'waiting',waiting:5,running:0},
+    {...recovery,waiting:0,running:5},{...recovery,total:12,waiting:6}]){
+    const data={...good,recovery:item}
+    assert.deepEqual(flowSnapshot(data),data)
+  }
+  const max={...good,counts:{...good.counts,received:1e9},recovery:{...done,total:1e9,held:1e9}}
+  assert.deepEqual(flowSnapshot(max),max)
+  let touched=0
+  const touch=()=>{touched++;return 'private'}
+  const invalid=[null,[],undefined,{...recovery,id:'private'},{...recovery,mode:'done'},
+    {...recovery,total:11},{...recovery,total:13,waiting:7},{...done,total:0,held:0},
+    {...recovery,running:-1,waiting:6},{...recovery,running:0.5,waiting:4.5},
+    {...recovery,mode:'constructor'},{...recovery,mode:['active']},{...recovery,mode:'private'},
+    ...['active','waiting','paused'].map(mode=>({...done,mode})),
+    Object.defineProperty({...recovery},'mode',{get:touch}),
+    Object.defineProperty({...recovery},'ticket',{get:touch}),new Proxy(recovery,{ownKeys:touch,get:touch})]
+  for(const key of Object.keys(recovery)){
+    const partial={...recovery}
+    delete partial[key]
+    invalid.push(partial,{...recovery,[key]:null})
+  }
+  for(const item of invalid)assert.throws(()=>flowSnapshot({...good,recovery:item}),/Operations observation unavailable/)
+  assert.equal(touched,0)
+  const {recovery:ignored,...missing}=good
+  assert.throws(()=>flowSnapshot(missing))
+  assert.throws(()=>flowSnapshot({...good,version:3}))
+  let data=good
+  const {read}=await report(t,options=>operationsHost({...options,flow:()=>data}),sample)
+  const request=()=>read('/flow',{headers:{'x-studio-flow':'4'}})
+  const result=await request()
+  assert.equal(result.status,200)
+  assert.deepEqual(JSON.parse(result.body),good)
+  assert.equal(result.headers.vary,'X-Studio-Flow')
+  assert.match(result.headers['cache-control'],/private, no-store/)
+  const [old,prior,current]=await Promise.all([read('/flow'),read('/flow',{headers:{'x-studio-flow':'3'}}),request()])
+  const {recovery:omitRecovery,...withoutRecovery}=good
+  const {release:omitRelease,handoff:omitCut,...withoutSummary}=withoutRecovery
+  assert.deepEqual(JSON.parse(old.body),{...withoutSummary,version:2})
+  assert.deepEqual(JSON.parse(prior.body),{...withoutRecovery,version:3})
+  assert.deepEqual(JSON.parse(current.body),good)
+  data={...good,recovery:{...recovery,ticket:'private'}}
+  assert.equal((await read('/flow')).status,503)
+  const failed=await request()
+  assert.equal(failed.status,503)
+  assert.equal(failed.body.length,0)
+  data={...good,recovery:done}
+  assert.deepEqual(JSON.parse((await request()).body),data)
 })
 
 test('only the operations assets and the private status projection are available',async t=>{

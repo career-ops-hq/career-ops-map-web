@@ -51,7 +51,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,#incidents:focus,#stu
 #snapshot{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);padding-bottom:2.5rem}
 #mode{gap:.4rem .8rem;flex-wrap:wrap}
 #mode span{text-wrap:balance}
-.tag{
+.tag,#flow-recovery-mode{
   display:inline-block;max-width:100%;font-size:.8rem;line-height:1.35;font-weight:570;
   padding:.28rem .65rem;border-radius:1rem;color:var(--dim);background:#ffffff0b
 }
@@ -206,12 +206,22 @@ dd{margin-top:.25rem;font-size:clamp(1.2rem,1.93vw,1.6rem);font-weight:610;lette
 .flow-number{font-weight:620;color:var(--text);background:#ffffff0b;border-radius:.3rem;padding-inline:.35rem}
 .flow-reason{flex-basis:100%;color:var(--gold)}
 .flow-number:empty,.flow-reason:empty{display:none}
+#flow-recovery{
+  display:flex;flex-wrap:wrap;align-items:center;gap:.55rem 1.5rem;
+  margin-top:.7rem;padding-top:.7rem;border-top:1px solid var(--line)
+}
+#flow-recovery>div{flex:1 1 24rem;min-width:0}
+#flow-recovery .heading{justify-content:flex-start;gap:.3rem .65rem}
+#flow-recovery-note{margin-top:.25rem;text-wrap:pretty}
+#flow-recovery dl{flex:1 1 32rem;min-width:0;align-items:flex-end;gap:.45rem .65rem;padding:0}
+#flow-recovery dl>div{flex-basis:7.4rem}
+#flow-recovery dd{font-size:1.04rem;letter-spacing:-.02em;margin-top:.1rem;overflow-wrap:anywhere}
 #flow-context{
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr));
   gap:.8rem 1.5rem;margin-block:.8rem .25rem
 }
 #flow-context>div{min-width:0;border-top:1px solid var(--line);padding-top:.75rem}
-#flow-context h3{font-size:1rem}
+#flow-recovery h3,#flow-context h3{font-size:1rem}
 #flow-context p{margin-top:.3rem}
 .flow-figure{font-weight:600;letter-spacing:-.02em}
 #flow-handoff dl{align-items:baseline;gap:.2rem 1rem;padding:.3rem 0 0}
@@ -361,6 +371,7 @@ td span{display:none}
   .studio-ms:empty{display:none}
 }
 @media(max-width:38rem){
+  #flow-recovery dl>div{flex-basis:max(7.4rem,50% - .5rem)}
   #trial dl{--trial-share:45%}
   .freshness-grid{grid-template-columns:minmax(0,1fr)}
 }

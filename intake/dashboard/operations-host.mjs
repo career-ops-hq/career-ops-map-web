@@ -414,16 +414,30 @@ function handoffFlow(source,observed,bounded){
   return data
 }
 
+// Recovery partitions earlier submissions already in received. A completed
+// pass can leave receipts for review without publishing any of them.
+function recoveryFlow(source,received,bounded){
+  const data=exactFields(source,['total','waiting','running','mapped','held','mode'])
+  const {total,waiting,running,mapped,held,mode}=data
+  check([total,waiting,running,mapped,held].every(bounded)&&total>0&&total<=received)
+  check(waiting+running+mapped+held===total)
+  check(['waiting','active','paused','done'].includes(mode)&&(mode==='done')===(waiting+running===0))
+  return data
+}
+
 // No free text, company, job or receipt identifiers cross this boundary.
 // The local number can recur across steps, independently of the totals.
 // The UI marks a last-known heartbeat stale after 40 s, including on resume.
 export function flowSnapshot(source){
+  const {version}=fields(source,['version'])
+  check([1,2,3,4].includes(version))
   const names=['version','at','started','state','counts','recent']
-  if(fields(source,['version']).version===3)names.push('release','handoff')
+  if(version>=3)names.push('release','handoff')
+  if(version===4)names.push('recovery')
   const data=exactFields(source,names)
-  const {version,at,started,state,counts,recent}=data
+  const {at,started,state,counts,recent}=data
   const began=utcSecond(started),observed=utcSecond(at)
-  check([1,2,3].includes(version)&&began<=observed&&observed<=Date.now())
+  check(began<=observed&&observed<=Date.now())
   check(['listening','busy','retry','stopped'].includes(state))
   const totals=exactFields(counts,['received','pending','review','map','mcp','postings'])
   const bounded=value=>count(value)&&value<=1e9
@@ -444,10 +458,11 @@ export function flowSnapshot(source){
     return record
   })
   const result={version,at,started,state,counts:totals,recent:projected}
-  if(version===3){
+  if(version>=3){
     result.release=publishedFlow(data.release,observed,bounded)
     result.handoff=handoffFlow(data.handoff,observed,bounded)
   }
+  if(version===4)result.recovery=recoveryFlow(data.recovery,totals.received,bounded)
   return result
 }
 

@@ -158,6 +158,20 @@ const flowReasons=new Map(Object.entries({
 const handoffStates=new Map(Object.entries({
   sent:'Lote enviado',check:'Envío por verificar',empty:'Sin envíos'
 }))
+const recoveryModes=new Map(Object.entries({
+  waiting:'En espera',active:'En curso',paused:'En pausa',done:'Lote finalizado'
+}))
+const recoveryCounts=['waiting','running','mapped','held']
+
+function flowRecovery(value,received){
+  if(!exact(value,['total','mode',...recoveryCounts]))return
+  const {total,mode,waiting,running,mapped,held}=value
+  if(![total,waiting,running,mapped,held].every(flowNumber)||!total||total>received)return
+  if(waiting+running+mapped+held!==total||!recoveryModes.has(mode))return
+  // Finishing the pass says nothing about publication of the held receipts.
+  if((mode==='done')!==(waiting+running===0))return
+  return {total,mode:recoveryModes.get(mode),waiting,running,mapped,held}
+}
 
 // Both observations can predate the current reader. Null means missing
 // evidence, while an invalid record disqualifies the whole heartbeat.
@@ -185,17 +199,20 @@ function flowHandoff(value,at){
 // A transition may share a second with another one. The counters may overlap
 // and the age of a page is independent of the current operator's uptime.
 function flowReading(value){
+  const version=value?.version
+  if(![1,2,3,4].includes(version))return
   const root=['version','at','started','state','counts','recent']
-  if(value?.version===3)root.push('release','handoff')
+  if(version>=3)root.push('release','handoff')
+  if(version===4)root.push('recovery')
   if(!exact(value,root))return
-  const {version,state,counts,recent}=value
-  if(![1,2,3].includes(version))return
+  const {state,counts,recent}=value
   const at=utcSecond(value.at),started=utcSecond(value.started)
   if(!at||!started||started>at||at>Date.now()||!flowStates.has(state))return
   if(!exact(counts,flowCounts)||!flowCounts.every(key=>flowNumber(counts[key]))||!studioList(recent,16))return
-  const release=version===3?flowRelease(value.release,at):null
-  const handoff=version===3?flowHandoff(value.handoff,at):null
-  if(release===undefined||handoff===undefined)return
+  const release=version>=3?flowRelease(value.release,at):null
+  const handoff=version>=3?flowHandoff(value.handoff,at):null
+  const recovery=version===4?flowRecovery(value.recovery,counts.received):null
+  if(release===undefined||handoff===undefined||recovery===undefined)return
   const keys=['at','channel','phase','seconds','jobs']
   if(version>=2)keys.push('number','reason')
   let previous=at
@@ -217,7 +234,7 @@ function flowReading(value){
     events.push({time,label,reason,channel:flowChannels.get(channel),phase:flowPhases.get(phase),seconds,jobs})
     previous=time
   }
-  return {at,started,state,counts,events,release,handoff}
+  return {at,started,state,counts,events,release,handoff,recovery}
 }
 
 function publicClosing(value){
@@ -704,6 +721,7 @@ function flowPanel(doc){
   const template=$('flow-event'),list=$('flow-recent'),empty=$('flow-empty')
   const details=$('flow-data'),beat=$('flow-at'),started=$('flow-started')
   const cells=flowCounts.map(key=>[key,$('flow-'+key)])
+  const recovered=recoveryCounts.map(key=>[key,$('flow-recovery-'+key)])
   const delivery=['forms','discoveries','waiting'].map(key=>[key,$('flow-'+key)])
   const totals=(jobs,boards)=>quantity(jobs,'oferta','ofertas')+' · '+quantity(boards,'portal','portales')
   const change=(node,text)=>{if(node.textContent!==text)node.textContent=text}
@@ -748,6 +766,14 @@ function flowPanel(doc){
     change(empty,events.length?'':data?'Sin cambios recientes.':'Sin datos.')
     empty.toggleAttribute('hidden',!!events.length)
     details.toggleAttribute('hidden',!data)
+
+    // Keep this subset separate from the totals and the scrollable history.
+    const recovery=data?.recovery
+    change($('flow-recovery-mode'),recovery?(state==='stale'?'Último estado · ':'')+recovery.mode:'')
+    change($('flow-recovery-total'),recovery?
+      quantity(recovery.total,'recibo ya incluido','recibos ya incluidos')+' en el total.':'')
+    for(const [key,cell] of recovered)change(cell,recovery?number(recovery[key]):'')
+    $('flow-recovery').toggleAttribute('hidden',!recovery)
 
     // The release already includes its increment. Neither the reader's
     // counts nor a delivery to the registry add to the public totals.
@@ -807,7 +833,7 @@ function watchFlow(doc,read,enter){
       finish(request,null,'error')
     },10000)
     try{
-      const response=await read('/flow',{...readOptions(request.controller.signal),headers:{'X-Studio-Flow':'3'}})
+      const response=await read('/flow',{...readOptions(request.controller.signal),headers:{'X-Studio-Flow':'4'}})
       if(active!==request)return
       if(!response.ok)return finish(request,null,response.status===503?'unavailable':'error')
       const data=await response.json()

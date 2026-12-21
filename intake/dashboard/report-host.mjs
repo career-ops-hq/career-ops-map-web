@@ -42,12 +42,18 @@ export function reportHost(name,{network,port,observe,flow},project,flowProject)
     if(name==='operations'&&url==='/flow'&&typeof flow==='function'&&typeof flowProject==='function'){
       flowPending??=Promise.resolve().then(flow).then(flowProject).finally(()=>{flowPending=null})
       const sample=await flowPending
-      // An already open owner's tab knows only v2. Project first, then
-      // negotiate per request so concurrent readers share no mutable state.
+      // Validate the entire sample first, even for an older tab. Pick a
+      // projection per request without mutating the shared observation.
+      const requested=h['x-studio-flow']
+      const supported=requested==='4'?4:requested==='3'?3:2
       let reply=sample
-      if(sample.version===3&&h['x-studio-flow']!=='3'){
+      if(sample.version>supported){
         const {at,started,state,counts,recent}=sample
-        reply={version:2,at,started,state,counts,recent}
+        reply={version:supported,at,started,state,counts,recent}
+        if(supported===3){
+          reply.release=sample.release
+          reply.handoff=sample.handoff
+        }
       }
       res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Vary':'X-Studio-Flow'})
       return res.end(JSON.stringify(reply))
