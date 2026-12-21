@@ -1,5 +1,6 @@
 // Private, read-only adapter for initial deliveries. Only the caller has
 // both serving replicas' evidence. The outbox exercises an isolated MCP.
+import {maxPublishedBoards} from './publication-capacity.mjs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -68,7 +69,7 @@ export function observationsFor({source,batch,tasks,version,decision,served}){
 }
 
 function pinEntries(entries){
-  if(!Array.isArray(entries)||!entries.length||entries.length>25)throw Error()
+  if(!Array.isArray(entries)||!entries.length||entries.length>maxPublishedBoards)throw Error()
   const boards=new Set()
   for(const {board,proof} of entries){
     if(typeof board!=='string'||!board||boards.has(board)||proof!=null&&!validProof(proof))throw Error()
@@ -139,7 +140,7 @@ async function observe(options,single){
 }
 
 /**
- * Observe 1–25 distinct canonical board URLs in request order. Each entry
+ * Observe up to maxPublishedBoards distinct canonical board URLs in request order. Each entry
  * supplies {board,decision,proof}. The caller verifies the proof, including
  * the company index and optional artwork, on both replicas. Omit the proof
  * for a local check. A failure discards all observations.

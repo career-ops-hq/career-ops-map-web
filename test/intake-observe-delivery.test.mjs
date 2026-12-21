@@ -263,7 +263,7 @@ test('a proof changed while checking the active edition cannot confirm publicati
 })
 
 test('one renewal preserves individual observations in request order with one shared verification',async()=>{
-  for(const size of [1,2,25]){
+  for(const size of [1,2,25,26,65,160]){
     const {group,items,outbox,active}=fixture({size})
     const original=structuredClone(group.entries)
     const observations=await observeDeliveries(group)
@@ -326,7 +326,7 @@ test('publication permission and proof stay independent per board in the same ed
 })
 
 test('invalid sizes, repeated boards, incomplete entries and malformed proofs fail before delivery access',async()=>{
-  const group=fixture({size:26}).group,[first]=group.entries
+  const group=fixture({size:161}).group,[first]=group.entries
   for(const entries of [null,{},[],group.entries,[first,{...first,decision:'rejected'}],[first,null],
     [first,,first],[{}],[{board:''}],[{board:1}],[{...first,proof:{...first.proof,extra:true}}]])
     await batchRefused({...group,entries})

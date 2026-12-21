@@ -67,6 +67,9 @@ export function joinEdition(primary,supplement){
   if(!primary.manifest||primary.manifest.intake||intake?.format!=='supplement-v1'||
      primary.id!==intake.base||primary.manifest.hash!==intake.joined||
      primary.built!==supplement.built||!Array.isArray(intake.sources)||
+     // Apply the same bound on first open as on replacement. Otherwise
+     // a valid-looking append could never be refreshed or linked again.
+     supplement.manifest.listed-primary.manifest.listed>12500||
      primary.manifest.listed+intake.sources.reduce((n,s)=>n+s.n,0)!==supplement.manifest.listed)
     throw Error('Supplement requires its original closed edition')
   return {...primary,primary,supplement,id:supplement.id,version:supplement.version,manifest:supplement.manifest}

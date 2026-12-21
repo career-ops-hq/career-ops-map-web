@@ -1,6 +1,7 @@
 // Manual integration boundary between a private Studio and the map publisher.
 // Consumer confirmation is intentionally a second step. Replicas may take
 // different amounts of time to refresh. Never reread an ATS while waiting.
+import {maxPublishedBoards} from '../publication-capacity.mjs'
 import {join} from 'node:path'
 import {readFile} from 'node:fs/promises'
 import {isDeepStrictEqual} from 'node:util'
@@ -123,7 +124,7 @@ export async function publishNext({cloud,plan,approved,directory,registryRoot,pr
 // receipt. Check the cumulative release as one snapshot before writing
 // any proof. The caller supplies an explicit approval per existing key.
 export async function checkRelease({approved,...options}){
-  if(!(approved instanceof Map)||!approved.size||approved.size>25)fail()
+  if(!(approved instanceof Map)||!approved.size||approved.size>maxPublishedBoards)fail()
   const boards=new Map([...approved].map(([key,row])=>[key,row?.board]))
   return verify(options,{boards})
 }

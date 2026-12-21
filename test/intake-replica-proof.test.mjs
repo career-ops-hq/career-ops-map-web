@@ -364,7 +364,7 @@ test('cancellation during a response body or the final version check never confi
 })
 
 test('one shared directory read per replica brackets the whole batch, even with a warm cache',async()=>{
-  for(const [size,mode] of [[1,'closed'],[3,'mixed'],[25,'community']]){
+  for(const [size,mode] of [[1,'closed'],[3,'mixed'],[25,'community'],[26,'community'],[65,'community'],[160,'community']]){
     const f=batch(size,mode,'measure-'+size)
     const directories=[f.v.companies,...(f.v.community?[f.v.community]:[])]
     const paths=[versionPath,...directories,...f.members.flatMap(m=>[m.path,m.api]),versionPath]
@@ -405,7 +405,7 @@ test('the single and batch APIs agree on aliases, unrelated community entries an
 test('invalid batches, duplicate identities or paths and mixed editions are rejected before any request',async()=>{
   const f=batch(),readers=[replica(f),replica(f)]
   const [a,b]=f.companies
-  for(const companies of [null,undefined,{},[],batch(26).companies,[a,null],[a,,b],[a,a],
+  for(const companies of [null,undefined,{},[],batch(161).companies,[a,null],[a,,b],[a,a],
     [a,{...b,org:a.org}],[a,{...b,profile:a.profile}],[a,{...b,version:'unrelated'}],
     [a,{...b,matches:0}],[a,{...b,profile:{path:'/map/company/other?private=1'}}]]){
     assert.equal(await replicaProofBatch({companies,readers}),null)

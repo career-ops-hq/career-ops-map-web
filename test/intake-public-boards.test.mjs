@@ -64,3 +64,44 @@ test('a confirmation reuses only the vetted local tile and accessible profile co
     assert.throws(result,/artwork/)
   }
 })
+
+import {publicationFull} from '../intake/publication-capacity.mjs'
+
+function boards(count,n=1){
+  const input={version:'v-one',sources:[],readings:[],profiles:[]}
+  for(let i=0;i<count;i++){
+    const row=fixture('test-'+i,false)
+    row.profiles[0].total=row.sources[0].n=n
+    row.readings[0].cards=Array(n).fill(row.readings[0].cards[0])
+    for(const key of ['sources','readings','profiles'])input[key].push(row[key][0])
+  }
+  return input
+}
+
+test('the published dictionary can outlive a submission and the link repair window',()=>{
+  for(const n of [25,26,65,160]){
+    const input=boards(n)
+    assert.equal(JSON.parse(publicBoards(input).bytes).companies.length,n)
+    assert.equal(publicationFull(input.sources),n===160)
+  }
+  assert.throws(()=>publicBoards(boards(161)))
+})
+
+test('reserve one complete incoming board, independently check the final posting count',()=>{
+  assert.equal(publicationFull(boards(24,500).sources),false)
+  const exact=boards(25,500)
+  assert.equal(publicationFull(exact.sources),true)
+  assert.equal(JSON.parse(publicBoards(exact).bytes).companies.length,25)
+  const extra=boards(26,500)
+  extra.readings[25].cards.length=extra.profiles[25].total=extra.sources[25].n=1
+  assert.throws(()=>publicBoards(extra))
+  assert.equal(publicationFull(boards(1,501).sources),true)
+  assert.throws(()=>publicBoards(boards(1,501)))
+})
+
+test('a long UTF-8 directory can fill up before the board or posting limit',()=>{
+  const input=boards(130)
+  for(const [i,row] of input.sources.entries())row.name=input.profiles[i].name='雪'.repeat(115)
+  assert.equal(publicationFull(input.sources),true)
+  assert.throws(()=>publicBoards(input),/Consolidate/)
+})

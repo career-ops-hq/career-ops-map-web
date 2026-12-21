@@ -1,11 +1,12 @@
 // Only the caller knows the origins. Never follow a redirect or put
 // receipt fields, employer names or submitted addresses into a request.
+import {maxPublishedBoards,communityIndexBytes} from './publication-capacity.mjs'
 import {parse} from 'parse5'
 import {digest} from '../artifacts.mjs'
 import {lru} from '../lru.mjs'
 
 const versionPath='/map-version.json'
-const limits={version:4096,companies:4*1024*1024,community:64*1024,page:1024*1024,search:256*1024}
+const limits={version:4096,companies:4*1024*1024,community:communityIndexBytes,page:1024*1024,search:256*1024}
 const dictionaries=lru(4,8*1024*1024)
 const orgId=id=>typeof id==='string'&&/^[a-f0-9]{20}$/.test(id)
 const profilePath=path=>typeof path==='string'&&/^\/map\/company\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)
@@ -114,7 +115,7 @@ function directory(byId,company){
 // Check the supplement in one pass. An unrelated addition may have the
 // same name as a closed profile, but it cannot claim its org or route.
 function community(data,{companies,byOrg,paths},rows){
-  check(data.version===companies[0].version&&Array.isArray(data.companies)&&data.companies.length<=25)
+  check(data.version===companies[0].version&&Array.isArray(data.companies)&&data.companies.length<=maxPublishedBoards)
   const found=new Set()
   for(const c of data.companies){
     check(orgId(c.org)&&profilePath(c.profile?.path))
@@ -184,7 +185,7 @@ function page(bytes,company,row,index){
 // Pin every requested identity and route before the first reader runs.
 // Names can repeat, but an org or profile can occur only once per edition.
 function expectations(companies){
-  check(Array.isArray(companies)&&companies.length>=1&&companies.length<=25)
+  check(Array.isArray(companies)&&companies.length>=1&&companies.length<=maxPublishedBoards)
   const expected=[],byOrg=new Map(),paths=new Set()
   for(const {org,name,matches,countries,version,profile:{path}} of companies){
     check(orgId(org)&&text(name)&&text(version)&&profilePath(path)&&

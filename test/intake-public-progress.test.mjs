@@ -290,10 +290,11 @@ function assertUnconfirmed($){
   assert.equal($('.boardReply').getAttribute('role'),'status')
   assert.match($('.boardReply').textContent,/saved for review/)
   assert.doesNotMatch($('.boardReply').textContent,/Orchid Collective|published|already on|preview|ticket|0 jobs/i)
+  assert.doesNotMatch($('.boardReply').textContent,/on the map|listed in|\bavailable\b/i)
   assert.equal($('.boardCheck').hasAttribute('aria-busy'),false)
   assert.equal($('.boardCheck').hasAttribute('aria-disabled'),false)
   assert.match($('.boardCheck').textContent,/Check again/)
-  assert.equal($('.boardExplore, .boardShare, .boardReply a, .boardScope'),null)
+  assert.equal($('.boardExplore, .boardShare, .boardReply a, .boardScope, .boardAvailable'),null)
 }
 
 test('a null community index means pending, while a later manual check can confirm the same submission',async t=>{
@@ -394,12 +395,64 @@ test('each retry gets a fresh version and refuses missing, unsafe and malformed 
   assert.equal(paths().filter(p=>p===submitPath).length,1)
 })
 
+const others=Array.from({length:160},(_,i)=>({...company,board:'https://jobs.lever.co/Other'+i,
+  name:'Other '+i,domain:null,org:i.toString(16).padStart(20,'0'),profile:{path:'/map/company/other-'+i}}))
+
+for(const size of [26,160])test('a saved board can match the last of '+size+' public companies in one check',async t=>{
+  const data=index(...others.slice(0,size-1),{...company,domain:null})
+  assert.ok(Buffer.byteLength(JSON.stringify(data))<=64*1024)
+  const {w,send,check,$,paths,visits}=page(t,{read:()=>response(data)})
+  await send()
+  assert.deepEqual(paths(),[submitPath])
+  await check()
+  assert.equal($('.boardReply').dataset.state,'ready')
+  assert.equal($('.boardCompany bdi').textContent,company.name)
+  assert.equal($('.boardLinks a').getAttribute('href'),company.profile.path)
+  assert.equal(w.document.activeElement,$('.boardExplore'))
+  $('.boardExplore').click()
+  assert.deepEqual(visits,[{q:exact,tab:'jobs'}])
+  assert.deepEqual(paths(),[submitPath,versionPath,hint.community])
+})
+
+test('a first match needs a complete, current and unambiguous index through the final row',async t=>{
+  const first={...company,profile:{...company.profile,logo:tile('logo')}}
+  const prefix=[first,...others.slice(0,158)],last=others[158]
+  const valid=index(...prefix,last)
+  for(const key of ['board','domain']){
+    let reply
+    const {send,check,$,paths,images}=page(t,{read:()=>reply})
+    await send(company[key])
+    // Neither a failed response carrying a valid body nor a truncated list
+    // can prove that the first entry uniquely identifies the submission.
+    for(const [value,message] of [
+      [response(valid,503),/couldn’t check/],
+      [response(index(first,...others)),/couldn’t check/],
+      [response({...valid,version:'previous'}),/couldn’t check/],
+      [response(index(...prefix,{...last,profile:{path:company.profile.path+'?private'}})),/couldn’t check/],
+      [response(index(...prefix,{...last,[key]:company[key]})),/No confirmed match/]
+    ]){
+      reply=value
+      const before=paths()
+      await check()
+      assertUnconfirmed($)
+      assert.match($('.boardReceipt p').textContent,message)
+      assert.deepEqual(images,[])
+      assert.deepEqual(paths(),[...before,versionPath,hint.community])
+    }
+    reply=response(valid)
+    const before=paths()
+    await check()
+    assert.equal($('.boardReply').dataset.state,'ready')
+    assert.equal(images.length,1)
+    assert.deepEqual(paths(),[...before,versionPath,hint.community])
+    assert.equal(paths().filter(path=>path===submitPath).length,1)
+  }
+})
+
 test('the entire public index must agree with the version and the bounded public schema',async t=>{
   let data
   const {send,check,$,paths}=page(t,{read:()=>response(data)})
   await send()
-  const other=Array.from({length:25},(_,i)=>({...company,board:'https://jobs.lever.co/Other'+i,
-    domain:null,org:i.toString(16).padStart(20,'0'),profile:{path:'/map/company/other-'+i}}))
   const invalid=[
     {board:'https://unrecognized.example/jobs'},{board:company.board+'/jobs/123'},
     {board:company.board+'?source=other'},{board:7},{domain:undefined},{domain:'www.orchid.example'},
@@ -414,14 +467,14 @@ test('the entire public index must agree with the version and the bounded public
   ]
   for(const value of [
     null,{},index(),index(null),{...index(company),version:'previous'},{...index(company),companies:{}},
-    {...index(company),extra:{}},index(...other,company),index(company,{...company,org:''}),
+    {...index(company),extra:{}},index(company,{...company,org:''}),
     ...invalid.map(change=>index({...company,...change}))
   ]){
     data=value
     await check()
     assertUnconfirmed($)
   }
-  data=index(...other.slice(1),company)
+  data=index(...others.slice(0,24),company)
   await check()
   assert.ok($('.boardExplore'))
   assert.equal(paths().filter(p=>p===submitPath).length,1)

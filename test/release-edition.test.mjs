@@ -279,3 +279,14 @@ test('refresh verifies one board even when titles change behind identical counts
   const mixed=await append(staged,'Second',[8,10],prior.id)
   await assert.rejects(refreshHistory(mixed,root),/Multiple refreshed sources/)
 })
+
+test('a new supplement cannot exceed the existing replacement and link repair bound',()=>{
+  const primary={id:baseId,built,manifest:{listed:2,hash:'base'}}
+  const sources=Array.from({length:25},()=>({n:500}))
+  const intake={format:'supplement-v1',base:baseId,joined:'base',sources}
+  const part={id:'a',built,manifest:{intake,listed:12502}}
+  assert.equal(joinEdition(primary,part).manifest.listed,12502)
+  sources.push({n:1})
+  part.manifest.listed++
+  assert.throws(()=>joinEdition(primary,part))
+})

@@ -2,6 +2,7 @@
 // reopen the durable batch via the registry's MCP app. No network access,
 // browser history, tokens or writing to the official registry required.
 import assert from 'node:assert/strict'
+import {maxPublishedBoards} from './publication-capacity.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
@@ -38,7 +39,7 @@ export async function checkIntake({directory,registryRoot,verify}){
   const active=edition(id,join(dir,'editions')+'/')
   const {intake,listed,hash}=active.manifest
   assert.equal(intake.base,base)
-  assert.ok(intake.sources.length>0&&intake.sources.length<=25)
+  assert.ok(intake.sources.length>0&&intake.sources.length<=maxPublishedBoards)
   const original=edition(base)
   assert.equal(original.manifest.hash,intake.joined)
   let delivery={}

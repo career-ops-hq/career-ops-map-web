@@ -292,7 +292,7 @@
     // Validate the entire list before deciding uniqueness. Skipping a
     // malformed second candidate could turn ambiguity into a false match.
     if(data?.version!==current.version||Object.keys(data).length!==2||!Array.isArray(data.companies)||
-      data.companies.length>25||!data.companies.every(publicEntry))throw Error('Invalid public company index')
+      data.companies.length>160||!data.companies.every(publicEntry))throw Error('Invalid public company index')
     const rows=data.companies.filter(row=>identity.board?row.board===identity.board:
       identity.domain&&row.domain===identity.domain)
     if(rows.length!==1)return null

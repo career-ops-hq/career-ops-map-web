@@ -4,6 +4,7 @@
 import {existsSync} from 'node:fs'
 import {join} from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
+import {publicationFull,maxBoardPostings} from '../publication-capacity.mjs'
 import {atomic} from '../../artifacts.mjs'
 import {edition,joinEdition} from '../../map-edition.mjs'
 import {activeDelivery} from '../consolidate.mjs'
@@ -50,7 +51,7 @@ export async function openBatch({directory,registryRoot,primary,eligibility,boar
     let selected,staged,activated=false
     const trial={
       assertCurrent:()=>check(),
-      atCapacity:()=>!!existing||sources.length>=25,
+      atCapacity:()=>!!existing||publicationFull(sources),
       handles:(url,candidate)=>url===board&&(!read.handles||read.handles(url,candidate)),
       async read(url,candidate,options){
         check(options.signal)
@@ -59,7 +60,7 @@ export async function openBatch({directory,registryRoot,primary,eligibility,boar
         const result=await read(url,candidate,options)
         if(!result)return null
         check(options.signal)
-        if(result.url!==board||result.key!==key||!Array.isArray(result.cards)||result.cards.length>500)stopped()
+        if(result.url!==board||result.key!==key||!Array.isArray(result.cards)||result.cards.length>maxBoardPostings)stopped()
         if(!result.cards.length)return result
         // Never stage an overlapping tenant or a stale public projection.
         // The MCP check validates the delivery format in a local instance.
