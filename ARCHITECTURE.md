@@ -71,6 +71,8 @@ The registry handoff closes at 23:00 UTC. Pending eligible links roll forward wh
 
 The official MCP reads the admitted registry and its own closed publication. The hosted MCP has no public Map supplement reader. Keep the supplement across midnight until the next publication can account for its jobs, subject to withdrawals and expiry. Check both destinations separately. The [release checklist](#release-checklist) applies again when changing the base. The date on Map identifies the edition in use. A midnight clock tick or a successful upload cannot advance it.
 
+For a board admitted by the registry, create a fresh [official reader](intake/bridge/official-reader.mjs) for each [receipt check](intake/bridge/registered.mjs). Pass its `readVersion` and `call` functions to `checkRegisteredMcp` with the approved board and its current reservation. The [observer](intake/observe-mcp.mjs) checks the serving catalog before and after the search, follows all result pages and compares the full posting records by ID. The reader calls only the public status and read endpoints. The verifier can acknowledge a board only after those checks pass. An incomplete page, a different catalog generation or a missing posting keeps the MCP receipt unconfirmed. Keep the receipt and operator logs private.
+
 ### A search during a release
 
 The entry document, the employer pages and the edition probe need a single short cache lifetime across the host and the Map origin. Fingerprinted static assets keep their own cache policy. Do not cache an old entry document again at the external rewrite. A stale search can otherwise request positions from the previous edition.
