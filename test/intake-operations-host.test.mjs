@@ -853,6 +853,49 @@ test('flow v2 keeps local numbers across steps, independent counts and only clos
   assert.deepEqual(JSON.parse((await read('/flow')).body),data)
 })
 
+test('flow v3 keeps public edition counts, live additions and registry delivery independent',async t=>{
+  const at='2025-03-05T05:10:26Z',built='2025-03-05T00:31:20Z'
+  const release={built,observed:at,postings:2345011,boards:14321,added:11,sources:3}
+  const handoff={cut:'2025-03-04T23:00:00Z',status:'sent',forms:52,discoveries:3,waiting:8}
+  const good={version:3,at,started:at,state:'listening',release,handoff,
+    counts:{received:2,pending:1,review:0,map:1,mcp:0,postings:6},
+    recent:[{at,channel:'inbox',phase:'mapped',jobs:6,seconds:10,number:8,reason:'none'}]}
+  let data=good
+  const {read}=await report(t,options=>operationsHost({...options,flow:()=>data}),sample)
+  const [result,legacy]=await Promise.all([read('/flow',{headers:{'x-studio-flow':'3'}}),read('/flow')])
+  assert.equal(result.status,200)
+  assert.deepEqual(JSON.parse(result.body),good)
+  const {release:omitRelease,handoff:omitCut,...older}=good
+  assert.deepEqual(JSON.parse(legacy.body),{...older,version:2})
+  assert.equal(legacy.headers.vary,'X-Studio-Flow')
+  const next=flowSnapshot(good)
+  for(const key of ['release','handoff'])assert.notEqual(next[key],good[key])
+  for(const item of [{release:null},{handoff:null},{release:null,handoff:null},
+    {release:{...release,added:0,sources:0}},
+    {handoff:{...handoff,status:'check'}},{handoff:{...handoff,status:'empty',forms:0,discoveries:0}}]){
+    assert.deepEqual(flowSnapshot({...good,...item}),{...good,...item})
+  }
+  let touched=0
+  const touch=()=>{touched++;return 'hidden'}
+  const future='2025-03-05T05:10:27Z'
+  for(const patch of [
+    {release:undefined},{version:2},{version:4},{handoff:[]},{handoff:null,token:'hidden'},
+    {release:Object.defineProperty({...release},'observed',{get:touch})},
+    {handoff:new Proxy(handoff,{ownKeys:touch,get:touch})},
+    ...[{built:future},{observed:future},{observed:'2025-02-28T00:00:00Z'},{url:'hidden'},
+      {postings:0},{postings:10},{added:-1},{added:1},{sources:0},{boards:0},{boards:2},
+      {sources:1.5},{added:1e9+1},{built:'2025-02-29T13:00:00Z'}].map(x=>({release:{...release,...x}})),
+    ...[{cut:future},{cut:null},{status:'merged'},{status:'empty'},{forms:-1},{discoveries:'1'},
+      {waiting:1e9+1},{link:'hidden'}].map(x=>({handoff:{...handoff,...x}})),
+  ]){
+    data={...good,...patch}
+    const failed=await read('/flow')
+    assert.equal(failed.status,503)
+    assert.equal(failed.body.length,0)
+  }
+  assert.equal(touched,0)
+})
+
 test('only the operations assets and the private status projection are available',async t=>{
   let reads=0
   const {network,read}=await report(t,operationsHost,()=>{

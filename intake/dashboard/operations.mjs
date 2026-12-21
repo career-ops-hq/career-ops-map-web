@@ -155,18 +155,49 @@ const flowReasons=new Map(Object.entries({
   unavailable:'Página no disponible',unresolved:'Origen sin identificar',paused:'Lectura en pausa',
   receipt:'Recibo por verificar',operator:'Decisión del operador',policy:'Criterio de admisión',other:'Otro motivo'
 }))
+const handoffStates=new Map(Object.entries({
+  sent:'Lote enviado',check:'Envío por verificar',empty:'Sin envíos'
+}))
+
+// Both observations can predate the current reader. Null means missing
+// evidence, while an invalid record disqualifies the whole heartbeat.
+function flowRelease(value,at){
+  if(value===null)return null
+  if(!exact(value,['observed','built','postings','boards','added','sources']))return
+  const observed=utcSecond(value.observed),built=utcSecond(value.built)
+  if(!observed||!built||built>observed||observed>at)return
+  const {postings,boards,added,sources}=value
+  if(![postings,boards,added,sources].every(flowNumber)||!postings||!boards)return
+  if((sources===0)!==(added===0)||sources>added||added>postings||sources>boards)return
+  return {observed,built,postings,boards,added,sources}
+}
+
+function flowHandoff(value,at){
+  if(value===null)return null
+  if(!exact(value,['cut','status','forms','discoveries','waiting']))return
+  const cut=utcSecond(value.cut),{status,forms,discoveries,waiting}=value
+  if(!cut||cut>at||!handoffStates.has(status)||![forms,discoveries,waiting].every(flowNumber))return
+  // Deferred pages stay in the inbox even when the batch sent nothing.
+  if(status==='empty'&&(forms||discoveries))return
+  return {cut,status,forms,discoveries,waiting}
+}
 
 // A transition may share a second with another one. The counters may overlap
 // and the age of a page is independent of the current operator's uptime.
 function flowReading(value){
-  if(!exact(value,['version','at','started','state','counts','recent']))return
+  const root=['version','at','started','state','counts','recent']
+  if(value?.version===3)root.push('release','handoff')
+  if(!exact(value,root))return
   const {version,state,counts,recent}=value
-  if(version!==1&&version!==2)return
+  if(![1,2,3].includes(version))return
   const at=utcSecond(value.at),started=utcSecond(value.started)
   if(!at||!started||started>at||at>Date.now()||!flowStates.has(state))return
   if(!exact(counts,flowCounts)||!flowCounts.every(key=>flowNumber(counts[key]))||!studioList(recent,16))return
+  const release=version===3?flowRelease(value.release,at):null
+  const handoff=version===3?flowHandoff(value.handoff,at):null
+  if(release===undefined||handoff===undefined)return
   const keys=['at','channel','phase','seconds','jobs']
-  if(version===2)keys.push('number','reason')
+  if(version>=2)keys.push('number','reason')
   let previous=at
   const events=[]
   for(const entry of recent){
@@ -177,7 +208,7 @@ function flowReading(value){
     // History is a moving window. Only Studio can identify the same
     // submission across polls, and v1 gives us no such evidence.
     let label='',reason=''
-    if(version===2){
+    if(version>=2){
       const {number:id,reason:code}=entry
       if(!flowNumber(id)||id===0||!flowReasons.has(code))return
       label='Alta '+number(id)
@@ -186,7 +217,7 @@ function flowReading(value){
     events.push({time,label,reason,channel:flowChannels.get(channel),phase:flowPhases.get(phase),seconds,jobs})
     previous=time
   }
-  return {at,started,state,counts,events}
+  return {at,started,state,counts,events,release,handoff}
 }
 
 function publicClosing(value){
@@ -669,17 +700,24 @@ function readOptions(signal){
 
 function flowPanel(doc){
   const $=id=>doc.getElementById(id)
-  const panel=$('flow'),status=$('flow-state'),worker=$('studio-worker')
+  const panel=$('flow'),status=$('flow-state')
   const template=$('flow-event'),list=$('flow-recent'),empty=$('flow-empty')
   const details=$('flow-data'),beat=$('flow-at'),started=$('flow-started')
-  const original=worker.textContent
   const cells=flowCounts.map(key=>[key,$('flow-'+key)])
+  const delivery=['forms','discoveries','waiting'].map(key=>[key,$('flow-'+key)])
+  const totals=(jobs,boards)=>quantity(jobs,'oferta','ofertas')+' · '+quantity(boards,'portal','portales')
   const change=(node,text)=>{if(node.textContent!==text)node.textContent=text}
   const time=(node,value)=>{
-    if(node.dateTime!==(value?.toISOString()??''))stamp(node,value)
+    const iso=value?.toISOString()??''
+    if(node.dateTime===iso)return
+    if(node!==beat)return stamp(node,value)
+    if(value)beat.dateTime=iso
+    else beat.removeAttribute('datetime')
+    change(beat.firstElementChild,value?day(value):'')
+    change(beat.lastElementChild,value?'· '+clock(value):'')
   }
   const messages={
-    loading:'Consultando el lector…',unavailable:'Lector no disponible',stale:'Sin latido reciente · Datos desactualizados',
+    loading:'Consultando el lector…',unavailable:'Sin datos del lector',stale:'Sin latido reciente · Datos desactualizados',
     invalid:'Lectura no válida',error:'No se pudo consultar el lector'
   }
   return (data,state)=>{
@@ -688,11 +726,6 @@ function flowPanel(doc){
     if(panel.dataset.state!==state){
       panel.dataset.state=state
       change(status,flowStates.get(state)??messages[state]??'')
-      const active=flowStates.has(state)&&state!=='stopped'
-      const note=active?'El lector de altas funciona por separado de estos turnos.':
-        state==='stopped'?'El lector de altas está detenido.':
-        state==='unavailable'?'No hay un lector de altas disponible.':'Estos turnos son independientes del lector de altas.'
-      change(worker,state==='off'?original:'El Worker de Cloudflare es una prueba aparte. '+note)
     }
     time(beat,data?.at)
     time(started,data?.started)
@@ -715,6 +748,20 @@ function flowPanel(doc){
     change(empty,events.length?'':data?'Sin cambios recientes.':'Sin datos.')
     empty.toggleAttribute('hidden',!!events.length)
     details.toggleAttribute('hidden',!data)
+
+    // The release already includes its increment. Neither the reader's
+    // counts nor a delivery to the registry add to the public totals.
+    const release=data?.release,handoff=data?.handoff
+    change($('flow-release-total'),release?totals(release.postings,release.boards):'')
+    change($('flow-release-added'),release?totals(release.added,release.sources):'')
+    time($('flow-built'),release?.built)
+    time($('flow-observed'),release?.observed)
+    change($('flow-handoff-state'),handoff?handoffStates.get(handoff.status):'')
+    time($('flow-cut'),handoff?.cut)
+    for(const [key,cell] of delivery)change(cell,handoff?number(handoff[key]):'')
+    $('flow-release').toggleAttribute('hidden',!release)
+    $('flow-handoff').toggleAttribute('hidden',!handoff)
+    $('flow-context').toggleAttribute('hidden',!release&&!handoff)
   }
 }
 
@@ -760,7 +807,7 @@ function watchFlow(doc,read,enter){
       finish(request,null,'error')
     },10000)
     try{
-      const response=await read('/flow',readOptions(request.controller.signal))
+      const response=await read('/flow',{...readOptions(request.controller.signal),headers:{'X-Studio-Flow':'3'}})
       if(active!==request)return
       if(!response.ok)return finish(request,null,response.status===503?'unavailable':'error')
       const data=await response.json()
@@ -878,12 +925,22 @@ function sectionEntry(doc,refresh){
   const intent=new win.AbortController(),{signal}=intent
   const cancel=()=>intent.abort()
   win.addEventListener('hashchange',cancel,{signal})
-  win.addEventListener('scroll',cancel,{signal})
-  // The retry button may have focus after an unsuccessful first read.
-  doc.addEventListener('focusin',event=>{if(event.target!==refresh)cancel()},{signal})
+  // A native #studio jump can focus AND scroll the section while the
+  // journal above it is empty. At large text sizes it can even hit the
+  // bottom of the short page. Yield to actual input before retrying.
+  const nativeJump=()=>id==='studio'&&doc.activeElement===target
+  if(id==='studio'){
+    for(const event of ['pointerdown','touchstart','wheel','keydown']){
+      win.addEventListener(event,cancel,{capture:true,passive:true,signal})
+    }
+  }
+  win.addEventListener('scroll',()=>{if(!nativeJump())cancel()},{signal})
+  doc.addEventListener('focusin',event=>{
+    if(event.target!==refresh&&event.target!==target)cancel()
+  },{signal})
   return ()=>{
     if(signal.aborted)return
-    if(win.location?.hash!==hash||moved())return cancel()
+    if(win.location?.hash!==hash||moved()&&!nativeJump())return cancel()
     if(target.hidden||id==='studio'&&doc.visibilityState==='hidden')return
     cancel()
     target.scrollIntoView?.()

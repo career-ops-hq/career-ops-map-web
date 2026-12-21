@@ -180,7 +180,11 @@ dd{margin-top:.25rem;font-size:clamp(1.2rem,1.93vw,1.6rem);font-weight:610;lette
 #flow[data-state=retry] .tag,#flow[data-state=stale] .tag{color:var(--gold);background:#ffbf7312}
 #flow[data-state=error] .tag,#flow[data-state=invalid] .tag{color:var(--coral);background:#ffab9512}
 #flow-note,#flow-times,#flow-empty{margin-top:.4rem}
-#flow-times{display:flex;flex-wrap:wrap;gap:.2rem 1.5rem}
+#flow-times,.flow-dates{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1rem}
+/* Let the clock wrap as a unit and keep its place when the day changes. */
+#flow-times>span{max-width:100%}
+#flow-at>span{display:inline-block}
+#flow-at>span:first-child{width:6.75em}
 #flow-counts{
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7.4rem),1fr));
   align-items:end;gap:.65rem;padding-block:.85rem .55rem
@@ -202,6 +206,17 @@ dd{margin-top:.25rem;font-size:clamp(1.2rem,1.93vw,1.6rem);font-weight:610;lette
 .flow-number{font-weight:620;color:var(--text);background:#ffffff0b;border-radius:.3rem;padding-inline:.35rem}
 .flow-reason{flex-basis:100%;color:var(--gold)}
 .flow-number:empty,.flow-reason:empty{display:none}
+#flow-context{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr));
+  gap:.8rem 1.5rem;margin-block:.8rem .25rem
+}
+#flow-context>div{min-width:0;border-top:1px solid var(--line);padding-top:.75rem}
+#flow-context h3{font-size:1rem}
+#flow-context p{margin-top:.3rem}
+.flow-figure{font-weight:600;letter-spacing:-.02em}
+#flow-handoff dl{align-items:baseline;gap:.2rem 1rem;padding:.3rem 0 0}
+#flow-handoff dl>div{display:flex;flex:0 1 auto;flex-wrap:wrap;align-items:baseline;gap:0 .4rem}
+#flow-handoff dd{margin:0;font-size:.875rem;letter-spacing:normal;overflow-wrap:anywhere}
 #studio-source{margin-top:.65rem;text-wrap:pretty}
 #studio-worker{margin-top:.25rem;text-wrap:pretty}
 #studio-warning{margin:.65rem 0;color:var(--gold)}

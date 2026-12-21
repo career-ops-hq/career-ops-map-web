@@ -125,6 +125,19 @@ The private host can attach an optional `rehearsal` object to the verified compa
 
 Use the next start or the final elapsed time to derive each duration. Equal starts are valid at millisecond resolution. Keep the time before the first stage in the overall total. Send only these numbers and predefined stage names. The [screen](screen.mjs) hides the details if they are missing or inconsistent and clears them whenever the operator switches companies. [Screen tests](../../test/intake-dashboard-screen.test.mjs) cover old and new hosts, interrupted requests and rapid selection changes.
 
+### Read the private Studio counters
+
+The operations page can poll a private `/flow` route. It reads a local projection every five seconds while the page is visible. A stale heartbeat means the collector needs checking. The page never opens a provider connection or submits a board.
+
+| Signal | What the operator can infer |
+| --- | --- |
+| Reader heartbeat | When the Studio last reported its state. A recent heartbeat says nothing about the age of the job catalog. |
+| Public edition | `built` dates the base. `observed` dates the last successful public check. The total already includes the additional jobs and boards. |
+| Studio activity | These counters cover work since the collector started tracking submissions. Several submissions can refer to one board. The local number follows one submission through its most recent steps. |
+| Registry handoff | The cut reports notices sent for web and CLI links and for separately sourced discoveries, plus the number deferred. `check` requires reconciling an uncertain delivery before retrying. Admission, merge and service by the MCP require independent evidence. |
+
+The [host](operations-host.mjs) accepts legacy v1 counters and v2 numbered events. A current dashboard requests version 3 with `X-Studio-Flow: 3`. Tabs opened before the change still receive a v2 projection from the same observation. Version 3 retains the numbered events and requires two additional fields. Set `release` or `handoff` to `null` until the corresponding observation exists. Each date is an ISO UTC timestamp with second precision. The UI presents times in Madrid. Keep all URLs, free text, receipt capabilities, deployment IDs and filenames out of the projection. A rejected projection produces an empty 503 response. Never combine this route with the public job API.
+
 ## Distinguish the live editions from a rehearsal
 
 The optional `closing` object in [the operations report](operations-host.mjs) has its own clock. Validate the public website manifest and server status against their respective source receipts first. Set `sameEdition` only after comparing their catalog digests. Equal totals or timestamps alone cannot establish identity.

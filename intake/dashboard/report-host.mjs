@@ -42,8 +42,15 @@ export function reportHost(name,{network,port,observe,flow},project,flowProject)
     if(name==='operations'&&url==='/flow'&&typeof flow==='function'&&typeof flowProject==='function'){
       flowPending??=Promise.resolve().then(flow).then(flowProject).finally(()=>{flowPending=null})
       const sample=await flowPending
-      res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'})
-      return res.end(JSON.stringify(sample))
+      // An already open owner's tab knows only v2. Project first, then
+      // negotiate per request so concurrent readers share no mutable state.
+      let reply=sample
+      if(sample.version===3&&h['x-studio-flow']!=='3'){
+        const {at,started,state,counts,recent}=sample
+        reply={version:2,at,started,state,counts,recent}
+      }
+      res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Vary':'X-Studio-Flow'})
+      return res.end(JSON.stringify(reply))
     }
     if(url===api){
       // Concurrent views share one read. A failed sample is never memoized.

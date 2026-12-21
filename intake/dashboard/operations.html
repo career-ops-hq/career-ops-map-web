@@ -304,7 +304,7 @@
         <p id="flow-note" class="note">Cada 5 s · Horas de Madrid</p>
         <div id="flow-data" hidden>
           <p class="note" id="flow-times">
-            <span>Último latido <time id="flow-at"></time></span>
+            <span>Latido <time id="flow-at"><span></span> <span></span></time></span>
             <span>Cifras desde <time id="flow-started"></time></span>
           </p>
           <dl id="flow-counts" aria-label="Altas desde el inicio del lector" aria-describedby="flow-overlap">
@@ -322,16 +322,40 @@
           <p id="flow-empty" class="note"></p>
           <ol id="flow-recent" role="list"></ol>
         </div>
+        <div id="flow-context" hidden>
+          <div id="flow-release" role="group" aria-labelledby="flow-release-title" hidden>
+            <h3 id="flow-release-title">Edición pública</h3>
+            <p class="flow-figure" id="flow-release-total"></p>
+            <p class="note">Incremento incluido · <span id="flow-release-added"></span></p>
+            <p class="note flow-dates">
+              <span>Generada <time id="flow-built"></time></span>
+              <span>Observada <time id="flow-observed"></time></span>
+            </p>
+          </div>
+          <div id="flow-handoff" role="group" aria-labelledby="flow-handoff-title" hidden>
+            <h3 id="flow-handoff-title">Entrega de fuentes al registro</h3>
+            <p class="flow-dates">
+              <span class="flow-figure" id="flow-handoff-state"></span>
+              <span class="note">Cierre <time id="flow-cut"></time></span>
+            </p>
+            <dl aria-label="Páginas del cierre">
+              <div><dt>Web y CLI</dt><dd id="flow-forms"></dd></div>
+              <div><dt>Descubrimientos aparte</dt><dd id="flow-discoveries"></dd></div>
+              <div><dt>Diferidas en el buzón</dt><dd id="flow-waiting"></dd></div>
+            </dl>
+            <p class="note">El envío no confirma la integración ni la admisión de las fuentes.</p>
+          </div>
+        </div>
       </div>
       <div id="studio-journal" hidden>
         <div class="heading">
-          <h2 id="studio-heading">Últimos turnos del Studio</h2>
+          <h2 id="studio-heading">Historial de turnos del Studio</h2>
           <p id="studio-clock" hidden>Consulta <time id="studio-observed-at"></time> · Horas de Madrid</p>
         </div>
         <p id="studio-warning" role="status" hidden></p>
         <div id="studio-content" hidden>
-          <p id="studio-source">El Studio lee por turnos las propuestas web del buzón de <strong>Vercel Blob</strong> y las de <strong>GitHub</strong>.</p>
-          <p id="studio-worker" class="note">El Worker de Cloudflare es una prueba aparte. No hay un lector permanente en estos turnos.</p>
+          <p id="studio-source">Estos diarios del Studio recogen las lecturas por turnos de las propuestas web del buzón de <strong>Vercel Blob</strong> y de <strong>GitHub</strong>.</p>
+          <p id="studio-worker" class="note">Los turnos no indican el estado actual del Worker de Cloudflare.</p>
           <div id="studio-intake"></div>
           <details id="studio-earlier" hidden>
             <summary><span>Etapas anteriores de este turno</span></summary>

@@ -114,7 +114,7 @@ test('restored scrolling and other destinations take precedence over a delayed S
   }
 })
 
-test('intake identifies the actual inbox, the separate Worker test and the time of the local observation',async t=>{
+test('intake separates the inbox, historical Studio turns and the current Cloudflare Worker state',async t=>{
   const {$,all,section,reply,status,requests}=frame(t)
   await reply(report)
   assert.equal(status.dataset.state,'ready')
@@ -123,7 +123,8 @@ test('intake identifies the actual inbox, the separate Worker test and the time 
   assert.match($('#studio-observed-at').textContent,/5 jul.*2026.*00:32:10/)
   assert.match(section.textContent,/Consulta.*Madrid/s)
   assert.match($('#studio-source').textContent,/Studio.*por turnos.*propuestas web.*buzón.*Vercel Blob.*GitHub/s)
-  assert.match($('#studio-worker').textContent,/Worker.*Cloudflare.*prueba.*[Nn]o hay.*permanente/s)
+  assert.match($('#studio-worker').textContent,/turnos.*estado actual.*Worker de Cloudflare/s)
+  assert.doesNotMatch($('#studio-worker').textContent,/prueba aparte|[Nn]o hay.*permanente/s)
   assert.doesNotMatch(section.textContent,/publicado|publicadas|MCP público|procesos activos/i)
   assert.equal(section.querySelector('a,button,input,img,form,[style]'),null)
   const intake=$('#studio-intake')
