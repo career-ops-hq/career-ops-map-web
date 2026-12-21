@@ -31,10 +31,15 @@ function closingWords(progress,age,together=age-closingTiming.alone-closingTimin
   add.className='textLink'
   const status=node('div','','closingStatus')
   const catalog=node('span','')
+  // Let two dates wrap between the links. Moving a link to a second row
+  // can push the explorer button below a short viewport.
+  status.style.flexWrap='nowrap'
+  add.style.flexShrink='0'
+  catalog.style.textWrap='balance'
   status.append(add,catalog,$('.serviceStatus').cloneNode(true))
   function updateStamp(){
     if(!full?.meta?.built)return
-    catalog.textContent='Catalog · '+date(full.meta.built)
+    catalog.textContent=catalogStamp(full.meta,'Catalog · ')
     stamp.disconnect()
   }
   const stamp=new MutationObserver(updateStamp)

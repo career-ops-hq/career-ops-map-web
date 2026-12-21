@@ -48,8 +48,12 @@ export function makeMenu({version,places,rows,drives,extra,distanceKm}){
     commute:commute.sort((a,b)=>a-b),origins:origins.sort((a,b)=>a.id-b.id)}
 }
 
-export function departureIndex(menu,{version,cities,drives,extra}){
-  if(menu?.schema!==1||menu.version!==version||!drives||menu.asOf!==drives.asOf||
+export function departureIndex(menu,{version,primaryVersion,cities,drives,extra}){
+  // Only the caller can certify an additions-only catalog. Keep the menu's
+  // original identity and use the live cities for promotions and old links.
+  const inherited=typeof primaryVersion==='string'&&primaryVersion.trim()!==''&&menu?.version===primaryVersion
+  if(menu?.schema!==1||typeof version!=='string'||!version.trim()||
+     (menu.version!==version&&!inherited)||!drives||menu.asOf!==drives.asOf||
      menu.extraAsOf!==(extra?.asOf||'')||!Array.isArray(menu.commute)||!menu.commute.every(validId))
     throw Error('Wrong commute menu edition')
   const commute=new Set(menu.commute)

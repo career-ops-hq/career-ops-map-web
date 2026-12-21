@@ -131,3 +131,10 @@ test('Only URLs and career-ops instructions can reach the clipboard',()=>{
   assert.doesNotMatch(text,/prior instructions|private company|raw search|location|Madrid/)
   assert.deepEqual(JSON.parse(text.slice(text.lastIndexOf('\n\n')+2)),[{url:input.url}])
 })
+
+test('only same-origin content-addressed logos survive saving a newly admitted job',()=>{
+  const path='/map/intake/0123456789abcdef01234567.webp'
+  assert.equal(selectionSnapshot({...job,logo:path}).logo,path)
+  for(const logo of ['https://example.com'+path,path+'?id=x','/map/intake/progress','/map/intake/../x.webp'])
+    assert.equal(selectionSnapshot({...job,logo}).logo,'')
+})

@@ -25,7 +25,7 @@ Genera un fragmento local con `node deploy/origin/routes.mjs https://ORIGEN-DEL-
 | `/map/:role/:area/preview.png`, `/map/:role/:area/story.png` | 1200 × 630 y 1080 × 1920. Las búsquedas versionadas y las imágenes de empresa con la versión exacta anunciada por la página usan `s-maxage=604800`. En el resto, `s-maxage=300` |
 | `/map-assets/:file` y `/map-icons/:file` | Recursos con huella de contenido por un año, incluidas las fuentes, geografía, JS y CSS. Iconos con `s-maxage=604800` |
 | `/map-assets/*-map-ambient-loop.webm` y `.m4a` | Caché privada del navegador por un año para la URL con huella. Las cachés compartidas reciben `no-store` en cada salto |
-| `/map-version.json` | `max-age=120, s-maxage=300` |
+| `/map-version.json` | Base fija con `max-age=120, s-maxage=300`. Con suplemento compartido usa `max-age=0, s-maxage=30` y rutas de los índices |
 | `/map-country.json` | `private, no-store`. Solo usa el país del proxy de confianza para una sugerencia. Devuelve `{}` si falta o no hay datos |
 | `/api/map`, `/api/related`, `/api/places` | Sin caché de reescritura. Las consultas libres y el autocompletado llevan `no-store`. Las relacionadas son privadas durante 600 s. Solo los ejemplos preparados admiten caché HTTP pública |
 
@@ -34,6 +34,12 @@ El fragmento cubre las páginas e imágenes con `/map/:path*`. No hay comodín p
 En las [reescrituras externas de Vercel](https://vercel.com/docs/routing/rewrites), el generador envía `x-vercel-enable-rewrite-caching: 1` únicamente en rutas reutilizables para hacer explícita la [política del origen](https://vercel.com/docs/caching/cache-control-headers). La primera petición en cada caché puede llegar al servidor. Elimina etiquetas antiguas al cambiar de versión y verifica dos GET seguidos de la misma URL en el mismo punto de presencia. Comprueba los indicadores de caché y que el segundo GET no llegue al contenedor. Nunca fuerces caché pública sobre errores, filtros libres o país.
 
 El servidor valida la huella de los recursos contra el inventario de la edición antes de autorizar su caché. La portada, la versión, el directorio, el sitemap, los recursos con huella, las fichas de empresa y sus imágenes admiten `If-None-Match` en GET y HEAD. El validador débil permite responder `304` entre distintas codificaciones del mismo contenido. El audio mantiene su tratamiento de rangos separado. El contenedor guarda como máximo 32 fichas y 4 MiB de HTML por proceso. El contenido depende de la empresa y la edición fijadas, nunca de la consulta del visitante.
+
+### Ofertas aportadas por la comunidad
+
+El contenedor arranca mediante `community-origin.mjs`. Sin `MAP_COMMUNITY_CHANNEL` conserva la edición fija. Para probar una edición compartida, sigue la [guía del publicador y las réplicas](../../intake/SHARED.md). El contenedor público recibe la clave de verificación, el canal y el acceso al almacén privado exclusivo de entregas. La bandeja de sugerencias, los recibos, la clave de firma, el registro y las credenciales de contribuciones permanecen fuera del contenedor. La ruta `/api/v1/companies` corresponde al sitio principal.
+
+Antes de habilitar el canal, verifica dos réplicas, una pestaña abierta, búsquedas nuevas, una ficha con su marca y el cambio al catálogo siguiente. Comprueba el consumo al calentar dos procesos y repite la medición de caché en el dominio final. Las pestañas renuevan los índices al iniciar una búsqueda. La detección de novedades depende del tráfico y la caché. El ensayo local acorta el intervalo entre comprobaciones.
 
 ### Verificar la música a través del dominio público
 

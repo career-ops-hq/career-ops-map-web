@@ -89,7 +89,16 @@ export function homeHead(origin,meta,cover){
   const name=links.mapTitle(meta.total)
   return socialHead(origin+'/map',new URL(cover,origin).href,
     'The shared map of who’s hiring.', 'Built by the people looking. '+volume+' from employers’ job boards. Companies use AI to shortlist candidates. Who makes your shortlist?',name)+
-    pageGraph(origin,{path:'/map',name,description:mapDescription(meta),modified:meta.built})
+    pageGraph(origin,{path:'/map',name,description:mapDescription(meta),modified:meta.asOf??meta.built})
+}
+
+// Never imply that accepting one new board refreshed every existing posting.
+// Both timestamps are normalized to UTC by the catalog reader.
+export function catalogStamp(meta){
+  const base=meta.built.slice(0,10),last=(meta.asOf??meta.built).slice(0,10)
+  const added=last!==base
+  const label=added?'Base '+base+' · Additions through '+last:'Catalog '+base
+  return {last,added,label}
 }
 
 export function mapHead(url,origin,data,filters){
@@ -104,7 +113,7 @@ export function mapHead(url,origin,data,filters){
     :comparison?role+mode+' · '+comparison.map(c=>c.name+' '+c.n.toLocaleString('en-US')).join(' vs ')
     :role+' · '+area+mode+' · '+links.jobCountText(matches,filters.remote&&!filters.from)
   const desc=[filters.from?'Remote from '+filters.from:'',filters.since?'New since '+new Date(Number(filters.since)*1000).toISOString().slice(0,10):'',filters.remote?'Remote':'',filters.week?'Posted in 7 days':'',filters.scope?'Title only':'',
-    'Catalog '+meta.built.slice(0,10),'What about your profession?'].filter(Boolean).join(' · ')
+    catalogStamp(meta).label,'What about your profession?'].filter(Boolean).join(' · ')
   // Campaign parameters describe the referral, not the content. The image URL pins
   // the active edition even on an unversioned page.
   const canonical=new URL(url)

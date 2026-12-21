@@ -9,7 +9,7 @@ import {setImmediate as flush} from 'node:timers/promises'
 const source=['links','data'].map(name=>read(new URL('../public/'+name+'.js',import.meta.url),'utf8')).join('\n;\n')
 function client(fetch=assert.fail,config={},clock=Date){
   const document={getElementById:()=>({textContent:JSON.stringify(config)})}
-  return runInNewContext(source+'\n;({mapData,sharedRead,expandCounts,tabResults,placeIndexes,mapRequests,rememberMarket})',
+  return runInNewContext(source+'\n;({mapConfig,mapData,sharedRead,expandCounts,tabResults,placeIndexes,mapRequests,rememberMarket})',
     {document,URLSearchParams,fetch,AbortController,Date:clock})
 }
 
@@ -99,6 +99,45 @@ test('the last reader aborts the fetch and failures never poison a later retry',
   assert.equal(mapRequests.size,0)
   await assert.rejects(sharedRead('later',null,()=>{throw Error('offline')}),/offline/)
   assert.equal(await sharedRead('later',null,async()=>123),123)
+})
+
+test('cancellation while waiting for the dictionary wins even over an embedded hit',async()=>{
+  const {mapData,mapConfig}=client(assert.fail,{version:'spring',initial:{'q=seed':{matches:3}}})
+  const pending=Promise.withResolvers(),controller=new AbortController()
+  mapConfig.checkingIndex=pending.promise
+  const request=mapData({q:'seed'},controller.signal)
+  controller.abort()
+  pending.resolve()
+  await assert.rejects(request,{name:'AbortError'})
+})
+
+test('a late refusal of a cancelled transport cannot block the next search',async()=>{
+  const pending=Promise.withResolvers(),controller=new AbortController(),calls=[]
+  const {mapData}=client(async(path,{body})=>{
+    calls.push(new URLSearchParams(body).get('q'))
+    return calls.length===1?pending.promise:{ok:true,json:async()=>({matches:3})}
+  },{version:'spring'})
+  const first=mapData({q:'abandoned'},controller.signal)
+  await flush()
+  controller.abort()
+  await assert.rejects(first,{name:'AbortError'})
+  pending.resolve(new Response('',{status:503,headers:{'Retry-After':'60'}}))
+  await flush()
+  assert.equal((await mapData({q:'garden'})).matches,3)
+  assert.deepEqual(calls,['abandoned','garden'])
+})
+
+test('a job from another snapshot cannot use the open edition or its cached rows',async()=>{
+  let calls=0
+  const {mapData}=client(async()=>{
+    calls++
+    return {ok:true,json:async()=>({matches:1})}
+  },{version:'spring',initial:{'job=4&v=winter':{job:{id:4}}}})
+  await assert.rejects(mapData({job:4,v:'winter'}),/catalog-changed/)
+  await assert.rejects(mapData({job:4}),/catalog-changed/)
+  assert.equal(calls,0)
+  assert.equal((await mapData({job:4,v:'spring'})).matches,1)
+  assert.equal(calls,1)
 })
 
 test('story lights can reuse a full city list but never truncate the explorer cache',async()=>{
@@ -322,4 +361,22 @@ test('incompatible commute summaries cannot join two road editions or mislabel a
     await assert.rejects(mapData({country:'US',city:10,drive:60}),/catalog-changed/)
     assert.equal(tabResults.size,1)
   }
+})
+
+test('a submitted story search after a live addition uses the new edition even with the dialog closed',async()=>{
+  const requests=[]
+  const {mapData,tabResults}=client(async(path,{body})=>{
+    const params=new URLSearchParams(body)
+    assert.equal(path,'/api/map')
+    assert.equal(params.get('snapshot'),'new')
+    assert.equal(params.has('compact'),false)
+    requests.push(params)
+    return {ok:true,json:async()=>({matches:18})}
+  },{version:'old',initial:{'q=studio':{matches:0}},newIndex:{version:'new'}})
+  for(const query of [{q:'studio'},{q:'studio',country:'ES'},{q:'studio',cities:'world',pulses:1}]){
+    const data=await mapData(query,undefined,false,true)
+    assert.equal(data.matches,18)
+  }
+  assert.equal(requests.length,3)
+  assert.equal(tabResults.size,0)
 })

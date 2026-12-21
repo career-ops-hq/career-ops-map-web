@@ -4,6 +4,7 @@ import {cachePath} from './map-cache.mjs'
 import {atomic,digest} from './artifacts.mjs'
 import {existsSync,readFileSync,mkdirSync} from 'node:fs'
 import {cityDB,meta,search,popularTitles,coords} from './catalog.mjs'
+import {mapEdition} from './map-edition.mjs'
 import links from './public/links.js'
 
 // Kept for older build scripts. New callers that only need file utilities
@@ -72,7 +73,11 @@ function generate(){
 // Production builds generate this offline. Local previews may build on the
 // first start after a catalog or query change. Never rebuild on a page view.
 export function snapshot(){
-  const code=['search-columns.mjs','search-results.mjs','search-ranking.mjs','search-geography.mjs','search-summary.mjs','entity-filters.mjs','filters.mjs','catalog.mjs','locations.mjs','snapshot.mjs','public/links.js','data/countries.csv']
+  // Only the presenting worker uses these examples once at launch. A
+  // separate multi-megabyte world cache per short-lived addition would
+  // cost more disk space than the new employer's actual posting index.
+  if(mapEdition().supplement)return generate()
+  const code=['search-columns.mjs','search-parts.mjs','search-results.mjs','search-ranking.mjs','search-geography.mjs','search-summary.mjs','entity-filters.mjs','filters.mjs','catalog.mjs','locations.mjs','snapshot.mjs','public/links.js','data/countries.csv']
   if(existsSync('data/prepared/rechecks.json'))code.push('data/prepared/rechecks.json')
   const revision=digest(JSON.stringify([meta,...code.map(file=>digest(readFileSync(file)))]))
   mkdirSync(cachePath('prepared'),{recursive:true})

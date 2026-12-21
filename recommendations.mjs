@@ -1,6 +1,7 @@
 import {cachePath} from './map-cache.mjs'
 // Both rankings use only public title and location fields. No device or CV data.
 import {createHash,randomUUID} from 'node:crypto'
+import {partsOf,byCard} from './search-parts.mjs'
 import {mapEdition} from './map-edition.mjs'
 import {existsSync,readFileSync as read,writeFileSync as write,renameSync,mkdirSync,statSync} from 'node:fs'
 
@@ -114,12 +115,12 @@ export function relatedJobs(db,readJob,id){
   const cities=new Set(source.cities)
   const countries=new Set(source.geo.split(' ').filter(Boolean))
   const ranked=new Map()
-  const fetch=db.prepare(`select c.rowid as id,c.title,c.company,c.url,c.location,f.day,f.geo,f.remote
+  const matches=partsOf(db).map(part=>part.prepare(`select c.rowid as id,c.title,c.company,c.url,c.location,f.day,f.geo,f.remote
     from (select rowid as id from words where words match ? limit 240) w
-    join card c on c.rowid=w.id join facts f on f.rowid=w.id`)
+    join card c on c.rowid=w.id join facts f on f.rowid=w.id`))
   const token=t=>'title:"'+t+'"'
   function consider(list){
-    for(const r of fetch.iterate(list.map(token).join(' AND '))){
+    for(const fetch of matches)for(const r of fetch.iterate(list.map(token).join(' AND '))){
       if(r.id===id||r.url===source.url||r.day>365||!r.company||!/^https:\/\//.test(r.url)||test.test(r.title.trim())||ranked.has(r.id))continue
       const seniority=level(r.title)
       if(experience&&seniority&&experience!==seniority)continue
@@ -142,7 +143,7 @@ export function relatedJobs(db,readJob,id){
   }
   const order=(a,b)=>b.score-a.score||a.id-b.id
   const best=[...ranked.values()].sort(order).slice(0,36)
-  const locals=db.prepare('select city from cities.links where card=?')
+  const locals=byCard(db,'select city from cities.links where card=?')
   if(cities.size)for(const r of best)if(r.country&&locals.all(r.id).some(p=>cities.has(p.city))){r.city=true;r.score+=.24}
   const urls=new Set(),names=new Set(),cards=[]
   for(const r of best.sort(order)){

@@ -1,3 +1,5 @@
+import {byCard,supplemental,partsOf} from './search-parts.mjs'
+import {companyKey} from './filters.mjs'
 import {lru} from './lru.mjs'
 import {normalizedTitle,trainingTitle} from './search-columns.mjs'
 
@@ -20,16 +22,24 @@ function chronological(ids,{day,ages}){
 
 // Ask FTS for compact integer batches instead of constructing a JavaScript
 // object for each hit. Only the ten winning cards cross the detail boundary.
-export function readIds(db,{sql,args}){
-  const stmt=db.prepare('with hits(id) as ('+sql+') select json_group_array(id) ids from hits')
-  return JSON.parse(stmt.get(...args).ids)
+export function readIds(db,{sql,args,global=false}){
+  const batch='with hits(id) as ('+sql+') select json_group_array(id) ids from hits'
+  const first=JSON.parse(db.prepare(batch).get(...args).ids)
+  const extra=supplemental(db)
+  // A precomputed JSON list (e.g. C++) already spans the entire edition.
+  // All other selects are backed by at least one local index, so the two
+  // disjoint ranges retain the same order as one full FTS query.
+  if(!extra||global)return first
+  return first.concat(JSON.parse(extra.db.prepare(batch).get(...args).ids))
 }
 // SQLite trim and NOCASE ignore ASCII spaces and ASCII case, respectively.
 const fold=text=>text.replace(/[A-Z]/g,c=>c.toLowerCase())
 
 export function ranker(db,columns){
-  const title=db.prepare('select trim(title) as raw,title from card where rowid=?')
-  const allByDate=db.prepare('select rowid id from facts order by day asc nulls last,rowid limit 10 offset ?')
+  const title=byCard(db,'select trim(title) as raw,title from card where rowid=?')
+  const allByDate=db.prepare(supplemental(db)?
+    'select rowid id,day from facts union all select rowid id,day from additions.facts order by day asc nulls last,id limit 10 offset ?':
+    'select rowid id from facts order by day asc nulls last,rowid limit 10 offset ?')
   const probes=lru(30,4*1024*1024)
   const sorted=lru(12,8*1024*1024)
   // The selection and region caches own the input arrays. A weak mapping
@@ -37,11 +47,24 @@ export function ranker(db,columns){
   // Only the sorted copy counts toward this independent 8 MiB budget.
   const sortKeys=new WeakMap()
   // Reused within one synchronous worker. 0 = other field, 1 = title
-  // phrase, 2 = already emitted, 3 = all title terms.
+  // phrase, 2 = already emitted, 3 = all title terms, 4 = exact employer.
   const flags=new Uint8Array(columns.day.length)
-  const byPriority=db.prepare(`select card.rowid id,card.*,facts.geo from json_each(?) j
-    cross join card on card.rowid=j.value join facts on facts.rowid=card.rowid order by j.key`)
-  const byDate=db.prepare(`select card.rowid id,card.*,facts.geo from json_each(?) j
+  // At most ten ids. Restore the page order across both indexes after
+  // selection and ranking, never paginate the two parts independently.
+  function details(sql,priority=false){
+    const statements=partsOf(db).map(part=>part.prepare(sql))
+    if(statements.length===1)return statements[0]
+    return {all(json){
+      const ids=JSON.parse(json)
+      const rows=statements.flatMap(stmt=>stmt.all(json))
+      return rows.sort(priority?
+        (a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id):
+        (a,b)=>columns.day[a.id]-columns.day[b.id]||a.id-b.id)
+    }}
+  }
+  const byPriority=details(`select card.rowid id,card.*,facts.geo from json_each(?) j
+    cross join card on card.rowid=j.value join facts on facts.rowid=card.rowid order by j.key`,true)
+  const byDate=details(`select card.rowid id,card.*,facts.geo from json_each(?) j
     cross join card on card.rowid=j.value join facts on facts.rowid=card.rowid order by posted desc,id`)
   // Only global probes may be cached by expression. A one-letter FTS
   // token can cover tens of thousands of titles even when punctuation
@@ -56,6 +79,7 @@ export function ranker(db,columns){
       probes.put(expr,ids,ids.byteLength)
     }
     for(const id of ids)if(!flags[id])flags[id]=level
+    return ids.length>0
   }
   // Common terms can produce hundreds of thousands of hits. The best
   // tier is an exact title, already in date order. If a small number of
@@ -178,6 +202,17 @@ export function ranker(db,columns){
       mark(queries.map(x=>'('+x.title+')').join(' OR '),3,subset)
       for(const id of ordered){
         if(flags[id]===3)result.push(id)
+        if(result.length>=end)return result
+      }
+    }
+    // Only complete free text can promote a company within the last tier.
+    // Probe its indexed name once across both parts, then keep the filtered
+    // date order. A miss needs no extra pass over a broad selection.
+    const freeText=queries.length===1&&!roles&&first.expr!==first.title
+    if(freeText&&!first.suffix&&!first.text.includes('*')&&
+       ordered.length-result.length>1&&mark('tags:'+companyKey(first.text),4)){
+      for(const id of ordered){
+        if(flags[id]===4)result.push(id)
         if(result.length>=end)return result
       }
     }

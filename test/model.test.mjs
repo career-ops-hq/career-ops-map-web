@@ -90,3 +90,11 @@ test('one fast tap does not restart the remote preview for every following chara
   assert.equal(gap(480),340)
   assert.equal(gap(465),674)
 })
+
+test('invite contributions only for an unresolved possible company',()=>{
+  for(const name of ['Demosierra','Demo Sierra','demosierra labs','Orbital Health'])
+    assert.equal(model.companyHint(name,rows),true,name)
+  for(const name of ['Santander','Banco Santander, S.A.','Data engineer','Madrid','C++','C#',
+    'camarero en el centro','Barista en Utrera','product designer','Remote','busco trabajo','a very long query about jobs'])
+    assert.equal(model.companyHint(name,rows),false,name)
+})

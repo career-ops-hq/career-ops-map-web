@@ -3,14 +3,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import links from '../public/links.js'
-import {homeHead,jobVolume,mapHead} from '../sharing.mjs'
+import {catalogStamp,homeHead,jobVolume,mapHead} from '../sharing.mjs'
 
-test('display posting totals without rounding up or counting distinct addresses',()=>{
+test('only show an additional day when supplemental postings cross midnight UTC',()=>{
+  const built='2026-03-10T23:10:00Z',asOf='2026-03-11T00:02:00.000Z'
+  assert.deepEqual(catalogStamp({built}),{last:'2026-03-10',added:false,label:'Catalog 2026-03-10'})
+  assert.deepEqual(catalogStamp({built,asOf:'2026-03-10T23:59:59Z'}),catalogStamp({built}))
+  assert.deepEqual(catalogStamp({built,asOf}),{
+    last:'2026-03-11',added:true,label:'Base 2026-03-10 · Additions through 2026-03-11'
+  })
+  const head=homeHead('https://example.org',{built,asOf,total:12345,version:'test'},'/cover.png')
+  assert(head.includes('"dateModified":"'+asOf+'"'))
+})
+
+test('show two rounded decimals in millions using postings rather than distinct addresses',()=>{
   for(const [total,number,short] of [
     [8832,'8,832','8,832'],[999999,'999,999','999,999'],
-    [1000000,'1 million','1M'],[2393909,'2.39 million','2.39M'],
-    [2446149,'2.44 million','2.44M'],[2499999,'2.49 million','2.49M'],
-    [2500000,'2.5 million','2.5M']
+    [1000000,'1.00 million','1.00M'],[2393909,'2.39 million','2.39M'],
+    [2444999,'2.44 million','2.44M'],[2445000,'2.45 million','2.45M'],
+    [2445610,'2.45 million','2.45M'],[2446149,'2.45 million','2.45M'],
+    [2499999,'2.50 million','2.50M'],[2500000,'2.50 million','2.50M']
   ]){
     const meta={total,unique:total-4000,version:'test'}
     assert.equal(links.postingCount(total,true),short)

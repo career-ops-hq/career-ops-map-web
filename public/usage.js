@@ -69,6 +69,8 @@ const searchCounts=(()=>{
     const note=document.createElement('span')
     note.className='countsInfo'
     note.textContent='The map can count searches by category, results and response time in weekly groups of five or more. These counts exclude typed text, IP addresses and visitor IDs.'
+    if(document.querySelector('meta[name="company-progress"][data-counts="1"]'))
+      note.append(' This map also counts company links sent, additions confirmed in the form and views of jobs added by the community. These totals exclude company names and links.')
     if(publicMap)note.append(' Separately, Vercel Web Analytics estimates daily visitors. It counts a page view for /map without your search, filters or shortlist.')
     // Link to the public explanation beside every copy of the setting.
     // The destination is static. Never send the search or the current URL.

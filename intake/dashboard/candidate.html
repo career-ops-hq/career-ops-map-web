@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100f0e">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Edición candidata · career-ops</title>
+  <link rel="icon" href="/favicon.png">
+  <link rel="preload" href="/candidata/sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/candidata/release.css">
+  <link rel="stylesheet" href="/candidata/screen.css">
+  <script type="module" src="/candidata/screen.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <h1><img src="/candidata/mark.svg" width="32" height="32" alt="">career-ops <span>/ Map</span></h1>
+      <nav aria-label="Acciones de la candidata">
+        <a href="/candidata/recorrido">Cómo funciona</a>
+        <a href="/candidata/panel">Panel de altas</a>
+        <button id="review" type="button" disabled>Probar una empresa <span aria-hidden="true">→</span></button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="report" aria-busy="true"><p>Cargando las comprobaciones…</p></div>
+    <section class="context" aria-labelledby="origin">
+      <h2 id="origin">Qué se ha comprobado</h2>
+      <p id="description"></p>
+      <p>La ficha y las ofertas de cada empresa se han contrastado con el MCP de prueba. Puedes repetir una búsqueda con «Probar una empresa». Los tiempos de la tabla miden la lectura de cada portal. Las tandas incluyen portales que requieren revisión.</p>
+      <p>La fecha de la edición indica cuándo se reunieron los datos. Cada portal puede tener una fecha de lectura distinta.</p>
+      <p id="stamp"></p>
+    </section>
+  </main>
+  <dialog aria-labelledby="preview-title">
+    <div class="preview-head">
+      <h2 id="preview-title">Probar una empresa</h2>
+      <button id="close" type="button" aria-label="Cerrar">×</button>
+    </div>
+    <form>
+      <label for="company">Empresa del lote</label>
+      <div class="query">
+        <select id="company"></select>
+        <button type="submit">Consultar ahora</button>
+      </div>
+    </form>
+    <div class="compare">
+      <div><h3>Map</h3><strong id="mapcount">—</strong></div>
+      <div><h3>MCP local</h3><strong id="mcpcount">—</strong></div>
+      <a id="open" target="_blank" rel="noopener noreferrer" hidden>Abrir la ficha ↗</a>
+    </div>
+    <p role="status" id="feedback"></p>
+    <details id="rehearsal" hidden>
+      <summary>Cómo se incorporó · <span></span></summary>
+      <p>La web y la CLI enviaron dos solicitudes para una sola empresa. Dos lectores del mapa verificaron el suplemento de prueba.</p>
+      <table>
+        <caption>Desde la recepción · Total <span></span></caption>
+        <thead>
+          <tr><th scope="col">Paso</th><th scope="col">Inicio</th><th scope="col">Duración</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <p>El ensayo partió de una lectura guardada. No incluye la descarga de ofertas del proveedor, la del logo ni la publicación en el MCP oficial. La consulta en vivo al MCP privado se hace aparte.</p>
+    </details>
+    <ol id="jobs" aria-label="Ofertas verificadas en ambas búsquedas"></ol>
+  </dialog>
+</body>
+</html>

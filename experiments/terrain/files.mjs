@@ -102,10 +102,10 @@ if(atlas&&(!urbanEdition||!drives||(atlas.extra&&!extraDrives)||
   drives.files.size+(extraDrives?.files.size||0)!==atlas.counts.networks))
   throw Error('Incomplete atlas release')
 export const drivingFor=place=>place?.originOnly?extraDrives:drives
-export function loadDepartures(cities,version){
+export function loadDepartures(cities,version,{primaryVersion}={}){
   const menuFile=atlas?atlas.menu:process.env.MAP_COMMUTE_MENU
   const result=drives&&optional(menuFile,
-    menu=>departureIndex(menu,{cities,version,drives,extra:extraDrives}),'commute menu')
+    menu=>departureIndex(menu,{cities,version,primaryVersion,drives,extra:extraDrives}),'commute menu')
   if(atlas?.menu&&!result)throw Error('Departure menu does not match the catalog')
   return result
 }

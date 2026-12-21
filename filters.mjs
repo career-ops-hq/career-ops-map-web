@@ -97,5 +97,7 @@ export function matching(expr,extra,spellings){
   }
   // Every branch emits one row per card. UNION and INTERSECT deduplicate
   // combined employers. Explicit order makes the rowid tie-break portable.
-  return {sql:queries.length?queries.join(' intersect ')+' order by 1':'',args}
+  // A precomputed literal with no other SQL term already contains every
+  // matching id in this edition, including the supplemental range.
+  return {sql:queries.length?queries.join(' intersect ')+' order by 1':'',args,global:!!indexed&&queries.length===1}
 }

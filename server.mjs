@@ -19,7 +19,7 @@ import {searchForm} from './search-request.mjs'
 import {sendAudio} from './media.mjs'
 import links from './public/links.js'
 import {compactFor,searchService} from './search-service.mjs'
-import {cityDB,meta,identities,migrateShare} from './catalog.mjs'
+import {cityDB,meta,identities,searchCompany,migrateShare} from './catalog.mjs'
 import http from 'node:http'
 import {isIP} from 'node:net'
 import {projectStars,withStars} from './project-stars.mjs'
@@ -31,7 +31,9 @@ const port=container?.port??Number(process.argv[2]||3211)
 // Private URLs may opt into comparison builds. A configured public origin always
 // serves the release selected at bundle preparation.
 const trial=!site&&(port===3296||process.argv.includes('--story-trial'))
-const published=loadSite({trial,classic:trial&&process.argv.includes('--classic-search')})
+const reuse=!site&&trial&&process.env.MAP_INTAKE_SUPERVISED==='1'?
+  (await import('./intake/presentation.mjs')).sessionPresentation():undefined
+const published=loadSite({trial,classic:trial&&process.argv.includes('--classic-search'),reuse})
 // Resolve the optional point of departure outside the worker. Only the
 // validated centre and its small travel table cross the thread boundary.
 const sharedPlaces=departures||cityDB
@@ -42,6 +44,18 @@ function travelData(id){
   return {start,departure,table,times:table?.from(start,cityDB.place)}
 }
 const stars=container&&site==='https://career-ops.org'&&process.env.MAP_LIVE_STARS==='1'?projectStars():undefined
+// A public replica can advertise new dictionaries. This marker grants
+// no access to the private submission or progress endpoints.
+const sharedEditions=container&&!!process.env.MAP_COMMUNITY_CHANNEL
+if(sharedEditions){
+  const page=published.page
+  // Only the form host handles private receipts. Search replicas carry an
+  // opt-in routing hint and have no permission to read the inbox or queue.
+  const channel=process.env.MAP_COMMUNITY_CHANNEL
+  const receipts=['preview','production'].includes(channel)&&process.env.MAP_INTAKE_RECEIPTS==='1'
+    ?'<meta name="company-receipts" content="v1">'+(channel==='production'?'<meta name="company-receipt-api" content="host">':''):''
+  published.page=(...args)=>page(...args).replace('</head>','<meta name="map-editions" content="1">'+receipts+'</head>')
+}
 const documents=container&&publicDocuments(published,site,meta,stars)
 const companyDocument=container&&companyDocuments(published,site,stars)
 const samples='data/logos/gallery-'+Date.parse(meta.built)+'.json'
@@ -84,7 +98,12 @@ const tailnet=process.argv[3]==='--tailscale'
 const {listen,name}=await previewAddress(port,tailnet)
 // At the public origin this route stays on the main website. Local servers
 // forward the very same submit. The synthetic offline demo has no inbox.
-const submitCompany=!site&&!process.argv.includes('--offline-demo')?
+// Opt in only on the private publisher. A missing or unreadable local
+// directory must not silently forward a trial submission to the live inbox.
+const intakePublisher=process.env.MAP_INTAKE_DIR&&!site&&!process.argv.includes('--offline-demo')?
+  await (await import('./intake/local.mjs')).localPublisher({published,searches,version:meta.version}):null
+const intakeRoutes=intakePublisher?(await import('./intake/http.mjs')).companyRoutes(intakePublisher):null
+const submitCompany=!intakeRoutes&&!site&&!process.argv.includes('--offline-demo')?
   (await import('./preview-companies.mjs')).companyRelay():null
 const allowedHosts=new Set([listen+':'+port,name+':'+port])
 if(api)allowedHosts.add(new URL(api).host)
@@ -148,6 +167,7 @@ export async function serveMap(req,res){
   res.setHeader('Content-Security-Policy',policy)
   if(site&&!container)res.setHeader('Access-Control-Allow-Origin',site)
   if(!(container?.hosts??allowedHosts).has(req.headers.host)||(tailnet&&!isPrivatePeer(req.socket.remoteAddress))){res.writeHead(403);return res.end()}
+  if(intakeRoutes&&(req.url.startsWith('/map/intake/')||req.url==='/api/v1/companies'))return intakeRoutes(req,res)
   if(req.url==='/api/v1/companies'&&submitCompany)return submitCompany(req,res)
   const form=req.method==='POST'&&(req.url==='/api/map'||req.url==='/api/places')
   if(!form&&!['GET','HEAD'].includes(req.method)){res.writeHead(405);return res.end()}
@@ -171,14 +191,18 @@ export async function serveMap(req,res){
     }
     // The CDN only gets reusable documents on this explicit path. Keep arbitrary
     // shares, private country hints and user-entered search parameters out.
-    function documentHeaders(index=true){
-      res.setHeader('Cache-Control',publicPage)
-      res.setHeader('CDN-Cache-Control','public, max-age=300, stale-while-revalidate=60')
+    function documentHeaders(index,html){
+      // A landing page pins the IDs for a whole browsing session. Bound
+      // HTML age when new jobs can arrive between daily builds. Static
+      // resources and the sitemap keep their existing cache policies.
+      const live=html&&sharedEditions&&process.env.MAP_INTAKE_RECEIPTS==='1'
+      res.setHeader('Cache-Control',live?'public, max-age=0, s-maxage=15':publicPage)
+      res.setHeader('CDN-Cache-Control',live?'public, max-age=15':'public, max-age=300, stale-while-revalidate=60')
       res.setHeader('Vercel-Cache-Tag','map-'+meta.version)
       if(index)res.setHeader('X-Robots-Tag','index, follow')
     }
     function sendDocument(doc,type='text/html; charset=utf-8'){
-      documentHeaders(doc.index)
+      documentHeaders(doc.index!==false,type.startsWith('text/html'))
       return send(req,res,doc.bytes,type,undefined,doc.hash)
     }
     // Only a local reverse proxy configured to overwrite X-Real-IP may opt in.
@@ -210,6 +234,13 @@ export async function serveMap(req,res){
         res.setHeader('CDN-Cache-Control',immutable)
       }
       return await send(req,res,undefined,mime[ext],asset,hash)
+    }
+    // Another tab can still hold an immutable profile URL after a late
+    // brand kit is ready. Let the usual edition recovery run on the next
+    // deliberate navigation, even if the jobs haven't changed.
+    if((intakePublisher||sharedEditions)&&/^\/map-assets\/[a-f0-9]{24}-(?:companies|company-files|company|community)\.json$/.test(asset)){
+      res.writeHead(410,{'Cache-Control':'private, no-store'})
+      return res.end('Company directory changed')
     }
     if(container&&url.pathname.startsWith('/map-assets/')){
       res.writeHead(404)
@@ -251,6 +282,17 @@ export async function serveMap(req,res){
       return await sendDocument(documents.sitemap,'application/xml; charset=utf-8')
     }
     if(url.pathname==='/map-version.json'){
+      if(intakePublisher||sharedEditions){
+        // No receipt or submitted name is needed to discover a new index.
+        // Cache the public, anonymous version hint briefly at the edge.
+        // A publisher can request a bounded freshness check. An ordinary
+        // browser shares the cached hint and cannot select a specific build.
+        const ttl=req.url==='/map-version.json?sync=1'?3:process.env.MAP_INTAKE_RECEIPTS==='1'?10:30
+        res.setHeader('Cache-Control',sharedEditions?'public, max-age=0, s-maxage='+ttl:'private, no-store')
+        return await send(req,res,JSON.stringify({version:meta.version,
+          entities:published.entityIndex||published.preview?.entityIndex,companies:published.companies.file,
+          community:sharedEditions?(published.community??null):undefined}),'application/json')
+      }
       res.setHeader('Cache-Control',container?'public, max-age=120, s-maxage=300':publicPage)
       if(container)return await send(req,res,documents.version.bytes,'application/json',undefined,documents.version.hash)
       return await send(req,res,JSON.stringify({version:meta.version}),'application/json')
@@ -264,6 +306,8 @@ export async function serveMap(req,res){
     // Navigating back to the story from a shared search reuses this document.
     async function mapPage(html){
       label?.('page')
+      if(intakeRoutes)html=html.replace('</head>','<meta name="company-progress" content="1"'+
+        (intakePublisher.count?' data-counts="1"':'')+'></head>')
       const preview=trial&&url.searchParams.get('camera')!=='horizon'
       return await send(req,res,preview?html.replace('initial-scale=1"', 'initial-scale=1, viewport-fit=cover"')
         .replace('</title>','</title>'+published.preview.first).replace('</head>',
@@ -275,7 +319,7 @@ export async function serveMap(req,res){
         label?.('page')
         return await sendDocument(documents.home)
       }
-      res.setHeader('Cache-Control',publicPage)
+      res.setHeader('Cache-Control',intakePublisher?'private, no-store':publicPage)
       return await mapPage(published.page(homeHead(origin,meta,published.templates.cover)))
     }
     if(url.pathname==='/map/companies'){
@@ -301,7 +345,7 @@ export async function serveMap(req,res){
       const item=!page&&published.companies.entries.get(slug)
       if(item){
         if(!orgRoute[2]){
-          res.setHeader('Cache-Control',publicPage)
+          res.setHeader('Cache-Control',intakePublisher?'private, no-store':publicPage)
           return await mapPage(companyPage(published,item,origin))
         }
         // Only the exact version emitted by companyPage gets the extended
@@ -344,7 +388,7 @@ export async function serveMap(req,res){
       }
       const {filters,format}=resolveMap(url,sharedPlaces,meta)
       if(filters.org){
-        const company=identities.get(filters.org)
+        const company=searchCompany(filters.org)
         if(!company)throw Error('Unknown company')
         filters.employer=company.name
         filters.exact='1'
@@ -495,10 +539,28 @@ export async function serveMap(req,res){
     res.writeHead(400);res.end('Invalid request')
   }
 }
+// A replacement process must demonstrate the same results through its
+// actual search workers before it can accept requests on the public port.
+export async function verifyCommunitySearch(){
+  for(const company of published.companies.index){
+    if(!company.community)continue
+    const result=await searches.run('search',new URLSearchParams({org:company.id}).toString())
+    const profile=published.companies.entries.get(company.slug)
+    if(result.matches!==company.total||!result.cards?.length||profile?.profile.version!==meta.version||
+      profile.profile.total!==company.total||profile.data.matches!==company.total||
+      result.cards.some(c=>c.company!==company.name)||!published.assets.has(company.logo))
+      throw Error('A community profile did not reconcile with the search worker')
+  }
+}
+
 // The local capacity test binds an ephemeral loopback port and uses these
 // same HTTP lifecycle hooks, including the final partial metrics window.
 export function createMapServer(){
   const server=http.createServer(serveMap)
+  if(intakePublisher){
+    server.once('listening',intakePublisher.start)
+    server.once('close',()=>intakePublisher.close())
+  }
   if(usage){
     server.once('close',usage.flush)
     // Lifecycle hook for a graceful shutdown or an in-process check only.

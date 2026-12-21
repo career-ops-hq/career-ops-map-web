@@ -34,9 +34,16 @@ test('literal titles outrank dates, company hits stay in the set and pages are s
   const a=query('Data engineer'),b=query('Data engineer',{offset:10})
   const exact=query('Data engineer',{scope:'title'})
   const role=query('',{entities:JSON.stringify([['role','Data engineer']])})
-  const db=new DatabaseSync(mapEdition().catalog,{readOnly:true})
-  const total=db.prepare("select count(*) n from words where words match '{title company location}:data AND {title company location}:engineer'").get().n
-  db.close()
+  // A live edition keeps recent additions in a separate, cumulative
+  // catalog. Count both indexes independently of the public search path.
+  const edition=mapEdition()
+  const parts=edition.supplement?[edition.primary,edition.supplement]:[edition]
+  const total=parts.reduce((sum,part)=>{
+    const db=new DatabaseSync(part.catalog,{readOnly:true})
+    try{
+      return sum+db.prepare("select count(*) n from words where words match '{title company location}:data AND {title company location}:engineer'").get().n
+    }finally{db.close()}
+  },0)
   assert.equal(a.matches,total)
   assert(a.matches>exact.matches)
   assert.deepEqual(exact.cards,role.cards)

@@ -11,7 +11,7 @@ import {mapEdition} from './map-edition.mjs'
 import {landRings} from './locations.mjs'
 import {compact,dictionaries,snapshot} from './snapshot.mjs'
 import {digest} from './artifacts.mjs'
-import {jobVolume,posterRevision,renderCover} from './sharing.mjs'
+import {catalogStamp,jobVolume,posterRevision,renderCover} from './sharing.mjs'
 import {storySources,searchSources} from './map-experience.mjs'
 
 // A fixed continental camera can make an entire island smaller than one
@@ -52,7 +52,11 @@ export const site=checkOrigin(process.env.MAP_SITE_ORIGIN)
 const useTerrain=site?(process.env.MAP_ATLAS_DIR||process.env.MAP_ATLAS_ORIGIN):process.env.MAP_CONTEXT_DIR
 export const terrainLab=useTerrain?await import('./experiments/terrain/files.mjs'):null
 export const atlas=terrainLab?.atlas
-export const departures=terrainLab?.loadDepartures(cityDB,meta.version)
+// A sealed supplement can add destinations, never remove an existing
+// city. A different closed edition must supply its own verified menu.
+const closed=mapEdition().primary
+export const departures=terrainLab?.loadDepartures(cityDB,meta.version,closed?
+  {primaryVersion:Date.parse(closed.built).toString(36)+'-'+closed.version}:undefined)
 if(Boolean(api)!==Boolean(site))throw Error('Set MAP_SITE_ORIGIN and MAP_API_ORIGIN together')
 export const immutable='public, max-age=31536000, immutable'
 export const publicPage='public, max-age=0, s-maxage=300, stale-while-revalidate=60'
@@ -93,7 +97,7 @@ function inlineExamples(initial){
 
 // Build once from the selected snapshot. Keep the materialized values used by the
 // local server separate from the public manifest.
-export function prepareSite(){
+export function prepareSite(reuse){
   const {initial,popular,markets,country}=snapshot()
   const assets=new Map()
   function asset(name,content){
@@ -102,8 +106,11 @@ export function prepareSite(){
     assets.set(path,bytes)
     return path
   }
-  const logos=logoStore(meta.built,{asset,budget:0,file:mapEdition().brands})
-  const companies=companyBundle(logos,asset)
+  function employers(put=asset){
+    const logos=logoStore(meta.built,{asset:put,budget:0,file:mapEdition().brands,additionalBrands:mapEdition().supplement?.brands})
+    return {logos,companies:companyBundle(logos,put)}
+  }
+  const {logos,companies,openings}=reuse?reuse({asset,assets,employers}):employers()
   // An employer brief only needs one profile. Avoid fetching every suggestion
   // when the visitor opens a job before typing a company name.
   const companyFiles={}
@@ -210,11 +217,13 @@ export function prepareSite(){
   const markup=site?templateSource.replace(/<!--[\s\S]*?-->\s*/g,''):templateSource
   // Render the figures and their UTC edition date together. Crawlers, phones
   // and a first paint without JavaScript all get the same snapshot.
-  const day=new Date(meta.built).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+  const {last,added,label}=catalogStamp(meta)
+  const day=new Date(last).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+  const stamp=added?' title="'+label+'" aria-label="'+label+'">Added through ':'>'
   const source=markup
     .replace('id="jobVolume">Jobs','id="jobVolume">'+jobVolume(meta)+' ·')
     .replace('id="catalog">career-ops Map','id="catalog">'+initial[''].countries.length+' countries and territories')
-    .replace('<time id="catalogDay"></time>','<time id="catalogDay" datetime="'+meta.built.slice(0,10)+'">'+day+'</time>')
+    .replace('<time id="catalogDay"></time>','<time id="catalogDay" datetime="'+last+'"'+stamp+day+'</time>')
     .replace('id="boardCount">Employers’ job boards','id="boardCount">'+meta.boards.toLocaleString('en-US')+' employers’ job boards')
     .replace(/<script defer src="(\/[-a-z]+\.js)"><\/script>/g,(_,path)=>{
     scripts.push(read('public'+path,'utf8'))
@@ -246,7 +255,7 @@ export function prepareSite(){
   const icons=landing.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g).join('')
   // The cover is fetched only by social clients. Embed its URL, never its bytes.
   const templates={landing,profile,icons,cover:asset('cover.png',renderCover(meta))}
-  return {companies,departures,directoryJS,css:paths.get('/style.css'),revision:posterRevision(),hints,logos,templates,page:makePage(templates),assets,land,initial,popular,professions:config.professions,asset}
+  return {companies,openings,departures,directoryJS,entityIndex:config.entityIndex,css:paths.get('/style.css'),revision:posterRevision(),hints,logos,templates,page:makePage(templates),assets,land,initial,popular,professions:config.professions,asset}
 }
 
 export function makePage({landing,profile}){

@@ -37,6 +37,8 @@ With an [atlas](deploy/origin/ATLAS.md) installed, open a city to see nearby tow
 
 ## Find your way through the code
 
+Read [the architecture and release checklist](ARCHITECTURE.md) before changing employer intake, identity matching, search dates or catalog publication. It shows where the Map and MCP read the same cards, how to verify both readers and when to retain an earlier edition.
+
 | Area | Entry points |
 | --- | --- |
 | Story and globe | [Chapters](public/story.js), [globe](public/earth.js), [camera](experiments/story/flights.js), [mobile navigation](experiments/story/navigation.js) |
@@ -46,7 +48,7 @@ With an [atlas](deploy/origin/ATLAS.md) installed, open a city to see nearby tow
 | Map detail and travel | [City controls](experiments/story/vicinity.js), [roads](experiments/terrain/travel.js), [map worker](experiments/terrain/paint.js), [offline preparation](experiments/terrain/BUILD.md) |
 | Comparing jobs | [Browser storage](public/selection-store.js), [review](public/shortlist.js), [selection map](public/selection-map.js) |
 | Getting started | [Install and waitlist dialog](experiments/story/setup.js), [dialog styles](experiments/story/setup.css) |
-| Employer contributions | [Submit a public link](public/intake.js), [receipt tests](test/intake.test.mjs) |
+| Employer contributions | [Check a link](intake/lookup.mjs), [submit a public link](public/intake.js), [search tests](test/intake-search.test.mjs), [receipt tests](test/intake.test.mjs), [private publisher](intake/README.md) |
 | Public pages | [Sharing, social images and structured data](sharing.mjs), [profiles and sitemap](companies.mjs) |
 | Local fixtures | [Disposable environment](demo.mjs), [catalog generator](test/demo-catalog.mjs), [small search fixture](test/catalog-fixture.mjs) |
 | HTTP and deployment | [Handler](server.mjs), [search workers](search-service.mjs), [bundle builder](map-bundle.mjs), [same-origin container](deploy/origin/README.md) |
@@ -63,13 +65,27 @@ The default suite uses synthetic inputs and runs mobile and desktop checks in a 
 
 ## Employer suggestions
 
-On the hosted map, visitors can submit a public company website, careers page or job link. The map shows the cleaned address before sending it. The host owns `POST /api/v1/companies` and stores suggestions separately from the public catalog. A saved suggestion is pending review. It does not publish an employer or a job. An unrecognized board can still be a useful lead. Only show a receipt after the registry confirms storage. The standalone demo never forwards a submission.
+On the hosted map, visitors can submit a public company website, careers page or job link. The map shows the cleaned address before sending it. The host owns `POST /api/v1/companies` and stores suggestions separately from the public catalog. The host confirms receipt as soon as the link is stored. For eligible boards the form follows the checks and links to the employer once its jobs are searchable. Other links remain available for review. The standalone demo never forwards a submission.
+
+[Follow an employer through the hosted system](ARCHITECTURE.md#following-an-employer-on-the-hosted-map) to see how a new posting becomes searchable on Map and how the official MCP picks up admitted sources.
+
+Operators with a closed catalog can [run a shared private map](intake/README.md). Paste a public link into the main search box, the second scene or the explorer to [check the existing catalog](intake/README.md#check-a-link-in-search). The map can open an exact posting, show an employer's other jobs or offer to review the cleaned link. **Find and add jobs** is the explicit step that sends a suggestion to the publisher.
+
+The private publisher can try [12 supported job board systems](intake/README.md#what-qualifies-for-an-automatic-addition). It checks each employer and its complete listing before adding jobs. A blocked or unsupported board stays in the same inbox as an ordinary company link. After an exact search succeeds, other visitors on that instance can find the employer and open its shareable profile. The [private queue](intake/README.md#review-a-saved-website) retains unresolved links. [Company branding](intake/README.md#company-profiles-and-brand-kits) uses one resolver across all 12 systems. It reuses verified kits, can request a full profile from Logo.dev and fills missing images from verified employer artwork. Paid requests are disabled by default. The publisher prepares a local MCP index, registry candidates and references for later text processing. These files stay with the operator until the relevant service accepts them.
+
+Operators can also [distribute approved listings to multiple Map replicas](intake/SHARED.md). The optional private publisher imports saved links in bounded batches and signs a cumulative supplement for the matching public catalog. In that mode **Check for jobs** can show the published employer and its jobs after a single suggestion. Another visitor can find those jobs through ordinary search. Operators can [refresh one admitted employer](intake/SHARED.md#refresh-one-admitted-employer), review closures and keep old links tied to the correct postings. A separate reconciliation step checks each source against the next closed catalog. The standard demo and sites with this feature disabled keep their existing behavior.
 
 ## Privacy and data
 
 Your shortlist, saved searches and followed companies live in this browser. Sharing a search exposes the filters you include in the link. To return results and place suggestions, the server processes your filters in a POST request.
 
 Hosts can enable weekly search counts. They are off by default in a new installation. For eligible searches the [classifier](search-demand.mjs) recognizes categories such as a role or an employer. The [counter](map-insights.mjs) saves each category separately, in batches of five searches per week, with separate totals for searches with and without results. These counts exclude the text you typed, IP addresses, visitor IDs, precise coordinates and shortlisted jobs. You can [exclude your searches](public/usage.js) under **Search privacy and this device**. The server also honors Do Not Track and Global Privacy Control.
+
+### Company links and receipts
+
+The [link parser](public/intake.js) keeps recognized web addresses out of keyword previews, search history and shared search filters. On a private map with the publisher enabled, pasting a link or confirming a typed address sends the website origin or the recognized board and optional public job ID to the same map server. Checking a link creates no submission. Choosing to submit stores the cleaned public link in a separate inbox. Up to four receipts stay in this browser for 30 days after the last check. Clear them in **Add a company**.
+
+Operators can enable [aggregate contribution counts](intake/README.md#measure-contributions). They default to off. These totals count actions such as opening a community job and exclude links, text, company names, job IDs, receipts and visitor identifiers. The same exclusion setting and browser signals apply. The private operator report runs from the command line.
 
 ### Detailed maps and driving times
 

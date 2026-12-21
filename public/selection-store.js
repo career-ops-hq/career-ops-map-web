@@ -46,7 +46,7 @@ function selectionSnapshot(card){
       if(locations.length===128)break
     }
   }
-  const logo=typeof card.logo==='string'&&/^\/map-assets\/[a-f0-9]{12,64}-logo\.webp$/.test(card.logo)?card.logo:''
+  const logo=typeof card.logo==='string'&&/^\/(?:map-assets\/[a-f0-9]{12,64}-logo|map\/intake\/[a-f0-9]{24})\.webp$/.test(card.logo)?card.logo:''
   return {url:source.url,title,company:plain(card.company,160),location:plain(card.location,360),
     remote:!!card.remote,posted:typeof card.posted==='string'&&/^\d{4}-\d\d-\d\d$/.test(card.posted)?card.posted:'',
     geo:[...geo].join(' '),logo,locations}

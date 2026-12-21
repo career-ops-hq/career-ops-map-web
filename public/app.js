@@ -11,6 +11,17 @@ function date(s){
   const value=new Date(s)
   return Number.isNaN(value.getTime())?'Invalid Date':dateFormat.format(value)
 }
+// An addition advances the search window without rechecking the base catalog.
+// Compare the visible UTC days only for display. Searches keep the full instant.
+const catalogDate=meta=>meta.asOf??meta.built
+const shortDateFormat=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+function catalogStamp(meta,prefix='',compact=false){
+  const end=catalogDate(meta)
+  const short=s=>shortDateFormat.format(new Date(s))
+  if(end!==meta.built&&date(end)!==date(meta.built))
+    return 'Base '+short(meta.built)+' · Additions through '+short(end)
+  return prefix+(compact?short(end):date(end))
+}
 // The dot reports the last observable state of this map. The link opens
 // the independent MCP status page. No health poll or extra visitor data.
 mapHealth=state=>{
@@ -29,6 +40,15 @@ addEventListener('online',()=>mapHealth('unknown'))
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 const app=document.body, field=$('#find input')
 const node=(tag,text,cls)=>{const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;return el}
+const employerLabel=name=>mapConfig.companyLinks?.displayName?.(name)??name
+const pilotOrg=s=>!!(s.org&&s.exact==='1'&&mapConfig.companyLinks?.displayName)
+// Job rows and the detail panel share this label. Keep the suffix in the
+// accessible text even on a plain span or bdi, which cannot take an ARIA name.
+function postingEmployer(el,name=el.textContent){
+  const label=employerLabel(name)
+  if(label!==name)el.replaceChildren(label,node('span',name.slice(label.length),'countryAnnounce'))
+  return el
+}
 const sharedMeta=$('meta[name="map-state"]')
 // A server-rendered share can start in a search without a hash. Preserve local
 // comparison flags when building the return link to the story.
@@ -485,7 +505,8 @@ function countryList(data){
 // or codes also present in the posting's country metadata.
 function postingLocation(c,place,tag='span'){
   const el=node(tag,c.company||'')
-  if(c.brand&&c.company)el.replaceChildren(node('bdi',c.company,'employerName'))
+  if(c.brand&&c.company)el.replaceChildren(postingEmployer(node('bdi',c.company,'employerName')))
+  else if(c.company)postingEmployer(el,c.company)
   if(c.company&&place)el.append(' · ')
   const names=new Map()
   for(const code of (c.geo||'').split(' ').filter(hasFlag)){
@@ -530,7 +551,7 @@ function cardView(c,context){
   // Only an explicit exploration may request a new logo. The default story
   // is offline-capable and uses only images already bundled on publication.
   if(!context||c.logo?.startsWith('/map-assets/')){
-    const initials=(c.company||'?').trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join('').toUpperCase()
+    const initials=employerLabel(c.company||'?').trim().split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join('').toUpperCase()
     const badge=node('bdi',initials,'companyIcon')
     badge.setAttribute('aria-hidden','true')
     const logo=companyTile(c)
@@ -572,12 +593,25 @@ function cardView(c,context){
 function resultTotal(s,n){
   return jobCountText(n,s.remote)
 }
-function compactEmployer(name){
+function compactEmployer(name,exactOrg=false){
+  const label=exactOrg?employerLabel(name):name
+  if(label!==name)return label
   return name.replace(/, S\.A\.$/i,'')||name
 }
 function resultHeading(s,n){
   if(!s.remote&&!s.employer)return fmt(n)+(n===1?' job posting':' job postings')
   return resultTotal(s,n)+(s.employer?' at '+compactEmployer(s.employer):'')
+}
+// Only the active organization can use a board label. Keep the original text
+// in live announcements and never replace matching words in a query or place.
+function filterEmployer(s){
+  if(pilotOrg(s)&&employerLabel(s.employer)!==s.employer)
+    return postingEmployer(node('bdi',s.employer))
+}
+function showResultHeading(){
+  const found=$('#found'),company=filterEmployer(state)
+  if(company)found.replaceChildren(resultTotal(state,last.matches)+' at ',company)
+  else found.textContent=resultHeading(state,last.matches)
 }
 // A card can be valid even when it has no country. In that case the list
 // is the useful destination. Never place a marker at a fabricated location.
@@ -643,19 +677,24 @@ async function show(data,center,tab,restore){
   // users. Restore the normal reading order on the next nonempty search.
   const items=$('#items'),before=state.org&&!matches?$('#orgPane'):$('.pages')
   if(items.nextElementSibling!==before)before.before(items)
-  field.placeholder=state.org?'Search jobs at '+state.employer:'Job title, company or place'
+  if(!pilotOrg(state)){
+    field.placeholder=state.org?'Search jobs at '+state.employer:'Job title, company or place'
+    if(mapConfig.companyLinks?.displayName)field.ariaDescription=null
+  }
   $('#save').lastChild.textContent=state.org?' Share search':' Share map'
   // Reset scroll once the new rows are in place. Reading the scroller's
   // computed overflow now would lay out the old results before removal.
   listMode(target,false)
   $('#employer').hidden=!state.employer
-  $('#employer').textContent='Company · '+state.employer+' ×'
+  const company=filterEmployer(state)
+  if(company)$('#employer').replaceChildren('Company · ',company,' ×')
+  else $('#employer').textContent='Company · '+state.employer+' ×'
   $('#remix').hidden=!incoming||!!state.org
   $('#cityTab').disabled=state.country==='XX'
-  $('#asof').textContent='Local · '+new Date(meta.built).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+  $('#asof').textContent=catalogStamp(meta,'Local · ',true)
   $('#save').disabled=!matches&&!data.comparison
-  $('#found').textContent=resultHeading(state,matches)
-  $('#method').textContent='Map catalog · '+date(meta.built)+'. '+fmt(total-unplaced)+' of '+fmt(total)+' matching cards have a country. A card can appear in several countries. Remote includes explicit remote labels and location text. Posted 7d includes only cards with an employer posting date in the seven days through the catalog date. The arcs illustrate connections. Exact titles rank first, followed by title phrases, other title matches and company or location matches. Search includes common abbreviations. A final word with no matches can match the start of a longer word. Use engineer* to request this explicitly. Your filters are sent to the map server.'
+  showResultHeading()
+  $('#method').textContent='Map catalog · '+catalogStamp(meta)+'. '+fmt(total-unplaced)+' of '+fmt(total)+' matching cards have a country. A card can appear in several countries. Remote includes explicit remote labels and location text. Posted 7d includes only cards with an employer posting date in the seven days through the latest catalog date. The arcs illustrate connections. Exact titles rank first, followed by title phrases, other title matches and company or location matches. Search includes common abbreviations. A final word with no matches can match the start of a longer word. Use engineer* to request this explicitly. Your filters are sent to the map server.'
   $('#method').textContent+=' Remote from uses explicit country or region labels. Check eligibility on the original posting. New means first seen in the catalog and still listed. We infer cities from posting locations. Points mark city centers. Matches can be wrong. A posting can appear in several cities but counts once toward the mapped total. Ambiguous or missing cities stay in the country list.'
   searchCounts.preferenceUI($('#method'))
   renderJobRows(cards,restore?.grouped)
@@ -719,7 +758,7 @@ function offerSearchRetry(controller,until,retry,reload=false,area){
     // retry above the map. Dismissing it never issues another search.
     const keep=action('×',event=>{
       clear()
-      $('#found').textContent=resultHeading(state,last.matches)
+      showResultHeading()
       if(!event.detail)$('.areaOption[aria-pressed=true]')?.focus({preventScroll:true})
     },'keepArea')
     keep.setAttribute('aria-label','Keep '+area.current+' and dismiss')
@@ -743,6 +782,7 @@ function offerSearchRetry(controller,until,retry,reload=false,area){
 // previous request, then commit only the still-current result. Failed searches must
 // leave a usable previous view.
 async function load(change={},center=false,{push=true,tab,restore,job,personal,openResults}={}){
+  if(change.q&&mapConfig.companyLinks?.intercept(change.q))return
   if(!full&&initializing){
     await initializing
     if(!full){
@@ -774,12 +814,47 @@ async function load(change={},center=false,{push=true,tab,restore,job,personal,o
   if('employer' in change&&!('org' in change))s.org=''
   if(tab!=='compare')s.compare=''
   if(s.country==='XX'&&tab==='cities')tab='jobs'
+  // A new addition changes the immutable dictionaries and the id space.
+  // Reopen the exact submitted filter set once. Do not copy a row number
+  // across editions or navigate away while the user is still editing.
+  const shared=mapConfig.reopenCatalog&&selected()&&!job
+  const reopen=(manual=false)=>{
+    if(!mapConfig.newIndex||!selected()||job||controller.signal.aborted)return false
+    const filters={...s,view:tab||view}
+    if(shared){
+      // One automatic jump per restoration, even if the CDN still serves
+      // the previous document. A later explicit search is a new intent.
+      if(restore&&mapConfig.editionJump&&!manual)return false
+      return mapConfig.reopenCatalog(mapConfig.newIndex.version,filters)
+    }
+    if(restore)return false
+    history.replaceState(null,'',mapRoot+'#explore?'+params(filters))
+    location.reload()
+    return true
+  }
+  // Enter can beat the dictionary check or an earlier search's 410 check.
+  // Share the hint, but give navigation only to the latest active search.
+  const checking=mapConfig.checkingIndex||shared&&mapConfig.checkingEdition
+  if(checking&&(!restore||shared)&&!job){
+    await checking
+    if(controller.signal.aborted)return
+  }
+  if(reopen())return
   $('#found').textContent='Searching…'
   if(atlas.flat())$('#sheetTotal').textContent='Searching…'
   $('#save').disabled=true
   $('#bookmark').disabled=true
   $('#explorer').setAttribute('aria-busy','true')
+  let rechecked=false
   try{
+    // On a cache miss the requested edition can differ from the HTML. Do
+    // not replay a known-expired snapshot or trust a visitor-supplied ID.
+    if(shared&&mapConfig.editionJump&&mapConfig.editionJump!==mapConfig.version){
+      rechecked=true
+      const current=await mapConfig.checkAdditions(true)
+      if(controller.signal.aborted)return
+      if(current?.version!==mapConfig.version)throw Error('catalog-changed')
+    }
     // Resolve a stable company identity before querying. The visible employer label
     // is presentation, while the id distinguishes similar names.
     if(s.org){
@@ -816,7 +891,7 @@ async function load(change={},center=false,{push=true,tab,restore,job,personal,o
       marketByCode=new Map(data.countries.map(p=>[p.code,p]))
       mapHealth('ready')
       $('#catalog').textContent=fmt(data.countries.length)+' countries and territories'
-      $('#boardCount').textContent=fmt(data.meta.boards)+' employers’ job boards'
+      if(!$('#boardCount').firstElementChild)$('#boardCount').textContent=fmt(data.meta.boards)+' employers’ job boards'
       // total counts postings. unique counts distinct posting URLs. Both
       // display values below are strings, including the optional M suffix.
       for(const [value,label] of [[postingCount(data.meta.total,true),'job postings'],[fmt(data.meta.boards),'job boards']]){
@@ -825,7 +900,7 @@ async function load(change={},center=false,{push=true,tab,restore,job,personal,o
         $('#metrics').append(span)
       }
     }
-    if(!$('#stamp')){const stamp=node('span','as of '+date(data.meta.built));stamp.id='stamp';$('#metrics').append(stamp)}
+    if(!$('#stamp')){const stamp=node('span',catalogStamp(data.meta,'as of '));stamp.id='stamp';$('#metrics').append(stamp)}
     const keepCities=!tab&&view==='cities'&&!('country' in change)&&!('city' in change)
     if(push&&selected())pushContext()
     const newQuery=!restore&&state.q!==s.q&&s.q
@@ -837,6 +912,8 @@ async function load(change={},center=false,{push=true,tab,restore,job,personal,o
     sync()
     await show(data,center,tab??(keepCities?'cities':undefined),restore)
     if(controller.signal.aborted)return
+    // Future Back/Forward entries can cross a new edition independently.
+    if(shared)delete mapConfig.editionJump
     if(unavailable){
       toast('Drive time unavailable here. Showing jobs in '+data.city.name+' only.')
       if(restore){
@@ -870,6 +947,10 @@ async function load(change={},center=false,{push=true,tab,restore,job,personal,o
     if(!restore&&selected()&&(newQuery||s.remote||s.week||s.employer))searched()
   }catch(e){
     if(controller.signal.aborted)return
+    if(e.message==='catalog-changed'&&mapConfig.checkAdditions&&!rechecked&&(!restore||shared)&&!job){
+      const current=await mapConfig.checkAdditions(true)
+      if(controller.signal.aborted||current&&reopen())return
+    }
     $('#found').textContent='Search unavailable'
     if(e.message==='catalog-changed')$('#reloadCatalog').hidden=false
     const reload=e.message==='catalog-changed'
@@ -879,7 +960,7 @@ async function load(change={},center=false,{push=true,tab,restore,job,personal,o
     if(!area)toast(e.retryAt?'Search is busy. '+e.message:
       reload?'New catalog available. Reload the page.':'Try another search in a moment.')
     if(last){
-      sync();$('#found').textContent=resultHeading(state,last.matches)
+      sync();showResultHeading()
       $('#save').disabled=!last.matches&&!last.comparison
       // Reinstalling an unchanged region also resets the job carousel,
       // route highlights and label layout. Only clear the attempted preview.
@@ -887,7 +968,26 @@ async function load(change={},center=false,{push=true,tab,restore,job,personal,o
       else if(visibleMap()===regional)refreshRegion()
     }
     if(selected()){
-      offerSearchRetry(controller,e.retryAt||0,reload?()=>location.reload():()=>load(s,center,{push,tab,restore,job,personal,openResults}),reload,area)
+      const retry=async()=>{
+        if(controller.signal.aborted)return
+        if(reload&&!shared)return location.reload()
+        if(reload){
+          const current=mapConfig.newIndex||await mapConfig.checkAdditions(true)
+          if(controller.signal.aborted)return
+          if(!current)return toast('Could not check the catalog. Try again.')
+          if(reopen(true))return controller.abort()
+          delete mapConfig.editionJump
+        }
+        return load(s,center,{push,tab,restore,job,personal,openResults})
+      }
+      if(reload&&shared){
+        mapConfig.retryCatalog=retry
+        controller.signal.addEventListener('abort',()=>{
+          delete mapConfig.retryCatalog
+          $('#reloadCatalog').hidden=true
+        },{once:true})
+      }
+      offerSearchRetry(controller,e.retryAt||0,retry,reload,area)
     }
   }finally{
     if(!controller.signal.aborted){
@@ -908,6 +1008,7 @@ function selectCountry(code,tab){
   load({country:code,city:''},true,{tab})
 }
 function searchFor(q){
+  if(mapConfig.companyLinks?.intercept(q))return
   if(!q.match(/[\p{L}\p{N}]/u)&&q.trim()){toast('Use letters or numbers.');return}
   if((q.match(/[\p{L}\p{M}\p{N}]+/gu)||[]).length>24){toast('Try up to 24 words.');return}
   if(showProfession(q.trim(),{q:q.trim(),scope:''}))return
@@ -919,6 +1020,7 @@ $('.tries').onclick=e=>{if(e.target.tagName==='BUTTON'&&!showProfession(e.target
 $('#find').onsubmit=e=>{
   e.preventDefault()
   const q=field.value.trim()
+  if(mapConfig.companyLinks?.intercept(q))return
   if((q.match(/[\p{L}\p{M}\p{N}]+/gu)||[]).length>24){toast('Try up to 24 words.');return}
   if(atlas.flat())field.blur()
   load({q})
@@ -951,7 +1053,7 @@ motion.addEventListener('change',()=>toggle(motion.matches))
 
 // Re-entering from a story action can reuse its search. Keep this boundary separate
 // from changing tabs inside an already open explorer.
-function explore(filters,tab,personal){
+function explore(filters,tab,personal,job){
   if(!filters&&storyModel&&horizon&&!$('.regional').hidden){
     filters={...storyModel.filters}
     tab='jobs'
@@ -967,7 +1069,7 @@ function explore(filters,tab,personal){
   openMap(filters)
   if(filters){
     const example=storyModel?.example&&[storyModel.filters,storyModel.global].some(sample=>mapKey(sample)===mapKey(filters))
-    return load({...empty(),...filters},!sameWorld,{push:false,tab,personal:personal??!example})
+    return load({...empty(),...filters},!sameWorld,{push:false,tab,personal:personal??!example,job})
   }
   sync();refreshRegion()
   if(innerWidth>=1000)field.focus()
@@ -983,7 +1085,7 @@ document.addEventListener('keydown',e=>{
 function parseFilters(p){
   const filters=empty()
   for(const k of Object.keys(filters))if(p[k])filters[k]=p[k]
-  filters.q=String(filters.q).slice(0,160)
+  filters.q=mapConfig.companyLinks?.inspect(filters.q)?'':String(filters.q).slice(0,160)
   if(filters.org&&!/^[a-f0-9]{20}$/.test(filters.org))filters.org=''
   filters.employer=String(filters.employer).slice(0,150)
   if(!full.countries.some(v=>v.code===filters.country)&&filters.country!=='XX')filters.country=''
@@ -1003,7 +1105,10 @@ async function restorePage(entry){
   if(!full)return
   stopReturn()
   // A tab restored after a catalog switch may still hold the old numeric rowid.
-  if(entry?.detail&&entry.detailVersion!==mapConfig.version)entry=null
+  if(entry?.detail&&entry.detailVersion!==mapConfig.version){
+    const {detail,detailVersion,related,...search}=entry
+    entry=search.filters?search:null
+  }
   const rev=++navigation
   restoring=true
   try{
@@ -1017,7 +1122,11 @@ async function restorePage(entry){
       setSheet(entry?.sheet||(entry?.expanded?'list':'split'))
       if(entry?.world)atlas.restoreWorld(entry.world)
       const restore=entry||{driveUnavailable:p===landing&&p.driveUnavailable}
-      await load(parseFilters(p),true,{push:false,tab:p.view,restore,job:entry?.detail||p.job})
+      // Public paths carry the posting's edition in the query. A fragment
+      // or history filter must not silently repin an old ID to this catalog.
+      const version=p===landing?new URLSearchParams(location.search).get('v'):p.v
+      const job=entry?.detail||(version&&version===mapConfig.version?p.job:undefined)
+      await load(parseFilters(p),true,{push:false,tab:p.view,restore,job})
     }else if(selected())exitMap(hash.slice(1),entry?.story||0)
     else if(entry?.story!=null)window.scrollTo(0,entry.story)
   }finally{if(navigation===rev)restoring=false}

@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100f0e">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Operación de Map y MCP · career-ops Map</title>
+  <link rel="icon" href="/favicon.png">
+  <link rel="stylesheet" href="/operations.css">
+  <script type="module" src="/operations.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><span aria-hidden="true">CO</span>career-ops <span>/ Map</span></div>
+      <p class="private">Panel privado</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <h1>Operación de Map y MCP</h1>
+        <p id="status" role="status" aria-atomic="true" data-state="loading">
+          <span id="message">Cargando el seguimiento…</span>
+          <span id="observation" hidden><time id="generated-at"></time> · Hora de Madrid</span>
+        </p>
+      </div>
+      <div id="actions">
+        <button id="refresh" type="button" aria-disabled="true">
+          <span aria-hidden="true">↻</span><span class="label">Actualizar</span>
+        </button>
+      </div>
+    </div>
+    <noscript>Activa JavaScript para consultar la operación del catálogo.</noscript>
+    <div id="snapshot" hidden>
+      <p id="mode">
+        <strong id="mode-label" class="tag" aria-live="polite" aria-atomic="true">Ensayo local</strong>
+        <span>El sistema anterior sigue publicando.</span>
+      </p>
+      <div class="overview">
+        <section id="decisions" aria-labelledby="decisions-title">
+          <h2 id="decisions-title">Decisiones del programa</h2>
+          <div id="comparison">
+            <p class="ratio"><strong id="automatic"></strong> <span>de <b id="groups"></b></span></p>
+            <p class="note">Observaciones comparables resueltas sin escalar ni consultar a la IA.</p>
+          </div>
+          <p id="no-groups" hidden>Sin observaciones comparables en este pase.</p>
+          <a href="#incidents">Ver incidencias <span id="pending"></span><span aria-hidden="true">↓</span></a>
+        </section>
+        <section id="production" aria-labelledby="production-title">
+          <div class="heading">
+            <h2 id="production-title">Ofertas en producción</h2>
+            <p id="same-edition" class="tag"></p>
+          </div>
+          <dl>
+            <div><dt>Map público</dt><dd id="map"></dd><dd class="edition" hidden><time id="web-at"></time></dd></div>
+            <div><dt>MCP oficial</dt><dd id="mcp"></dd><dd class="edition" hidden><time id="mcp-at"></time></dd></div>
+          </dl>
+          <p id="reference" class="note">Catálogo de referencia <time id="edition-at"></time><span id="no-edition" hidden>Sin fecha</span></p>
+          <p id="closing-observation" class="note" hidden>Observación (hora de Madrid) <time id="observed-at"></time></p>
+        </section>
+        <section id="consumption" aria-labelledby="consumption-title">
+          <h2 id="consumption-title">API externas</h2>
+          <dl>
+            <div><dt>Llamadas</dt><dd id="external-calls"></dd></div>
+            <div><dt>Coste en USD</dt><dd id="cost"></dd></div>
+          </dl>
+          <p class="note">Consumo real de este pase.</p>
+        </section>
+      </div>
+      <section id="availability" class="panel" aria-labelledby="availability-title" hidden>
+        <div class="availability-groups">
+          <div>
+            <div class="heading">
+              <h2 id="availability-title">Fichas del MCP</h2>
+              <p>Edición <time id="availability-at"></time> <span>(hora de Madrid)</span></p>
+            </div>
+            <dl id="availability-counts" aria-labelledby="availability-title" aria-describedby="availability-rule availability-watch">
+              <div><dt>Guardadas</dt><dd id="availability-total"></dd></div>
+              <div><dt>Ocultas</dt><dd id="availability-hidden"></dd></div>
+              <div><dt>Consultables</dt><dd id="availability-active"></dd></div>
+            </dl>
+            <p id="availability-rule" class="note">Las fichas que faltan en dos lecturas completas separadas por al menos 48 h siguen guardadas y se ocultan de la búsqueda.</p>
+            <p id="availability-watch" class="note"></p>
+          </div>
+          <div id="availability-studio">
+            <h3 id="studio-title">Studio <span class="tag">Prueba local</span></h3>
+            <dl aria-labelledby="studio-title" aria-describedby="studio-note">
+              <div><dt>Añadidas sin publicar</dt><dd id="availability-added"></dd></div>
+              <div><dt id="studio-total-label"></dt><dd id="availability-verified"></dd></div>
+            </dl>
+            <p class="note" id="studio-note"></p>
+          </div>
+        </div>
+        <details>
+          <summary><span>Mapa público e indexado local</span></summary>
+          <div class="availability-groups">
+            <div>
+              <h3>Mapa público</h3>
+              <p class="note"><strong id="availability-web"></strong> en la edición del <time id="availability-web-at"></time> (hora de Madrid).</p>
+            </div>
+            <div>
+              <h3>Prueba del Studio</h3>
+              <p class="note">Verificación del <time id="availability-reviewed"></time> (hora de Madrid).</p>
+              <p class="note">El indexado completo en local tardó <strong id="availability-duration"></strong>. Este tiempo no mide la espera de quien propone una empresa.</p>
+            </div>
+          </div>
+        </details>
+      </section>
+      <section id="coverage" class="panel" aria-labelledby="coverage-title" hidden>
+        <div class="heading">
+          <div class="coverage-label">
+            <h2 id="coverage-title">Riesgo de cobertura</h2>
+            <strong id="forecast-state" class="tag" role="status" aria-atomic="true"></strong>
+          </div>
+          <p>Fecha límite <time id="coverage-deadline"></time> <span>(hora de Madrid)</span></p>
+        </div>
+        <dl aria-labelledby="coverage-title" aria-describedby="coverage-note"></dl>
+        <p id="coverage-note" class="note">Riesgo estimado para la edición de MCP por falta de nuevas lecturas. No confirma el cierre de vacantes.</p>
+      </section>
+      <section id="migration" class="panel" aria-labelledby="migration-title" hidden>
+        <div class="heading">
+          <div class="migration-label">
+            <h2 id="migration-title">Relevo de Canónico</h2>
+            <strong class="tag">Ensayo local</strong>
+          </div>
+          <p>Edición de MCP <time id="migration-at"></time> <span>(hora de Madrid)</span> · <span id="migration-active"></span></p>
+        </div>
+        <p class="migration-state"><strong>Canónico sigue publicando. Maps está en pruebas.</strong> Falta validar que Maps pueda publicar el catálogo completo.</p>
+        <p id="migration-cycles" class="note">Tiempo total para actualizar el buscador dos veces en el mismo equipo</p>
+        <dl aria-labelledby="migration-cycles">
+          <div>
+            <dt>Canónico</dt>
+            <dd id="migration-reference">
+              <span></span>
+              <svg aria-hidden="true" focusable="false" viewBox="0 0 1 1" preserveAspectRatio="none"><rect height="1"/></svg>
+            </dd>
+          </div>
+          <div>
+            <dt>Maps</dt>
+            <dd id="migration-maps">
+              <span></span>
+              <svg aria-hidden="true" focusable="false" viewBox="0 0 1 1" preserveAspectRatio="none"><rect height="1"/></svg>
+            </dd>
+          </div>
+          <div><dt>Registros cotejados</dt><dd id="migration-compared"></dd></div>
+        </dl>
+        <details>
+          <summary><span>Qué ocurrió al añadir ofertas y simular un fallo</span></summary>
+          <div class="migration-tests">
+            <div>
+              <h3>Primera oferta simulada</h3>
+              <p id="migration-boards" class="note"></p>
+            </div>
+            <div>
+              <h3>Fallo provocado en una copia</h3>
+              <p id="migration-blocked" class="note"></p>
+            </div>
+          </div>
+        </details>
+      </section>
+      <section id="trial" class="panel" aria-labelledby="trial-title" hidden>
+        <div class="heading">
+          <div class="trial-label">
+            <h2 id="trial-title"></h2>
+            <strong id="trial-state" class="tag"></strong>
+          </div>
+          <p>Observado el <time id="trial-at"></time> <span>(hora de Madrid)</span></p>
+        </div>
+        <dl aria-labelledby="trial-title" aria-describedby="trial-note">
+          <div><dt>Ofertas</dt><dd data-trial="listed"></dd></div>
+          <div><dt>Fuentes</dt><dd data-trial="sources"></dd></div>
+          <div><dt>Entradas</dt><dd data-trial="added"></dd></div>
+          <div><dt>Retornos</dt><dd data-trial="returned"></dd></div>
+          <div><dt>Ausentes</dt><dd data-trial="missing"></dd></div>
+          <div><dt>Duración del pase</dt><dd id="trial-duration" aria-describedby="trial-work"></dd></div>
+        </dl>
+        <p id="trial-note" class="note">Edición sin publicar. Las entradas incluyen los retornos. El contraste no confirma altas históricas ni cierres.</p>
+        <p id="trial-contributions" class="note" aria-live="polite" aria-atomic="true" hidden></p>
+        <details>
+          <summary>
+            <span id="trial-progress"></span>
+            <strong id="trial-held" hidden></strong>
+            <strong id="trial-running" hidden></strong>
+            <span id="trial-work" class="note" hidden></span>
+          </summary>
+          <ol id="trial-steps" aria-label="Comprobaciones del ensayo" role="list"></ol>
+        </details>
+      </section>
+      <section id="turn" class="panel" aria-labelledby="turn-title" aria-live="polite" aria-atomic="true" hidden>
+        <h2 id="turn-title">Primera lectura real</h2>
+        <strong id="turn-state" class="tag"></strong>
+        <p id="turn-summary"></p>
+        <p id="turn-times" class="note">
+          <span>Inicio previsto <time id="turn-planned-at"></time></span>
+          <span>Comprobado <time id="turn-checked-at"></time></span>
+          <span>(hora de Madrid)</span>
+        </p>
+      </section>
+      <section id="inbox" class="panel" aria-labelledby="inbox-title" aria-live="polite" aria-atomic="true" hidden>
+        <div class="heading">
+          <div class="inbox-label">
+            <h2 id="inbox-title">Buzón de propuestas</h2>
+            <strong id="inbox-pending" class="tag" hidden></strong>
+          </div>
+          <p id="inbox-times">
+            <span>Lote del <time id="inbox-day"></time> (UTC)</span>
+            <span>Comprobado <time id="inbox-checked-at"></time> (hora de Madrid)</span>
+          </p>
+        </div>
+        <p id="inbox-summary" hidden></p>
+        <p id="inbox-review" hidden></p>
+        <p id="inbox-routes" hidden></p>
+        <p id="inbox-stopped" hidden></p>
+        <p id="inbox-unresolved" hidden></p>
+        <p class="note">El reparto previsto no confirma la lectura de las páginas ni la publicación de ofertas.</p>
+      </section>
+      <div class="work">
+        <section id="blocks" class="panel" aria-labelledby="blocks-title">
+          <div class="heading">
+            <h2 id="blocks-title">Bloques</h2>
+            <p id="review-count"></p>
+          </div>
+          <ul id="block-list" role="list"></ul>
+          <p id="no-blocks" class="empty" hidden>Sin bloques registrados en este pase.</p>
+        </section>
+        <section id="incidents" class="panel" tabindex="-1" aria-labelledby="incidents-title">
+          <div class="heading">
+            <h2 id="incidents-title">Incidencias</h2>
+            <p id="incident-count"></p>
+          </div>
+          <ul id="incident-list" role="list"></ul>
+          <p id="no-incidents" class="empty" hidden>Sin incidencias registradas en este pase.</p>
+        </section>
+        <section id="freshness" class="panel" aria-labelledby="freshness-title" hidden>
+          <div class="heading">
+            <h2 id="freshness-title">Antigüedad de las lecturas</h2>
+            <p>Medición del <time id="freshness-at"></time> <span>(hora de Madrid)</span></p>
+          </div>
+          <div class="freshness-grid">
+            <div id="reading-age">
+              <h3 id="age-title">Ronda ordinaria · 14 sistemas</h3>
+              <dl aria-labelledby="age-title" aria-describedby="age-note">
+                <div><dt>Ofertas activas</dt><dd data-freshness="sample"></dd></div>
+                <div><dt>Al menos 7 días</dt><dd data-freshness="sevenDays"></dd></div>
+                <div><dt>De ellas, 14 días o más</dt><dd data-freshness="fourteenDays"></dd></div>
+              </dl>
+              <p id="age-note" class="note">Días desde la última lectura de la fuente en esta ronda. No indican caducidad ni cierre de ofertas.</p>
+            </div>
+            <div id="reading-sources">
+              <h3 id="sources-title">Selección de fuentes</h3>
+              <dl aria-labelledby="sources-title" aria-describedby="sources-note">
+                <div><dt>Examinadas</dt><dd data-freshness="sources"></dd></div>
+                <div><dt>Candidatas</dt><dd data-freshness="eligible"></dd></div>
+                <div><dt>Retenidas por lectura parcial</dt><dd data-freshness="failed"></dd></div>
+              </dl>
+              <p id="sources-note" class="note">Para una nueva lectura se excluyen las bloqueadas y las de otra ronda.</p>
+            </div>
+            <div id="reading-plan">
+              <h3 id="plan-title">Renovación simulada</h3>
+              <dl aria-labelledby="plan-title" aria-describedby="plan-note">
+                <div><dt>Fuentes previstas</dt><dd data-freshness="planned"></dd></div>
+                <div><dt>Ofertas que cubriría</dt><dd data-freshness="plannedJobs"></dd></div>
+                <div><dt>Sistemas (ATS)</dt><dd data-freshness="systems"></dd></div>
+              </dl>
+              <p id="plan-note" class="note">Tanda propuesta sin contactar con las fuentes.</p>
+            </div>
+            <div id="reading-risk">
+              <h3 id="risk-title">Otras 10 colecciones</h3>
+              <dl aria-labelledby="risk-title" aria-describedby="risk-note">
+                <div><dt>Fuentes en riesgo</dt><dd data-freshness="renewalRisk"></dd></div>
+                <div><dt>Ofertas en riesgo</dt><dd data-freshness="riskJobs"></dd></div>
+              </dl>
+              <p id="risk-note" class="note">Podrían quedar fuera del siguiente corte por superar el umbral de antigüedad.</p>
+            </div>
+          </div>
+        </section>
+        <section id="history" class="panel" aria-labelledby="history-title">
+          <h2 id="history-title">Historial de rondas</h2>
+          <table aria-labelledby="history-title">
+            <thead>
+              <tr>
+                <th scope="col" aria-sort="descending">Día</th>
+                <th scope="col">Duración</th>
+                <th scope="col">Ofertas</th>
+                <th scope="col">Código de salida</th>
+                <th scope="col">Confirmación</th>
+              </tr>
+            </thead>
+            <tbody id="runs"></tbody>
+          </table>
+          <p id="no-runs" class="empty" hidden>Sin rondas registradas.</p>
+        </section>
+      </div>
+    </div>
+    <section id="studio" class="panel" tabindex="-1" aria-labelledby="studio-heading" hidden>
+      <div id="flow" hidden>
+        <div class="heading">
+          <h2 id="flow-heading">Altas del Studio en directo</h2>
+          <p id="flow-state" class="tag" role="status" aria-atomic="true"></p>
+        </div>
+        <p id="flow-note" class="note">Cada 5 s · Horas de Madrid</p>
+        <div id="flow-data" hidden>
+          <p class="note" id="flow-times">
+            <span>Último latido <time id="flow-at"></time></span>
+            <span>Inicio <time id="flow-started"></time></span>
+          </p>
+          <dl id="flow-counts" aria-label="Altas desde el inicio del lector" aria-describedby="flow-overlap">
+            <div><dt>Páginas únicas</dt><dd id="flow-received"></dd></div>
+            <div><dt>En espera</dt><dd id="flow-pending"></dd></div>
+            <div><dt>En revisión</dt><dd id="flow-review"></dd></div>
+            <div><dt>En el mapa</dt><dd id="flow-map"></dd></div>
+            <div><dt>En el MCP</dt><dd id="flow-mcp"></dd></div>
+            <div><dt>Ofertas visibles</dt><dd id="flow-postings"></dd></div>
+          </dl>
+          <p class="note" id="flow-overlap">Desde el inicio del lector. Una página puede estar en varios estados.</p>
+        </div>
+        <div id="flow-history" role="region" aria-labelledby="flow-changes" tabindex="0">
+          <h3 id="flow-changes">Cambios recientes</h3>
+          <p id="flow-empty" class="note"></p>
+          <ol id="flow-recent" role="list"></ol>
+        </div>
+      </div>
+      <div id="studio-journal" hidden>
+        <div class="heading">
+          <h2 id="studio-heading">Últimos turnos del Studio</h2>
+          <p id="studio-clock" hidden>Consulta <time id="studio-observed-at"></time> · Horas de Madrid</p>
+        </div>
+        <p id="studio-warning" role="status" hidden></p>
+        <div id="studio-content" hidden>
+          <p id="studio-source">El Studio lee por turnos las propuestas web del buzón de <strong>Vercel Blob</strong> y las de <strong>GitHub</strong>.</p>
+          <p id="studio-worker" class="note">El Worker de Cloudflare es una prueba aparte. No hay un lector permanente en estos turnos.</p>
+          <div id="studio-intake"></div>
+          <details id="studio-earlier" hidden>
+            <summary><span>Etapas anteriores de este turno</span></summary>
+            <ol class="studio-steps" role="list"></ol>
+          </details>
+          <details id="studio-others">
+            <summary><span>Otros diarios del Studio</span></summary>
+            <p class="note">Estos diarios son locales. Algunas tareas se ejecutan dentro de otras y sus tiempos pueden solaparse.</p>
+            <div id="studio-lanes"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <template id="flow-event">
+    <li>
+      <time></time>
+      <strong></strong>
+      <span class="flow-channel"></span>
+      <span class="flow-seconds"></span>
+      <span class="flow-jobs"></span>
+    </li>
+  </template>
+  <template id="studio-access">
+    <a href="#studio">Ver Studio <span aria-hidden="true">↓</span></a>
+  </template>
+  <template id="studio-lane">
+    <article>
+      <div class="studio-label"><h3></h3><span class="tag"></span></div>
+      <div class="studio-record">
+        <p class="studio-times note"><span>Inicio <time></time></span> <span>Fin <time></time></span></p>
+        <p class="studio-counts note"><span></span> · <span></span></p>
+        <ol class="studio-steps" role="list" aria-label="Etapas del turno"></ol>
+      </div>
+    </article>
+  </template>
+  <template id="block">
+    <li>
+      <div class="heading"><h3></h3><span class="tag"></span></div>
+      <p class="summary"></p>
+      <p class="meta"><span>Responsable <strong class="owner"></strong></span><span class="checks"></span></p>
+    </li>
+  </template>
+  <template id="incident">
+    <li>
+      <div class="heading"><h3></h3><span class="tag"></span></div>
+      <p class="origin"><strong class="system"></strong> · <span class="phase"></span></p>
+      <p class="meta"><span>Responsable <strong class="owner"></strong></span><span class="observations"></span></p>
+      <p class="action"><strong>Siguiente paso</strong> <span></span></p>
+    </li>
+  </template>
+</body>
+</html>

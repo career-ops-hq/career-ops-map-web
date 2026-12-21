@@ -2,6 +2,7 @@
 // Only the grip changes the sheet. Results keep native scrolling, and the
 // map owns its gestures only in the dedicated explorer.
 const grip=$('#grip'),globeDescription=$('#globeCanvas').getAttribute('aria-label')
+const narrowCompanySearch=matchMedia('(max-width:479px)')
 const sheetState=()=>app.classList.contains('expanded')?'list':app.classList.contains('mapOnly')?'map':'split'
 // One sheet state drives layout, map controls and accessibility. A map-only view
 // remains a mode of this explorer, with its search intact.
@@ -99,6 +100,12 @@ function chooseTouchPoint(x,y,label,marks,land,choose){
 // after a resize or completed search.
 function syncMobile(){
   const phone=atlas.flat()
+  // The sheet already names the company. Restore the longer prompt on rotation.
+  if(pilotOrg(state)){
+    const label=employerLabel(state.employer),brief=phone&&narrowCompanySearch.matches
+    field.placeholder=brief?'Search jobs':'Search jobs at '+label
+    field.ariaDescription=brief||label!==state.employer?'Search jobs at '+state.employer:null
+  }
   $('#globeCanvas').setAttribute('aria-label',phone?'World job map. Use arrows to pan, plus and minus to zoom, or choose from Countries.':globeDescription)
   mobileKeyboard()
   $('#save').setAttribute('aria-label',$('#save').textContent.trim())
@@ -107,10 +114,17 @@ function syncMobile(){
   const scope=$('#sheetScope')
   const code=state.country
   const name=last.city?cityLabel(last.city):code==='XX'?'Country unknown':full.countries.find(p=>p.code===code)?.name
-  const label=[name,reachLabel(state),state.employer,...last.entityLabels||[],state.q,state.week&&'7 days',state.scope&&'Title only',state.from&&'From '+countryName(state.from),state.since&&'New'].filter(Boolean).join(' · ')
+  const place=[name,reachLabel(state)].filter(Boolean).join(' · ')
+  const rest=[...last.entityLabels||[],state.q,state.week&&'7 days',state.scope&&'Title only',state.from&&'From '+countryName(state.from),state.since&&'New'].filter(Boolean).join(' · ')
+  const label=[place,state.employer,rest].filter(Boolean).join(' · ')
   scope.hidden=!label
   scope.title=label
-  flagLabel(scope,code,label)
+  const company=filterEmployer(state)
+  if(company){
+    flagLabel(scope,code,place?place+' · ':'')
+    scope.append(company)
+    if(rest)scope.append(' · '+rest)
+  }else flagLabel(scope,code,label)
   const strip=$('#explorer .entityStrip')
   const n=strip?strip.querySelectorAll('.entityChip').length:[code,state.scope,state.remote,state.week,state.employer,state.since,state.from].filter(Boolean).length+(last.entityLabels?.length||0)
   const badge=$('#openFilters span')

@@ -51,3 +51,26 @@
   #close .closingLinks a+a:before{height:28px}
   #close .closingStatus{row-gap:0}
 }
+
+/* In short landscapes keep the contribution action in the same frame
+   as the proof. The dock already offers a way to the next chapter. */
+@media(max-height:480px) and (orientation:landscape) and (min-width:480px){
+  .sceneTrial:not(.exploring) #story #shared .number{margin-bottom:4px}
+  .sceneTrial:not(.exploring) #story #shared h2{font-size:clamp(25px,min(4.5vw,8svh),34px)}
+  .sceneTrial:not(.exploring) #story #shared p{font-size:14px;line-height:1.35;margin-block:5px}
+  .sceneTrial #shared .builders{margin:0}
+  .sceneTrial #shared .portrait:nth-child(n+5){display:none}
+  .sceneTrial #story #shared #boardCount{margin:2px 0 7px}
+  .sceneTrial #story #shared .communityExample{padding-block:3px;font-size:14px;min-height:44px}
+  .sceneTrial #story #shared .communityJobs{font-size:13px}
+  .sceneTrial #story #shared .storyBridge{display:inline-flex;align-items:center;margin-left:12px}
+}
+@media(max-height:480px) and (max-width:750px) and (orientation:landscape){
+  .sceneTrial #shared .portrait:nth-child(n+3){display:none}
+  .sceneTrial #shared .meetPeople{font-size:12px;margin-left:3px}
+  .sceneTrial #story #shared .storyBridge{display:none}
+}
+@media(max-height:620px) and (orientation:portrait){
+  .sceneTrial #story #shared #boardCount{margin:3px 0 6px}
+  .sceneTrial #story #shared .storyBridge{display:none}
+}

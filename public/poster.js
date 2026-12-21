@@ -39,7 +39,6 @@ function makePoster(data,filters,shapes,portrait=false,branding){
   }
   const where=city?city.name+' · '+city.country+(+filters.drive?' · '+filters.drive+' min by car':+filters.radius?' · '+filters.radius+' km':''):countries.find(p=>p.code===filters.country)?.name||(filters.country==='XX'?'Country unknown':'Worldwide')
   const role=job?.title||[filters.q,filters.employer,...data.entityLabels||[]].filter(Boolean).join(' · ')||'All roles'
-  const day=new Date(meta.built).toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'})
   g.fillStyle=white;g.beginPath();g.roundRect(42,40,44,44,9);g.fill()
   write('co',73,'#100d0b','35px Serif,serif',36,49)
   write('career-ops.org/map',72,white,'600 26px Inter,sans-serif',410,100)
@@ -83,7 +82,11 @@ function makePoster(data,filters,shapes,portrait=false,branding){
   }
   else write([filters.from?'Remote from '+filters.from:'',filters.since?'Added since '+new Date(Number(filters.since)*1000).toISOString().slice(0,10):'',filters.scope?'Title only':'',filters.remote?'Remote':'',filters.week?'Posted in 7 days':''].filter(Boolean).join(' · '),414,muted,'18px Mono,monospace')
   const bottom=portrait?1124:534
-  write('Catalog as of '+day,bottom,white,'20px Mono,monospace')
+  // This renderer also runs without the explorer's date helpers.
+  const day=(s,month='short')=>new Date(s).toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month,year:'numeric'})
+  const base=day(meta.built),end=day(meta.asOf??meta.built)
+  if(base===end)write('Catalog as of '+day(meta.built,'long'),bottom,white,'20px Mono,monospace')
+  else write('Base '+base+' · Additions through '+end,bottom,white,'18px Mono,monospace')
   // The Latin font subset has no arrow glyph. A small path stays identical
   // on the server and in the browser, including on the scaled, tall card.
   const prompt=branding?(countries.length?'Explore jobs on the map':'Browse job postings'):'What about your profession?'

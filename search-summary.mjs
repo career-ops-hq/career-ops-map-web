@@ -5,9 +5,9 @@ const daySeconds=86400
 // characters for which JavaScript's UTF-16 order can differ from UTF-8.
 const compareNames=(a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b))
 
-export function summaries(columns,markets,built){
+export function summaries(columns,markets,asOf){
   const {company,companies,geo,seen}=columns
-  const end=Math.floor(Date.parse(built)/1000)
+  const end=Math.floor(Date.parse(asOf)/1000)
   // Keep the five leaders, not a fully sorted list of every employer.
   // Ordinals let us count in a small flat array even for the entire world.
   function employers(ids,limit,withExample=false){
@@ -39,7 +39,7 @@ export function summaries(columns,markets,built){
       if(age<7)periods[1]++
       periods[2]++
     }
-    return {matches:ids.length,series,periods,employers:employers(ids,5),built}
+    return {matches:ids.length,series,periods,employers:employers(ids,5),built:asOf}
   }
   function discovery(ids){
     const counts=new Uint32Array(companies.length)
@@ -61,5 +61,5 @@ export function summaries(columns,markets,built){
     }
     return rows.map(g=>({...g,markets:[...g.markets].sort()}))
   }
-  return {employers,insights,discovery}
+  return {employers,insights,discovery,end}
 }

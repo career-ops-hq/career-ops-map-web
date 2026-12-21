@@ -1,5 +1,5 @@
 // Separate budgets for compute, persisted public images and private response bytes.
-// Every cache is owned by a single origin process.
+// During a release two origin processes can briefly share the poster directory.
 import {lru} from './lru.mjs'
 import {mkdirSync,readFileSync,readdirSync,statSync,unlinkSync} from 'node:fs'
 import {atomic,digest} from './artifacts.mjs'
@@ -58,9 +58,21 @@ export function posters(dir,revision,limit=128*1024*1024){
   const lifetime=7*86400000
   let size=0
   mkdirSync(dir,{recursive:true})
-  const list=readdirSync(dir).filter(name=>/^[a-f0-9]{24}\.png$/.test(name))
-    .map(name=>({name,...statSync(dir+'/'+name)})).sort((a,b)=>a.mtimeMs-b.mtimeMs)
-  for(const entry of list){files.set(entry.name,entry);size+=entry.size}
+  function reconcile(){
+    // Reconcile on writes only. Other revisions use different filenames.
+    // Stat only previously unseen images, tolerating concurrent eviction.
+    const list=[]
+    for(const name of readdirSync(dir)){
+      if(!/^[a-f0-9]{24}\.png$/.test(name))continue
+      const info=files.get(name)??statSync(dir+'/'+name,{throwIfNoEntry:false})
+      if(info)list.push({name,size:info.size,mtimeMs:info.mtimeMs})
+    }
+    list.sort((a,b)=>a.mtimeMs-b.mtimeMs||a.name.localeCompare(b.name))
+    files.clear()
+    size=0
+    for(const entry of list){files.set(entry.name,entry);size+=entry.size}
+  }
+  reconcile()
   function trim(){
     for(const [name,entry] of files){
       if(size<=limit&&Date.now()-entry.mtimeMs<lifetime)break
@@ -88,8 +100,8 @@ export function posters(dir,revision,limit=128*1024*1024){
     if(pending.size>=4)throw Object.assign(Error('Renderer busy'),{status:429})
     const work=Promise.resolve().then(render).then(bytes=>{
       atomic(path,bytes)
-      size+=bytes.length
-      files.set(name,{size:bytes.length,mtimeMs:Date.now()})
+      files.delete(name)
+      reconcile()
       trim()
       return bytes
     }).finally(()=>pending.delete(name))

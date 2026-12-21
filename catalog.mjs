@@ -1,9 +1,10 @@
-import {mapEdition,edition} from './map-edition.mjs'
+import {mapEdition,edition,shareAncestors} from './map-edition.mjs'
 // Runs only at publication time and on the search origin. Never bundled in the website.
 import {relatedJobs} from './recommendations.mjs'
 import {compileEntities} from './entity-filters.mjs'
 import {companyKey,keywordQuery} from './filters.mjs'
-import {localColumns} from './search-columns.mjs'
+import {openParts,partsOf,byCard,supplemental} from './search-parts.mjs'
+import {localColumns,supplementColumns} from './search-columns.mjs'
 import {resultsIndex} from './search-results.mjs'
 import {exampleTowns} from './search-geography.mjs'
 import {isMainThread} from 'node:worker_threads'
@@ -17,10 +18,12 @@ if(isMainThread)process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 // The file is pinned once per process. Worker threads inherit the working directory
 // and open independent read-only SQLite connections.
 const db=new DatabaseSync(mapEdition().catalog,{readOnly:true})
-const meta=JSON.parse(db.prepare('select json from metadata').get().json)
-if(meta.built!==mapEdition().built)throw Error('Catalog edition mismatch')
+const meta=openParts(db,mapEdition())
 delete meta.seal
 meta.version=Date.parse(meta.built).toString(36)+'-'+mapEdition().version
+// Saved searches can postdate the full build. Pin the same whole-second
+// cutoff as the first-seen summaries while keeping links tied to built.
+const baselineLimit=Math.floor(Date.parse(meta.asOf??meta.built)/1000)
 // Warnings attach only to a URL rechecked for this exact edition. Never remove source records.
 const reviewFile='data/prepared/rechecks.json'
 const warnings=new Map()
@@ -38,10 +41,13 @@ const cityDB=cityIndex(db,meta)
 // The optional identity bridge maps edition-local posting numbers to stable company
 // ids. A mismatched bridge could put a different logo on every card.
 const identities=new Map()
+// A compacted board remains searchable by its shared org id. It has not
+// passed the editorial identity checks and must stay out of that registry.
+const communityCompanies=new Map()
 const brandFile=mapEdition().brands
 if(existsSync(brandFile)){
   db.prepare('attach ? as brands').run('file:'+brandFile+'?mode=ro')
-  if(mapEdition().manifest&&db.prepare('select id from brands.edition').get()?.id!==mapEdition().id)
+  if(mapEdition().manifest&&db.prepare('select id from brands.edition').get()?.id!==(mapEdition().primary??mapEdition()).id)
     throw Error('Company edition mismatch')
   if(db.prepare("select 1 from brands.sqlite_master where name='companies'").get()){
     for(const {record} of db.prepare('select record from brands.companies').all()){
@@ -49,6 +55,30 @@ if(existsSync(brandFile)){
       identities.set(c.id,c)
     }
   }
+  const compacted=(mapEdition().primary??mapEdition()).manifest?.community
+  const present=db.prepare("select 1 from brands.sqlite_master where type='table' and name='community'").get()
+  if(!!compacted!==!!present)throw Error('Community index does not match the edition')
+  if(present){
+    const rows=db.prepare("select id,json_extract(record,'$.name') name from brands.community")
+    for(const {id,name} of rows.iterate()){
+      if(!/^[a-f0-9]{20}$/.test(id)||!name||identities.has(id)||communityCompanies.has(id))
+        throw Error('Conflicting compacted company')
+      communityCompanies.set(id,{id,name})
+    }
+    if(compacted.schema!==1||compacted.companies!==communityCompanies.size)
+      throw Error('Incomplete community index')
+  }
+}
+// Keep search access separate from editorial approval. Only reviewed
+// identities above are used for static profiles, SEO and landing examples.
+const localBoards=supplemental(db)?.companies
+const searchable=localBoards||communityCompanies.size?new Map([...identities,...communityCompanies]):identities
+// Shared searches must resolve the same employer as an interactive query,
+// even before a new community profile is eligible for the public sitemap.
+export const searchCompany=id=>searchable.get(id)
+for(const [id,entry] of localBoards||[]){
+  if(searchable.has(id))throw Error('Employer identity collision')
+  searchable.set(id,entry)
 }
 const coords={AX:[60.17,19.92],BL:[17.90,-62.83],MF:[18.08,-63.06],SS:[7,30],BQ:[12.18,-68.3],CW:[12.17,-68.99],SX:[18.03,-63.05]}
 for(const line of read('data/countries.csv','utf8').trim().split('\n').slice(1)){
@@ -74,6 +104,9 @@ export function installColumns(value){
   columns=value
   index=undefined
 }
+export function installSupplementColumns(bytes){
+  installColumns(supplementColumns(db,meta,bytes))
+}
 export function searchColumns(){
   return columns??=localColumns(db,meta)
 }
@@ -98,7 +131,7 @@ export function withPostingFacts(data){
 export function searchIndex(){
   return index??=resultsIndex(db,searchColumns(),cityDB,coords,meta)
 }
-const hasWords=db.prepare('select 1 from words where words match ? limit 1')
+const wordTests=partsOf(db).map(part=>part.prepare('select 1 from words where words match ? limit 1'))
 // Keep symbols that the full-text tokenizer drops. The literal check must be part of
 // the selection key because C, C++ and C# share a token.
 function withLiterals(q,titleOnly,extra){
@@ -128,11 +161,11 @@ function search(params,times,departure){
   let keywords=q?keywordQuery(q,titleOnly):null
   // Resolve a fragment once against the catalog, before any city or company
   // restriction. The map, result count and saved alerts must agree.
-  const completed=keywords?.canComplete&&!hasWords.get(keywords.expr)
+  const completed=keywords?.canComplete&&!wordTests.some(stmt=>stmt.get(keywords.expr))
   if(completed)keywords=keywordQuery(q,titleOnly,true)
   const terms=keywords?[keywords.expr]:[]
   const since=Number(params.get('since')||0)
-  if(!Number.isSafeInteger(since)||since<0||since>Date.parse(meta.built)/1000)throw Error('Invalid catalog baseline')
+  if(!Number.isSafeInteger(since)||since<0||since>baselineLimit)throw Error('Invalid catalog baseline')
   // Remote eligibility can be expressed as a country or a containing region. These
   // are explicit catalog tags, independent of the viewer’s IP.
   const from=params.get('from')
@@ -143,14 +176,14 @@ function search(params,times,departure){
   const employer=(params.get('employer')||'').trim().slice(0,150)
   const org=params.get('org')
   if(org){
-    if(!identities.has(org))throw Error('Unknown company')
+    if(!searchable.has(org))throw Error('Unknown company')
     terms.unshift('@'+org)
   }
   else if(employer&&params.get('exact')==='1')terms.push('tags:'+companyKey(employer))
   else if(employer)terms.push('company:"'+employer.replaceAll('"','""')+'"')
   if(params.get('remote')==='1')terms.push('tags:remote')
   if(params.get('week')==='1')terms.push('tags:week')
-  let extra=compileEntities(params.get('entities'),cityDB,iso,identities)
+  let extra=compileEntities(params.get('entities'),cityDB,iso,searchable)
   if(extra)terms.push(...extra.terms)
   extra=withLiterals(q,titleOnly,extra)
   const expr=terms.join(' AND ')
@@ -216,7 +249,11 @@ function search(params,times,departure){
   if(params.get('job')){
     if(params.get('v')!==meta.version)throw Error('Invalid job version')
     job=readJob(Number(params.get('job')))
-    if(org&&!db.prepare('select 1 from brands.logos where card=? and identity=?').get(job.id,org))throw Error('Company mismatch')
+    if(org){
+      const owner=localBoards?.has(org)?supplemental(db).db:db
+      if(!owner.prepare('select 1 from brands.logos where card=? and identity=?').get(job.id,org))
+        throw Error('Company mismatch')
+    }
   }
   let featured=null
   if(params.get('story')==='1'&&matches){
@@ -263,7 +300,7 @@ let previewStatement
 // private fields are retained here. The selected limit is applied below.
 const townGuides=new WeakMap()
 function buildTownGuide(nearby,region,index){
-  previewStatement??=db.prepare('select rowid id,title,company,url from card where rowid=?')
+  previewStatement??=byCard(db,'select rowid id,title,company,url from card where rowid=?')
   const show=exampleTowns(nearby)
   const examples=[]
   let retries=2
@@ -321,7 +358,11 @@ export function migrateShare(url){
     // that boundary and expire older links consistently, even on the first
     // request. Never publish a half-built chain if validation fails.
     const available=new Map()
-    let parent=mapEdition().manifest?.parent
+    const selected=mapEdition()
+    for(const old of shareAncestors(selected,selected.release?.root??process.env.MAP_PRIVATE_EDITION_ROOT)){
+      available.set(Date.parse(old.built).toString(36)+'-'+old.version,old)
+    }
+    let parent=(selected.primary??selected).manifest?.parent
     while(parent){
       if(parent==='base'?!existsSync('data/catalog.sqlite'):
         /^[a-f0-9]{24}$/.test(parent)&&!existsSync('data/editions/'+parent))break
@@ -338,7 +379,21 @@ export function migrateShare(url){
   if(params.has('job')){
     const id=Number(params.get('job'))
     if(!Number.isSafeInteger(id)||id<1)throw Error('Expired snapshot')
-    const prior=new DatabaseSync(old.catalog,{readOnly:true})
+    // A row id is valid only in the edition that issued it. A later
+    // supplement may have assigned this same number to an unrelated job.
+    if(old.manifest&&id>old.manifest.listed)throw Error('Expired snapshot')
+    // Older versions in a compacted release refer to the current
+    // supplement on disk. Translate *before* opening that file: a row
+    // number can have a completely different owner after a closure.
+    if(old.targets&&id>old.primary.manifest.listed){
+      const target=old.targets[id-old.primary.manifest.listed-1]
+      if(!target)throw Error('Expired snapshot')
+      params.set('job',target)
+      params.set('v',meta.version)
+      return
+    }
+    const owner=old.supplement&&id>old.primary.manifest.listed?old.supplement:old
+    const prior=new DatabaseSync(owner.catalog,{readOnly:true})
     try{
       // The original preview predates MCP card IDs. Accept only one exact match.
       const card=prior.prepare('select url,company,title from card where rowid=?').get(id)
@@ -346,7 +401,11 @@ export function migrateShare(url){
       let next
       if(old.manifest){
         const {ref}=prior.prepare('select ref from posting where rowid=?').get(id)
-        next=db.prepare('select rowid id from posting where ref=?').get(ref)
+        for(const part of partsOf(db)){
+          const match=part.prepare('select rowid id from posting where ref=?').get(ref)
+          if(match&&next)throw Error('Ambiguous posting')
+          if(match)next=match
+        }
       }else{
         const matches=db.prepare('select rowid id from card where url=? and company=? and title=? limit 2').all(card.url,card.company,card.title)
         if(matches.length===1)next=matches[0]
@@ -360,7 +419,7 @@ export function migrateShare(url){
 // Only materialize full posting records and display locations for the rows the UI
 // actually needs.
 function readJob(id){
-  const card=db.prepare('select card.rowid id,card.*,facts.geo from card join facts on facts.rowid=card.rowid where card.rowid=?').get(id)
+  const card=byCard(db,'select card.rowid id,card.*,facts.geo from card join facts on facts.rowid=card.rowid where card.rowid=?').get(id)
   if(!card)throw Error('Posting unavailable')
   card.locations=cityDB.locations(id)
   card.cities=card.locations.map(p=>p.id)

@@ -89,7 +89,9 @@ export async function cityPoster(data,filters,format){
   const terms=[country,filters.drive?'Within '+filters.drive+' min by car':km?'Within '+km+' km':'',filters.scope?'Title only':'',filters.remote?'Remote':'',filters.week?'Posted in 7 days':''].filter(Boolean).join(' · ')
   g.font='22px Mono';g.letterSpacing='0px'
   if(g.measureText(terms).width>(portrait?W-2*x:640))return
-  const date=new Date(meta.built).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+  const day=value=>new Date(value).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+  const base=day(meta.built),last=day(meta.asOf??meta.built)
+  const date=base===last?'Catalog · '+base:'Base '+base+' · Additions through '+last
   const more=!filters.drive&&[25,50,100].find(n=>n>km&&data.vicinity?.totals[n]>matches)
   let note=more?fmt(data.vicinity.totals[more]-matches)+' more within '+more+' km':'Explore the map →'
   if(!km&&more&&data.vicinity.totals[more]===matches+1){
@@ -133,6 +135,6 @@ export async function cityPoster(data,filters,format){
     }
   }
   label(note,x,portrait?1664:540,'580 '+(portrait?50:30)+'px Inter',cream,-.85)
-  label('Catalog · '+date,x,portrait?1727:582,(portrait?26:19)+'px Mono','#cabdae')
+  label(date,x,portrait?1727:582,(portrait?26:19)+'px Mono','#cabdae')
   return card.encode('png')
 }

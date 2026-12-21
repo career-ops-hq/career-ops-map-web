@@ -216,7 +216,7 @@ function detail(c,context,record=true,previous,restoreId){
   const info=node('div','','postingIntro')
   if(c.company){
     const company=node('div','','company')
-    company.append(node('bdi',c.company,'employerName'),followButton(c.company,c.org))
+    company.append(postingEmployer(node('bdi',c.company,'employerName')),followButton(c.company,c.org))
     info.append(company)
   }
   // The employer's location string may name a wider region than the
@@ -250,7 +250,7 @@ function detail(c,context,record=true,previous,restoreId){
     assessment.append(heading,copy,evaluate)
     contents.append(shortlist.actions(c,back),assessment)
   }
-  if(!c.availability&&c.posted&&full.meta.built.slice(0,10)>String(Number(c.posted.slice(0,4))+1)+c.posted.slice(4,10))
+  if(!c.availability&&c.posted&&catalogDate(ctx.data.meta).slice(0,10)>String(Number(c.posted.slice(0,4))+1)+c.posted.slice(4,10))
     contents.append(node('p','Posted over a year ago. Check whether the employer is still accepting applications before tailoring your CV.','dateAlert'))
   if(previous)contents.append(comparisonPrompt(previous.card,c))
   const more=node('div','','jobMore')
@@ -440,7 +440,7 @@ function shareCaption({data,filters},job){
   const topic=job?[job.title,job.company,cleanLocation(job)]
     :[filters.q||(!filters.entities&&'All roles'),...data.entityLabels||[],filters.employer,filters.from&&'Remote from '+countryName(filters.from),filters.since&&'New since '+date(Number(filters.since)*1000),filters.remote&&'Remote',filters.week&&'Posted within 7 days',filters.q&&filters.scope&&'Title only']
   const question=job?'Know someone who might be a fit?':comparison?'Which city would you pick?':'What about your profession?'
-  const footer='career-ops Map · '+date(meta.built)
+  const footer='career-ops Map · '+catalogStamp(meta)
   // Keep the figures and snapshot date visible even with long employer names.
   const limit=(s,n)=>Array.from(s).length>n?Array.from(s).slice(0,n-1).join('')+'…':s
   const title=limit(topic.filter(Boolean).join(' · '),job?130:86)
@@ -454,10 +454,15 @@ function sharePanel(ctx={data:last,filters:state,tab:view},job,back){
   const path=ctx.company?.path||mapPath(ctx.filters,ctx.data,ctx.tab||'jobs',job)
   const url=new URL(path,location.origin)
   const text=ctx.company?ctx.company.name+' · '+orgLine(ctx.company)+' · career-ops Map':shareCaption(ctx,job)
-  const social=socialLinks(url,text)
+  // A new employer can be verified on a private publisher before the
+  // public map receives it. Copy the working local link in this case.
+  // Never send a private origin to an external sharing service.
+  const local=ctx.company?.community&&document.querySelector('meta[name="company-progress"]')&&
+    location.origin!=='https://career-ops.org'
+  const social=local?{url:url.href,post:text+'\n'+url.href}:socialLinks(url,text)
   panel(ctx.company?'Share '+ctx.company.name:job?'Share this job':ctx.data.comparison?'Share comparison':'Share map',back,{compact:true})
   const channels=node('div','','shareChannels')
-  for(const [key,label] of [['linkedin','LinkedIn'],['x','X (Twitter)'],['whatsapp','WhatsApp']]){
+  if(!local)for(const [key,label] of [['linkedin','LinkedIn'],['x','X (Twitter)'],['whatsapp','WhatsApp']]){
     const a=external(label,social.channels[key],'quiet')
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
     const use=document.createElementNS(svg.namespaceURI,'use')
@@ -470,10 +475,12 @@ function sharePanel(ctx={data:last,filters:state,tab:view},job,back){
     }
     channels.append(a)
   }
-  const note=ctx.company?'This link opens the company’s jobs worldwide.':job?
+  const note=local?'The company link opens on this map server.':ctx.company?'This link opens the company’s jobs worldwide.':job?
     'This link opens the job on the map with your search filters.':'Shared links and images include your filters.'
   const hint=node('p',note,'shareNote')
-  contents.append(node('p',text,'shareCaption'),channels,hint)
+  contents.append(node('p',text,'shareCaption'))
+  if(!local)contents.append(channels)
+  contents.append(hint)
   const shared=()=>{
     metric('map_shared')
     if(ctx.company)metric('company_shared')
@@ -484,7 +491,7 @@ function sharePanel(ctx={data:last,filters:state,tab:view},job,back){
   const tools=node('div','','shareTools')
   tools.append(action('Copy post',async()=>{if(await copy(social.post))metric('post_copied')}),
     action('Copy link',async()=>{if(await copy(social.url))shared()},'primary'))
-  if(navigator.share)tools.append(action('More…',async()=>{
+  if(!local&&navigator.share)tools.append(action('More…',async()=>{
     try{
       await navigator.share({title:job?.title||'career-ops Map',text,url:social.url})
       shared()

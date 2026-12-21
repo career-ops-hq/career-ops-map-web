@@ -6,6 +6,49 @@ import assert from 'node:assert/strict'
 
 export const sha=data=>createHash('sha256').update(data).digest('hex')
 export const sourceKey=({ats,board,region})=>JSON.stringify([ats,board,region])
+// Replacement characters could hide malformed bytes inside an otherwise valid field.
+const utf8=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true})
+
+// The Map build, brand index and board lookup all read the same physical
+// records. Validate the empty fragments too, before interpreting their bytes.
+function* records(dir,kind,part){
+  const {prefix,sha256,bytes}=part,expected=part[kind]
+  const label=kind==='cards'?'card':'source'
+  if(typeof prefix!=='string'||!/^[a-f0-9]{2}$/.test(prefix)||
+     typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256)||
+     !Number.isSafeInteger(expected)||expected<0)throw Error('Invalid '+label+' shard metadata')
+  const block=read(join(dir,kind,prefix+'.'+sha256+'.ndjson'))
+  if(block.length!==bytes||sha(block)!==sha256)throw Error('Invalid '+label+' shard '+prefix)
+  // Drop only the empty suffix after a final LF (also the sole split item
+  // for zero bytes). Blank records still count and must pass JSON parsing.
+  const lines=utf8.decode(block).split('\n')
+  if(lines.at(-1)==='')lines.pop()
+  if(lines.length!==expected)throw Error('Partial shard '+prefix)
+  for(const line of lines){
+    // The parser's default error can quote the offending record in build logs.
+    let row
+    try{row=JSON.parse(line)}catch{throw new SyntaxError('Invalid JSON in '+label+' shard '+prefix)}
+    yield row
+  }
+}
+
+export function sourceRows(dir,part){
+  return records(dir,'sources',part)
+}
+
+export function* cardRows(dir,part){
+  for(const card of records(dir,'cards',part)){
+    const state=card?.listing?.state
+    if(state!=='listed'&&state!=='not_listed')throw Error('Invalid card state in shard '+part.prefix)
+    yield card
+  }
+}
+
+// Row numbers must agree even when a file contains only withdrawn postings.
+export function* listedCards(dir,part){
+  for(const card of cardRows(dir,part))if(card.listing.state==='listed')yield card
+}
+
 const receipt=process.env.MAP_CATALOG_RECEIPT||'data/prepared/rollout.json'
 const publications=process.env.MAP_CATALOG_PUBLICATIONS||'data/publications'
 const rounds=process.env.MAP_CATALOG_SUMMARIES||'data/summaries'
@@ -90,12 +133,7 @@ export function publication(dir){
       rows+=s[kind]
       // Cards are hashed by both build.mjs and index-brands.mjs during ingestion.
       if(kind==='cards')continue
-      const block=read(path)
-      assert.equal(sha(block),s.sha256)
-      const lines=block.toString().trimEnd().split('\n')
-      assert.equal(lines.length,s.sources)
-      for(const line of lines){
-        const row=JSON.parse(line)
+      for(const row of sourceRows(dir,s)){
         const key=sourceKey(row)
         assert(row.ats&&row.board&&!boards.has(key),'Missing or duplicate board '+key)
         boards.set(key,row.listed)
