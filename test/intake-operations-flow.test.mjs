@@ -97,7 +97,7 @@ test('a direct Studio visit reads only local paths and exposes the flow even if 
   assert.equal(all('#flow [aria-live],#flow [role="status"]').length,1)
   assert.match($('#flow-note').textContent,/5 s.*Madrid/)
   assert.match($('#flow-at').textContent,/21 dic.*18:10:32/)
-  assert.match($('#flow-started').textContent,/21 dic.*18:00:00/)
+  assert.match($('#flow-started').parentElement.textContent,/Cifras desde .*21 dic.*18:00:00/)
   assert.deepEqual(all('#flow-counts dd').map(n=>n.textContent),['6','0','1','3','1','23'])
   assert.match($('#flow-overlap').textContent,/varios estados/)
   assert.match($('#flow-recent').textContent,/18:10:24.*En el mapa.*Web.*15 s desde el alta.*7 ofertas/s)
@@ -338,6 +338,78 @@ test('only exact, bounded, ordered operator data can be displayed',async t=>{
   }
 })
 
+test('flow v2 identifies interleaved steps and clears the number and reason when a row is reused',async t=>{
+  const {doc,$,all,reply,advance,reports,history,panel,requests}=frame(t)
+  await reply(report,reports()[0])
+  const first={...transition,number:32,reason:'unsupported',phase:'review'}
+  const recent=[first,{...first,number:7,phase:'excluded',reason:'known'},
+    {...first,phase:'checking',reason:'known'},{...first,phase:'received',reason:'none'}]
+  const counts={received:2,pending:1,review:1,map:1,mcp:0,postings:7}
+  await reply({...sample,version:2,counts,recent})
+  assert.equal(panel.dataset.state,'listening')
+  assert.deepEqual(all('#flow-counts dd').map(n=>n.textContent),['2','1','1','1','0','7'])
+  assert.match($('#flow-overlap').textContent,/varios estados/)
+  assert.match($('#flow-overlap').textContent,/MCP.*admi|admi.*MCP/)
+  const rows=all('#flow-recent li')
+  assert.deepEqual(rows.map(row=>row.querySelector('.flow-number').textContent),['Alta 32','Alta 7','Alta 32','Alta 32'])
+  assert.match(rows[0].textContent,/Alta 32\s+En revisión\s+Sin lector compatible/)
+  assert.match(rows[1].textContent,/Alta 7\s+Excluida\s+Página ya conocida/)
+  assert.doesNotMatch(rows[2].textContent,/conocida|known/)
+  assert.equal(all('#flow [aria-live],#flow [role="status"]').length,1)
+  history.focus()
+  history.scrollTop=20
+  await advance(5000)
+  await reply({...sample,version:2,at:instant(5),recent:[{...first,number:7,reason:'none'}]})
+  assert.equal($('#flow-recent li'),rows[0])
+  assert.match(rows[0].textContent,/Alta 7\s+En revisión/)
+  assert.doesNotMatch(rows[0].textContent,/compatible|none|Alta 32/)
+  await advance(5000)
+  await reply({...sample,at:instant(10)})
+  assert.equal($('#flow-recent li'),rows[0])
+  assert.doesNotMatch(rows[0].textContent,/Alta |compatible|conocida/)
+  assert.match(rows[0].textContent,/En el mapa/)
+  assert.equal(doc.activeElement,history)
+  assert.equal(history.scrollTop,20)
+  assert.deepEqual(requests.map(r=>r.path),['/status','/flow','/flow','/flow'])
+})
+
+test('flow v2 translates every reason locally and rejects mixed schemas and private fields',async t=>{
+  const {reply,advance,reports,panel,all,$}=frame(t)
+  await reply(report,reports()[0])
+  const reasons=['none','known','unsupported','hold','unavailable','unresolved','paused','receipt','operator','policy','other']
+  const recent=reasons.map((reason,i)=>({...transition,reason,number:i?i:1e9,phase:i%2?'review':'excluded'}))
+  const good={...sample,version:2,recent}
+  await reply(good)
+  assert.equal(panel.dataset.state,'listening')
+  assert.equal($('#flow-recent .flow-number').textContent,'Alta 1.000.000.000')
+  assert.deepEqual(all('#flow-recent .flow-reason').map(n=>n.textContent),[
+    '','Página ya conocida','Sin lector compatible','Alta retenida','Página no disponible','Origen sin identificar',
+    'Lectura en pausa','Recibo por verificar','Decisión del operador','Criterio de admisión','Otro motivo'
+  ])
+  const row=recent[1]
+  const invalid=[
+    {version:1},{version:3},{version:'2'},{ticket:'private'},{counts:{...sample.counts,url:'private'}},
+    {recent:Object.assign([...recent],{key:'private'})},{recent:[row,transition]},
+    {recent:[{...transition,reason:'none'}]},{recent:[{...transition,number:1}]},
+    {recent:[row,{...row,employer:'private'}]},{recent:Array(17).fill(row)},
+    ...[0,-1,1.2,1e9+1,'1',true,null,NaN,Infinity].map(number=>({recent:[{...row,number}]})),
+    ...['','KNOWN','known ','__proto__','constructor','<img src=private>',null,0,['other'],{}]
+      .map(reason=>({recent:[{...row,phase:'mapped',reason}]}))
+  ]
+  for(const [index,patch] of invalid.entries()){
+    await advance(5000)
+    await reply({...good,...patch})
+    assert.equal(panel.dataset.state,'invalid','case '+index)
+    assert.equal(panel.querySelector('li,img,[datetime]'),null)
+    assert.doesNotMatch(panel.outerHTML,/private|Alta [0-9]|Página ya conocida/)
+    assert.equal($('#status').dataset.state,'ready')
+  }
+  await advance(5000)
+  await reply({...good,at:instant((Date.now()-start)/1000),recent:[]})
+  assert.equal(panel.dataset.state,'listening')
+  assert.match($('#flow-empty').textContent,/Sin cambios/)
+})
+
 test('heartbeat ticks leave keyboard focus, scroll, native disclosures and untouched rows in place',async t=>{
   const {win,doc,$,focus,visits,panel,state,history,reply,advance,reports,button}=frame(t)
   await reply(report,reports()[0])
@@ -386,12 +458,13 @@ test('heartbeat ticks leave keyboard focus, scroll, native disclosures and untou
   assert.deepEqual(visits,['studio'])
 })
 
-test('the first change fits a phone and the full history stays within the panel with enlarged type',async t=>{
+for(const version of [1,2])test('flow v'+version+' fits a phone and reflows the full history with enlarged type',async t=>{
   const {doc,reply,reports}=frame(t)
   await reply(report,reports()[0])
   const max=1e9,counts={received:max,pending:max,review:max,map:max,mcp:max,postings:max}
-  const recent=Array.from({length:16},(_,i)=>({...transition,at:instant(-54-i),phase:'branding',seconds:max,jobs:max}))
-  await reply({...sample,at:instant(-50),counts,recent})
+  const step=version===1?{phase:'branding'}:{phase:'review',number:max,reason:'operator'}
+  const recent=Array.from({length:16},(_,i)=>({...transition,at:instant(-54-i),...step,seconds:max,jobs:max}))
+  await reply({...sample,version,at:instant(-50),counts,recent})
   const {loadHTMLEngine}=await import('@open-pencil/html-engine')
   const engine=await loadHTMLEngine()
   engine.addFont(engine.decodeFont(readFileSync(new URL('../public/fonts/Inter-latin.woff2',import.meta.url))),'Inter')
@@ -414,9 +487,23 @@ test('the first change fits a phone and the full history stays within the panel 
     })
     const events=rows.filter(n=>n.tag==='li')
     assert.equal(events.length,16)
+    const labels=rows.filter(n=>n.attrs?.class==='flow-number')
+    const reasons=rows.filter(n=>n.attrs?.class==='flow-reason')
+    assert.equal(labels.length,version===2?16:0)
+    assert.equal(reasons.length,labels.length)
+    const phases=rows.filter(n=>n.tag==='strong')
+    for(const [i,label] of labels.entries()){
+      const phase=phases[i],reason=reasons[i]
+      assert.equal(label.parent,phase.parent)
+      assert.equal(reason.parent,phase.parent)
+      assert.ok(label.lines.length<=2,'Keep the number together at '+width+' / '+zoom)
+      if(zoom===100)assert.equal(label.box[1],phase.box[1])
+      assert.ok(reason.box[1]>=Math.max(bottom(label),bottom(phase)))
+      assert.ok(bottom(reason)<=bottom(events[i]))
+    }
     assert.ok(bottom(byId('flow-history'))<bottom(events.at(-1)))
     assert.equal(rows.filter(n=>n.tag==='dd'&&n.lines.length===1).length,6)
-    if(width===320&&zoom===100)assert.ok(bottom(events[0])-y+16<=568)
+    if(width===320&&zoom===100)assert.ok(bottom(events[0])-y+16<=568,'First change ends at '+(bottom(events[0])-y+16))
     for(const node of rows){
       const [left,,span]=node.box
       assert.ok(left>=x&&left+span<=x+w)

@@ -305,7 +305,7 @@
         <div id="flow-data" hidden>
           <p class="note" id="flow-times">
             <span>Último latido <time id="flow-at"></time></span>
-            <span>Inicio <time id="flow-started"></time></span>
+            <span>Cifras desde <time id="flow-started"></time></span>
           </p>
           <dl id="flow-counts" aria-label="Altas desde el inicio del lector" aria-describedby="flow-overlap">
             <div><dt>Páginas únicas</dt><dd id="flow-received"></dd></div>
@@ -315,7 +315,7 @@
             <div><dt>En el MCP</dt><dd id="flow-mcp"></dd></div>
             <div><dt>Ofertas visibles</dt><dd id="flow-postings"></dd></div>
           </dl>
-          <p class="note" id="flow-overlap">Desde el inicio del lector. Una página puede estar en varios estados.</p>
+          <p class="note" id="flow-overlap">Una página puede estar en varios estados. Tras la admisión, puede tardar en aparecer en el MCP.</p>
         </div>
         <div id="flow-history" role="region" aria-labelledby="flow-changes" tabindex="0">
           <h3 id="flow-changes">Cambios recientes</h3>
@@ -349,7 +349,11 @@
   <template id="flow-event">
     <li>
       <time></time>
-      <strong></strong>
+      <span class="flow-step">
+        <span class="flow-number"></span>
+        <strong></strong>
+        <span class="flow-reason"></span>
+      </span>
       <span class="flow-channel"></span>
       <span class="flow-seconds"></span>
       <span class="flow-jobs"></span>

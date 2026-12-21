@@ -193,11 +193,15 @@ dd{margin-top:.25rem;font-size:clamp(1.2rem,1.93vw,1.6rem);font-weight:610;lette
 #flow-history:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 #flow-recent{list-style:none;padding:0;margin:.35rem 0 0}
 #flow-recent li{
-  display:grid;grid-template-columns:1.2fr 1fr 1.45fr 1.25fr .8fr;gap:.15rem .9rem;
+  display:grid;grid-template-columns:1.2fr minmax(8rem,1.7fr) 1.25fr 1.2fr .8fr;align-items:start;gap:.15rem .9rem;
   margin:0;padding-block:.5rem;color:var(--dim);font-size:.875rem
 }
 #flow-recent li:first-child{border-top:0}
 #flow-recent strong{color:var(--text);font-weight:570}
+.flow-step{display:flex;flex-wrap:wrap;align-items:baseline;gap:.1rem .5rem;max-width:100%}
+.flow-number{font-weight:620;color:var(--text);background:#ffffff0b;border-radius:.3rem;padding-inline:.35rem}
+.flow-reason{flex-basis:100%;color:var(--gold)}
+.flow-number:empty,.flow-reason:empty{display:none}
 #studio-source{margin-top:.65rem;text-wrap:pretty}
 #studio-worker{margin-top:.25rem;text-wrap:pretty}
 #studio-warning{margin:.65rem 0;color:var(--gold)}
@@ -329,6 +333,7 @@ td span{display:none}
   #consumption{padding-bottom:1.15rem}
 }
 @media(max-width:40rem){
+  .flow-step{flex-basis:100%}
   .intro{align-items:flex-start;flex-direction:column;gap:.75rem;margin-block:1rem}
   .intro>div{flex:none}
   #actions{width:100%}
@@ -345,6 +350,12 @@ td span{display:none}
   .freshness-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:29rem){
+  /* Keep the first change in view even with a two-line heartbeat warning. */
+  #flow-note,#flow-times{margin-top:.2rem}
+  #flow-counts{row-gap:.3rem;padding-block:.45rem .25rem}
+  #flow-history{margin-top:.4rem;padding-top:.35rem}
+  #flow-recent{margin-top:0}
+  #flow-recent li{padding-block:.35rem}
   #availability dl{gap:.4rem;padding-block:.55rem}
   #availability dl>div{flex-basis:100%;display:flex;align-items:baseline;flex-wrap:wrap;gap:.1rem .75rem}
   #availability dd{margin:0 0 0 auto}

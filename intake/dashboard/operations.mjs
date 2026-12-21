@@ -150,23 +150,40 @@ const flowPhases=new Map(Object.entries({
   mapped:'En el mapa',consolidated:'Consolidada',review:'En revisión',empty:'Sin ofertas',
   retry:'Reintento',excluded:'Excluida'
 }))
+const flowReasons=new Map(Object.entries({
+  none:'',known:'Página ya conocida',unsupported:'Sin lector compatible',hold:'Alta retenida',
+  unavailable:'Página no disponible',unresolved:'Origen sin identificar',paused:'Lectura en pausa',
+  receipt:'Recibo por verificar',operator:'Decisión del operador',policy:'Criterio de admisión',other:'Otro motivo'
+}))
 
 // A transition may share a second with another one. The counters may overlap
 // and the age of a page is independent of the current operator's uptime.
 function flowReading(value){
-  if(!exact(value,['version','at','started','state','counts','recent'])||value.version!==1)return
-  const {state,counts,recent}=value
+  if(!exact(value,['version','at','started','state','counts','recent']))return
+  const {version,state,counts,recent}=value
+  if(version!==1&&version!==2)return
   const at=utcSecond(value.at),started=utcSecond(value.started)
   if(!at||!started||started>at||at>Date.now()||!flowStates.has(state))return
   if(!exact(counts,flowCounts)||!flowCounts.every(key=>flowNumber(counts[key]))||!studioList(recent,16))return
+  const keys=['at','channel','phase','seconds','jobs']
+  if(version===2)keys.push('number','reason')
   let previous=at
   const events=[]
   for(const entry of recent){
-    if(!exact(entry,['at','channel','phase','seconds','jobs']))return
+    if(!exact(entry,keys))return
     const time=utcSecond(entry.at),{channel,phase,seconds,jobs}=entry
     if(!time||time<started||time>previous||!flowChannels.has(channel)||!flowPhases.has(phase))return
     if(!flowNumber(seconds)||!flowNumber(jobs))return
-    events.push({time,channel:flowChannels.get(channel),phase:flowPhases.get(phase),seconds,jobs})
+    // History is a moving window. Only Studio can identify the same
+    // submission across polls, and v1 gives us no such evidence.
+    let label='',reason=''
+    if(version===2){
+      const {number:id,reason:code}=entry
+      if(!flowNumber(id)||id===0||!flowReasons.has(code))return
+      label='Alta '+number(id)
+      if(phase==='review'||phase==='excluded')reason=flowReasons.get(code)
+    }
+    events.push({time,label,reason,channel:flowChannels.get(channel),phase:flowPhases.get(phase),seconds,jobs})
     previous=time
   }
   return {at,started,state,counts,events}
@@ -684,9 +701,12 @@ function flowPanel(doc){
     while(list.childElementCount>events.length)list.lastElementChild.remove()
     for(const [index,event] of events.entries()){
       const row=list.children[index]??template.content.firstElementChild.cloneNode(true)
-      const [at,phase,channel,seconds,jobs]=row.children
+      const [at,step,channel,seconds,jobs]=row.children
+      const [label,phase,reason]=step.children
       time(at,event.time)
+      change(label,event.label)
       change(phase,event.phase)
+      change(reason,event.reason)
       change(channel,event.channel)
       change(seconds,number(event.seconds)+' s desde el alta')
       change(jobs,quantity(event.jobs,'oferta','ofertas'))

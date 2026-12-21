@@ -388,27 +388,33 @@ export function operationsSnapshot(data){
   return report
 }
 
+const flowReasons=new Set(['none','known','unsupported','hold','unavailable','unresolved',
+  'paused','receipt','operator','policy','other'])
+
 // No free text, company, job or receipt identifiers cross this boundary.
+// The local number can recur across steps, independently of the totals.
 // The UI marks a last-known heartbeat stale after 40 s, including on resume.
 export function flowSnapshot(source){
   const {version,at,started,state,counts,recent}=exactFields(source,['version','at','started','state','counts','recent'])
-  const second=value=>{const time=timestamp(value);check(value.length===20);return time}
-  const began=second(started),observed=second(at)
-  check(version===1&&began<=observed&&observed<=Date.now())
+  const began=utcSecond(started),observed=utcSecond(at)
+  check((version===1||version===2)&&began<=observed&&observed<=Date.now())
   check(['listening','busy','retry','stopped'].includes(state))
   const totals=exactFields(counts,['received','pending','review','map','mcp','postings'])
   const bounded=value=>count(value)&&value<=1e9
   check(Object.values(totals).every(bounded))
-  check(!isProxy(recent)&&Array.isArray(recent)&&recent.length<=16)
+  check(!isProxy(recent)&&Array.isArray(recent)&&recent.length<=16&&Reflect.ownKeys(recent).length===recent.length+1)
+  const keys=['at','channel','phase','seconds','jobs']
+  if(version===2)keys.push('number','reason')
   let previous=observed
   const projected=rows(recent,row=>{
-    const record=exactFields(row,['at','channel','phase','seconds','jobs'])
-    const time=second(record.at)
+    const record=exactFields(row,keys)
+    const time=utcSecond(record.at)
     check(time>=began&&time<=previous)
     previous=time
     check(['inbox','catalog'].includes(record.channel))
     check(['received','checking','branding','publishing','mapped','consolidated','review','empty','retry','excluded'].includes(record.phase))
     check(bounded(record.seconds)&&bounded(record.jobs))
+    if(version===2)check(bounded(record.number)&&record.number>0&&flowReasons.has(record.reason))
     return record
   })
   return {version,at,started,state,counts:totals,recent:projected}

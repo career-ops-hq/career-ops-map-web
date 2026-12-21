@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {Server,request} from 'node:http'
 import {duplexPair} from 'node:stream'
-import {operationsHost,operationsSnapshot} from '../intake/dashboard/operations-host.mjs'
+import {flowSnapshot,operationsHost,operationsSnapshot} from '../intake/dashboard/operations-host.mjs'
 import {growthHost,growthSnapshot} from '../intake/dashboard/growth-host.mjs'
 import {recoveryHost} from '../intake/dashboard/recovery-host.mjs'
 
@@ -809,6 +809,48 @@ test('flow uses the owner ACL and reports only a validated independent projectio
   }
   data=good
   assert.equal((await read('/flow')).status,200)
+})
+
+test('flow v2 keeps local numbers across steps, independent counts and only closed reasons',async t=>{
+  const at='2026-03-05T05:10:27Z'
+  const item={at,channel:'inbox',phase:'review',seconds:18,jobs:0}
+  const reasons=['none','known','unsupported','hold','unavailable','unresolved','paused','receipt','operator','policy','other']
+  const recent=reasons.map((reason,i)=>({...item,reason,number:i%2?32:1,phase:i%2?'review':'excluded'}))
+  recent.push({...item,phase:'received',number:32,reason:'none',seconds:0},
+    {...item,channel:'catalog',phase:'mapped',number:1e9,reason:'none',jobs:4})
+  const good={version:2,started:at,at,state:'busy',counts:{received:3,pending:2,review:2,map:1,mcp:0,postings:4},recent}
+  const copy=flowSnapshot(good)
+  assert.deepEqual(copy,good)
+  assert.notEqual(copy.recent[0],recent[0])
+  assert.deepEqual(flowSnapshot({...good,recent:[]}).recent,[])
+  let data=good
+  const {read}=await report(t,options=>operationsHost({...options,flow:()=>data}),sample)
+  const result=await read('/flow')
+  assert.equal(result.status,200)
+  assert.deepEqual(JSON.parse(result.body),good)
+  assert.match(result.headers['cache-control'],/private, no-store/)
+  const row=recent[0]
+  let touched=0
+  const touch=()=>{touched++;return 'private'}
+  for(const patch of [
+    {version:1},{version:3},{version:'2'},{ticket:'private'},{counts:{...good.counts,host:'private'}},
+    {recent:Object.assign([...recent],{key:'private'})},{recent:[row,item]},{recent:[{...item,number:32}]},
+    {recent:[{...item,reason:'none'}]},{recent:[row,{...row,employer:'private'}]},
+    {recent:[Object.defineProperty({...row},'reason',{get:touch})]},
+    {recent:[Object.defineProperty({...row},'number',{get:touch})]},
+    {recent:[Object.defineProperty({...row},'ticket',{get:touch})]},
+    ...[0,-1,1.5,1e9+1,'32',true,null,NaN,Infinity,{valueOf:touch}].map(number=>({recent:[{...row,number}]})),
+    ...['','KNOWN','known ','__proto__','private',false,null,['hold'],{toString:touch}]
+      .map(reason=>({recent:[{...row,reason}]}))
+  ]){
+    data={...good,...patch}
+    const failed=await read('/flow')
+    assert.equal(failed.status,503)
+    assert.equal(failed.body.length,0)
+  }
+  assert.equal(touched,0)
+  data={...good,version:1,recent:[item]}
+  assert.deepEqual(JSON.parse((await read('/flow')).body),data)
 })
 
 test('only the operations assets and the private status projection are available',async t=>{
