@@ -106,9 +106,22 @@ export async function execute(db,op,b,now=Math.floor(Date.now()/1000)){
   }
   if(op==='pending'){
     if(!own(b,'limit')||!positive(b.limit)||b.limit>30)return invalid()
-    const items=await sql(`SELECT ref,received,human,catalog FROM leads WHERE decision='pending'
+    const {results:items}=await sql(`SELECT ref,received,human,catalog FROM leads WHERE decision='pending'
       ORDER BY human DESC,received,ref LIMIT ?`,b.limit).all()
-    return reply({items:items.results})
+    // Humans sort first. Idle polls and smaller FIFO polls need no receipt read.
+    if(b.limit!==30||!items[0]?.human)return reply({items})
+    // Bound the index walk before deduplication and point lookups. A repeat
+    // receipt can signal a waiting user but cannot move the original arrival.
+    const {results:waiting}=await sql(`WITH recent AS (
+        SELECT ref FROM receipts INDEXED BY receipt_lifetime WHERE expires>?
+        ORDER BY expires DESC,rowid DESC LIMIT 32
+      )
+      SELECT l.ref,l.received,l.human,l.catalog,1 AS interactive
+      FROM (SELECT DISTINCT ref FROM recent) CROSS JOIN leads l USING(ref)
+      WHERE l.decision='pending' AND l.human=1
+      ORDER BY l.received,l.ref LIMIT ?`,now,b.limit).all()
+    const promoted=new Set(waiting.map(row=>row.ref))
+    return reply({items:waiting.concat(items.filter(row=>!promoted.has(row.ref))).slice(0,b.limit)})
   }
   if(op==='route'){
     if(!own(b,'ref','decision','target') || !hash(ref) || !['eligible','review','excluded'].includes(b.decision))return invalid()

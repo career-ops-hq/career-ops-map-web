@@ -36,7 +36,7 @@ function harness(t){
     assert.equal(res.headers.get('Cache-Control'),'private, no-store')
     return res.json()
   }
-  return {call,d1,elapse:s=>now+=s}
+  return {call,d1,db,elapse:s=>now+=s}
 }
 const digest='1'.repeat(64),ref='a'.repeat(64),target='c'.repeat(64)
 const input={ref,digest,channel:'web'},route={ref,target,decision:'eligible'}
@@ -59,6 +59,92 @@ test('only the operator can read the fixed-size overview, without changing any r
   assert.equal(snapshot.totals.boards,0)
   assert(!JSON.stringify(snapshot).includes(digest))
   assert.deepEqual(await call('progress',{digest}),{state:'queued'})
+})
+
+test('only the 30-row poll brings a waiting web submission ahead of a full notice batch',async t=>{
+  const {call,elapse}=harness(t)
+  const refs=Array.from({length:50},(_,i)=>hash('notice-'+i)).sort()
+  await call('notice',{refs})
+  elapse(1)
+  await call('receive',input)
+  const ordinary=refs.map(ref=>({ref,received:1000,human:1,catalog:0}))
+  const waiting={ref,received:1001,human:1,catalog:0,interactive:1}
+  assert.deepEqual(await call('pending',{limit:29}),{items:ordinary.slice(0,29)})
+  assert.deepEqual(await call('pending',{limit:30}),{items:[waiting,...ordinary.slice(0,29)]})
+  assert.deepEqual(await call('progress',{digest}),{state:'queued'})
+  elapse(30*86400)
+  assert.deepEqual(await call('pending',{limit:30}),{items:ordinary.slice(0,30)})
+})
+
+test('live web and CLI receipts promote each pending link once in original FIFO order',async t=>{
+  const {call,elapse}=harness(t)
+  await call('receive',input)
+  elapse(1)
+  await call('recover',{ref:target,channel:'catalog'})
+  await call('receive',{ref:target,digest:hash('first'),channel:'cli'})
+  elapse(1)
+  const later='0'.repeat(64)
+  await call('receive',{ref:later,digest:hash('second'),channel:'web'})
+  await call('receive',{ref:target,digest:hash('repeat'),channel:'web'})
+  await call('receive',{ref:hash('held'),digest:hash('review'),channel:'cli',review:true})
+  elapse(30*86400-2)
+  const expired={ref,received:1000,human:1,catalog:0}
+  const first={ref:target,received:1001,human:1,catalog:1}
+  const second={ref:later,received:1002,human:1,catalog:0}
+  assert.deepEqual(await call('pending',{limit:30}),{items:[
+    {...first,interactive:1},{...second,interactive:1},expired
+  ]})
+  assert.deepEqual(await call('pending',{limit:29}),{items:[expired,first,second]})
+})
+
+test('the 32 newest receipts are selected before filtering decisions, including ties',async t=>{
+  const {call}=harness(t)
+  const refs=Array.from({length:33},(_,i)=>hash('lead-'+i)).sort()
+  for(const ref of refs)await call('receive',{ref,digest:hash(ref),channel:'cli'})
+  const rows=refs.map(ref=>({ref,received:1000,human:1,catalog:0,interactive:1}))
+  assert.deepEqual(await call('pending',{limit:30}),{items:rows.slice(1,31)})
+  for(const ref of refs.slice(2))await call('route',{ref,decision:'excluded',target:null})
+  assert.deepEqual(await call('pending',{limit:30}),{items:[
+    rows[1],{ref:refs[0],received:1000,human:1,catalog:0}
+  ]})
+})
+
+test('pending skips idle receipt reads and bounds the extra work independently of history',async t=>{
+  const {call,db}=harness(t)
+  const {mock}=t.mock.method(db,'prepare')
+  async function reads(limit){
+    mock.resetCalls()
+    await call('pending',{limit})
+    return mock.calls.map(entry=>entry.result)
+  }
+  async function ordinary(limit){
+    const queries=await reads(limit)
+    assert.equal(queries.length,1)
+    assert.doesNotMatch(queries[0].sourceSQL,/\breceipts\b/i)
+  }
+  await ordinary(30)
+  await call('recover',{ref:target,channel:'catalog'})
+  await ordinary(30)
+  await call('receive',input)
+  await ordinary(29)
+  const insert=db.prepare("INSERT INTO receipts(digest,ref,channel,expires) VALUES(?,?,'web',?)")
+  const fill=(start,end)=>{
+    for(let i=start;i<end;i++)insert.run(hash('receipt-'+i),ref,1000+30*86400)
+  }
+  fill(1,32)
+  const small=await reads(30)
+  assert.equal(small.length,2)
+  fill(32,4096)
+  const large=await reads(30)
+  assert.equal(large.length,2)
+  const probe=large[1]
+  const plan=db.prepare('EXPLAIN QUERY PLAN '+probe.expandedSQL).all().map(row=>row.detail).join('\n')
+  assert.match(plan,/SEARCH receipts USING INDEX receipt_lifetime/)
+  assert.match(plan,/SEARCH \w+ USING INDEX \w+ \(ref=\?\)/)
+  assert.equal(probe.stat('fullscanStep'),0)
+  assert.equal(probe.stat('vmStep'),small[1].stat('vmStep'))
+  await call('route',route)
+  await ordinary(30)
 })
 
 test('a verified logo can reach a ready receipt without disclosing a provider or a private route',async t=>{
@@ -184,6 +270,8 @@ test('private Worker separates the form and operator and never accepts a raw add
   assert.equal((await send('receive',{...input,web:'https://example.test'})).status,400)
   assert.equal((await send('receive',{...input,ref:'https://example.test'})).status,400)
   assert.equal((await send('progress',{digest},ref)).status,404)
+  assert.equal((await send('pending',{limit:30})).status,404)
+  assert.equal((await send('pending',{limit:30,interactive:1},ref)).status,400)
   assert.equal((await send('claim',{})).status,404)
   assert.equal((await send('route',route,ref)).status,200)
   assert.equal((await send('receive',{...input,ref:target})).status,503)

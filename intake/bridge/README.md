@@ -32,6 +32,12 @@ The durable write precedes receipt registration. A missed Worker call still leav
 
 The browser remembers four recent receipts for up to 30 days when local storage is available. The ticket stays in a JSON POST body. An open receipt checks at 4 seconds and then every 10 seconds for up to 12 automatic reads. The browser stops on close, cancels automatic reads in hidden tabs and leaves a manual check after a failure or after the budget runs out. Each opening has its own budget. A pending reader can still be waiting for replication after the publisher has succeeded. An existing client that ignores the optional `progress` field can keep using the ordinary submission response.
 
+## Keep a visitor moving during a large import
+
+The Studio gives submissions from the form and CLI priority over background discovery. On the operator's full page of 30 pending references, the Worker also looks at up to 32 recent, unexpired receipts. It can bring a waiting submission to the front even when it arrived after a large batch. The private response marks these rows with `interactive: 1`. The hint means a client requested progress. It does not tell us whether the tab is still open.
+
+The Worker deduplicates references and preserves their original arrival order within each group. It skips this extra read on idle polls and smaller pages. An older Worker simply omits the hint. The Studio can use a page of 29 after three priority starts to give the regular queue a turn. Proofs already due, retries, provider limits and eligibility checks still apply. The hint never authorizes publication or a logo purchase.
+
 ## Run one bounded pass
 
 Use Node 26 and an operator-owned directory on private local disk. Import with [import-leads.mjs](../import-leads.mjs) in dry-run mode, then apply one bounded scan against the same source. The import ledger and queue survive a restart. Keep all paid budgets at zero unless approved separately. Never pass a browser value to a paid provider.
