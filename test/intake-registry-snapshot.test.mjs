@@ -10,7 +10,7 @@ import {dirname,join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {supportedBoards} from '../intake/board-work.mjs'
 import {planTurn} from '../intake/operator-turn.mjs'
-import {openBoardPolicy,readCoreBoards} from '../intake/registry-snapshot.mjs'
+import {openBoardPolicy,readCoreBoards,readInboxCoordinates} from '../intake/registry-snapshot.mjs'
 import {runReferral} from '../intake/run-referral.mjs'
 import {openProviderJournal} from '../intake/provider-journal.mjs'
 import {openRegistryLedger} from '../intake/registry-ledger.mjs'
@@ -321,13 +321,14 @@ let nextFixture=0
 
 // Scope the Git double to one fresh import. Other readers and the fixture's
 // own repository operations still use their original child process module.
-async function snapshotWithGit(run){
-  const entry=new URL('../intake/registry-snapshot.mjs?review='+String(++nextFixture),import.meta.url).href
+async function snapshotWithGit(run,module='registry-snapshot'){
+  const entry=new URL('../intake/'+module+'.mjs?review='+String(++nextFixture),import.meta.url).href
   const bridge='data:text/javascript,'+encodeURIComponent(
     'export const git={},execFileSync=(...args)=>git.run(...args)')+'#'+nextFixture
   const {git}=await import(bridge)
   git.run=run
   const hooks=registerHooks({resolve(name,context,next){
+    if(module==='employer-tree'&&context.parentURL===entry)assert.ok(name.startsWith('node:'))
     if(name!=='node:child_process'||context.parentURL!==entry)return next(name,context)
     return {shortCircuit:true,url:bridge}
   }})
@@ -552,15 +553,97 @@ test('registry review supports cancellation without returning an obsolete policy
 const ndjson=rows=>rows.map(record=>JSON.stringify(record)).join('\n')+'\n'
 const boardFile=(repo,ats='ashby',part='a')=>join(repo,'employers/boards',ats,part+'.ndjson')
 
-function unavailable(read){
+function unavailable(read,message='Unable to read core boards'){
   assert.throws(read,error=>{
-    assert.equal(error.message,'Unable to read core boards')
+    assert.equal(error.message,message)
     assert.equal(error.stack,error.toString())
     assert.equal(error.cause,undefined)
     assert.deepEqual(Object.keys(error),[])
     return true
   })
 }
+
+const inboxFile=(repo,part='part')=>join(repo,'employers/inbox',part+'.ndjson')
+const inboxUnavailable=read=>unavailable(read,'Unable to read inbox coordinates')
+
+test('merged inbox coordinates follow the core commit independently of the checkout and index',t=>{
+  const {repo,pinned,put,commit,file,git}=fixture(t)
+  assert.deepEqual(readInboxCoordinates(repo,pinned),[])
+  rmSync(file)
+  put(boardFile(repo),ndjson([row('Official')]))
+  const first={ats:'Workday',board:'Tenant/Site'}
+  const second={ats:'lever',board:'MiXeD',region:'EU'}
+  const third={ats:'ashby',board:'Proposed'}
+  put(inboxFile(repo,'a #1'),ndjson([
+    {...first,workday_host:'private.example',name:'Private name'},
+    {...second,website:'https://private.example',meta:{region:'other'}},second
+  ]).replaceAll('\n','\r\n'))
+  put(inboxFile(repo,'b'),JSON.stringify({...third,retired:false}))
+  put(join(repo,'employers/inbox-old/bad.ndjson'),'unrelated')
+  const merged=commit()
+  put(inboxFile(repo,'b'),ndjson([{...third,board:'Later'}]))
+  const latest=commit()
+  put(inboxFile(repo,'b'),'invalid staged data')
+  git('add','--','employers')
+  put(inboxFile(repo,'b'),'invalid unstaged data')
+  const rows=readInboxCoordinates(repo,merged)
+  assert.deepEqual(rows,[first,second,second,third])
+  rows[0].board='changed'
+  assert.equal(readInboxCoordinates(repo,latest).at(-1).board,'Later')
+  assert.deepEqual(readInboxCoordinates(repo,merged),[first,second,second,third])
+  assert.deepEqual(readCoreBoards(repo,merged),[row('Official')])
+  assert.equal(git('rev-parse','HEAD'),latest)
+  assert.equal(readFileSync(inboxFile(repo,'b'),'utf8'),'invalid unstaged data')
+})
+
+test('the standalone inbox reader cannot grant admission or undo a withdrawal at the same pin',async t=>{
+  const tree=await import('../intake/employer-tree.mjs')
+  assert.equal(tree.readInboxCoordinates,readInboxCoordinates)
+  assert.equal(typeof tree.readPinnedEmployers,'function')
+  const {env,repo,pinned,commit,put}=fixture(t)
+  const source=readFileSync(new URL('../intake/employer-tree.mjs',import.meta.url),'utf8')
+  const standalone=await import('data:text/javascript,'+encodeURIComponent(source))
+  assert.deepEqual(standalone.readInboxCoordinates(repo,pinned),[])
+  assert.equal(standalone.readPinnedEmployers(repo,pinned,{boardsOnly:true}).length,1)
+  put(inboxFile(repo),ndjson([row('Proposed'),row('Archived')]))
+  const merged=commit()
+  const policy=await openBoardPolicy(env)
+  assert.equal(policy.snapshot.commit,merged)
+  assert.deepEqual(standalone.readInboxCoordinates(repo,policy.snapshot.commit),[
+    {ats:'ashby',board:'Proposed'},{ats:'ashby',board:'Archived'}
+  ])
+  assert.equal(await policy.status(url('Proposed')),'candidate')
+  assert.equal(await policy.status(url('Archived')),'retired')
+})
+
+test('the inbox reader distinguishes an absent inbox from invalid Git objects and links',t=>{
+  const {repo,pinned,commit,put,git}=fixture(t)
+  for(const id of ['HEAD',pinned.slice(0,12),pinned+'\n',git('rev-parse','HEAD^{tree}'),'0'.repeat(40)])
+    inboxUnavailable(()=>readInboxCoordinates(repo,id))
+  inboxUnavailable(()=>readInboxCoordinates('relative',pinned))
+  const dir=join(repo,'employers/inbox')
+  const reject=()=>{
+    const id=commit()
+    inboxUnavailable(()=>readInboxCoordinates(repo,id))
+    rmSync(dir,{recursive:true,force:true})
+  }
+  put(dir,'not a tree')
+  reject()
+  symlinkSync('boards',dir)
+  reject()
+  put(inboxFile(repo),ndjson([{ats:'ashby',board:'Earlier'}]))
+  symlinkSync('part.ndjson',inboxFile(repo,'link'))
+  reject()
+  put(inboxFile(repo,'nested/a'),'{}')
+  reject()
+  put(join(dir,'wrong.json'),'[]')
+  reject()
+  rmSync(join(repo,'employers'),{recursive:true})
+  put(join(repo,'outside'),'missing root')
+  git('add','--','outside')
+  const missing=commit()
+  inboxUnavailable(()=>readInboxCoordinates(repo,missing))
+})
 
 test('core boards read the requested commit independently of the policy, checkout and index',async t=>{
   const {env,repo,put,commit,file,pinned,git}=fixture(t)
@@ -601,7 +684,7 @@ test('core boards read the requested commit independently of the policy, checkou
   unavailable(()=>readCoreBoards(repo,tree))
 })
 
-test('core boards and both policy readers enumerate once and extract once for 649 parts',async t=>{
+test('core boards, the inbox and both policy readers enumerate once and extract once for 649 parts',async t=>{
   const {repo,env,put,commit,file}=fixture(t)
   const expected=[]
   for(let i=0;i<649;i++){
@@ -612,12 +695,14 @@ test('core boards and both policy readers enumerate once and extract once for 64
     put(boardFile(repo,ats,String(i).padStart(3,'0')),ndjson([record]))
   }
   const calls=[]
-  const api=await snapshotWithGit((command,args,options)=>{
+  const run=(command,args,options)=>{
     const operation=args.slice(args.indexOf('-C')+2)
     calls.push({command,args,operation,options})
     return execFileSync(command,args,options)
-  })
-  function verify(pin,blobs){
+  }
+  const api=await snapshotWithGit(run)
+  const inbox=await snapshotWithGit(run,'employer-tree')
+  function verify(pin,blobs,scope){
     assert.equal(calls.length,2)
     const [tree,batch]=calls.splice(0)
     for(const {command,args,options} of [tree,batch]){
@@ -632,10 +717,12 @@ test('core boards and both policy readers enumerate once and extract once for 64
       assert.equal(options.env.GIT_CONFIG_GLOBAL,'/dev/null')
       assert.equal(options.env.GIT_ALLOW_PROTOCOL,'')
     }
-    assert.deepEqual(tree.operation.slice(0,4),['ls-tree','-rz',pin,'--'])
+    if(scope)assert.deepEqual(tree.operation,['ls-tree','-rz','-t',pin,'--',scope])
+    else assert.deepEqual(tree.operation.slice(0,4),['ls-tree','-rz',pin,'--'])
     assert.deepEqual(batch.operation,['cat-file','--batch'])
     const ids=batch.options.input.trimEnd().split('\n')
     assert.ok(ids.every(id=>/^[a-f0-9]{40}$/.test(id)))
+    if(scope)assert.equal(ids[0],pin)
     assert.equal(ids.filter(id=>id!==pin).length,blobs)
   }
   const original=commit()
@@ -649,6 +736,12 @@ test('core boards and both policy readers enumerate once and extract once for 64
   const core=commit()
   assert.deepEqual(api.readCoreBoards(repo,core),expected)
   verify(core,649)
+  assert.deepEqual(inbox.readInboxCoordinates(repo,core),[])
+  verify(core,0,'employers/inbox')
+  for(const [i,record] of expected.entries())put(inboxFile(repo,String(i).padStart(3,'0')),ndjson([record]))
+  const merged=commit()
+  assert.deepEqual(inbox.readInboxCoordinates(repo,merged),expected.map(({ats,board})=>({ats,board})))
+  verify(merged,649,'employers/inbox')
 })
 
 test('core boards reject missing or malformed inputs, foreign files and links without disclosing paths',t=>{
@@ -674,14 +767,25 @@ test('core boards reject missing or malformed inputs, foreign files and links wi
 
 // Vary raw Git records independently of the files a normal checkout can
 // represent. Always put a valid, retired account before the disputed part.
-async function coreBatch(){
+async function pinnedBatch(inbox=false){
   const repo=fileURLToPath(new URL('../.qa/private%20fixture/',import.meta.url))
   const retired=row('Earlier',true),active=row('Later')
   const revision=Buffer.from('tree '+'d'.repeat(40)+'\n\nexample\n'),pin=objectId(revision,'commit')
   const before=Buffer.from(ndjson([retired])),first=objectId(before)
   const payload=Buffer.from(ndjson([active])),last=objectId(payload)
-  const path='employers/boards/ashby/part-2.ndjson'
-  const start='100644 blob '+first+'\temployers/boards/ashby/part-1.ndjson\0'
+  const dir=inbox?'employers/inbox':'employers/boards/ashby'
+  function ancestors(id){
+    if(!inbox)return ''
+    const bytes=Buffer.concat([
+      Buffer.from('100644 part-1.ndjson\0'),Buffer.from(first,'hex'),
+      Buffer.from('100755 part-2.ndjson\0'),Buffer.from(id,'hex')
+    ])
+    return '040000 tree '+'b'.repeat(40)+'\temployers\0'+'040000 tree '+objectId(bytes,'tree')+'\temployers/inbox\0'
+  }
+  const parents=ancestors(last)
+  const path=dir+'/part-2.ndjson'
+  const initial='100644 blob '+first+'\t'+dir+'/part-1.ndjson\0'
+  const start=parents+initial
   const end='100755 blob '+last+'\t'+path+'\0'
   const tree=Buffer.from(start+end)
   const prefix=Buffer.concat([frame(pin,revision,'commit'),frame(first,before)])
@@ -689,7 +793,7 @@ async function coreBatch(){
   const batch=Buffer.concat([prefix,tail])
   const reply={tree,batch}
   function part(bytes,id=objectId(bytes)){
-    reply.tree=Buffer.from(start+end.replace(last,id))
+    reply.tree=Buffer.from(ancestors(id)+initial+end.replace(last,id))
     reply.batch=Buffer.concat([prefix,frame(id,bytes)])
   }
   const api=await snapshotWithGit((command,args)=>{
@@ -697,14 +801,68 @@ async function coreBatch(){
     if(args.includes('ls-tree'))return reply.tree
     if(args.includes('cat-file'))return reply.batch
     throw Error('private Git diagnostic '+repo)
-  })
-  const read=()=>api.readCoreBoards(repo,pin)
-  assert.deepEqual(read(),[retired,active])
-  return {read,reply,part,tree,batch,path,start,end,prefix,tail,payload,first,last,active}
+  },inbox?'employer-tree':'registry-snapshot')
+  const read=()=>inbox?api.readInboxCoordinates(repo,pin):api.readCoreBoards(repo,pin)
+  const expected=[retired,active]
+  assert.deepEqual(read(),inbox?expected.map(({ats,board})=>({ats,board})):expected)
+  return {read,reply,part,tree,batch,path,start,end,prefix,tail,payload,first,last,active,parents}
 }
 
+test('the inbox rejects ambiguous trees and missing, truncated or substituted objects without a partial result',async()=>{
+  const {read,reply,tree,parents,start,end,path,batch,prefix,tail,payload,part}=await pinnedBatch(true)
+  // Both streams can agree on a valid prefix while omitting a merged file.
+  reply.tree=Buffer.from(start)
+  reply.batch=prefix
+  inboxUnavailable(read)
+  reply.batch=batch
+  for(const entry of [
+    '',start.slice(parents.length)+end,parents+start+end,start+end+end,
+    start+end.replace('100755 blob','160000 commit'),start+end.replace('100755 blob','120000 blob'),
+    start+end.replace('100755 blob','040000 tree'),tree.subarray(0,-1),
+    ...['.ndjson','...ndjson','part.ndjson.bak','space .ndjson','a\tb.ndjson','a\\b.ndjson',
+      'nested/a.ndjson','../a.ndjson'].map(file=>start+end.replace(path,'employers/inbox/'+file))
+  ]){
+    reply.tree=Buffer.from(entry)
+    inboxUnavailable(read)
+  }
+  reply.tree=tree
+  for(const data of [
+    prefix,batch.subarray(0,-1),Buffer.concat([batch,tail]),Buffer.from(batch.toString().replace(' commit ',' tag ')),
+    Buffer.from(batch.toString().replace('example','altered')),Buffer.concat([prefix,Buffer.from('missing\n')])
+  ]){
+    reply.batch=data
+    inboxUnavailable(read)
+  }
+  const full=Buffer.concat([payload,Buffer.from(ndjson([row('Lost')]))])
+  part(payload,objectId(full))
+  inboxUnavailable(read)
+  Object.defineProperty(reply,'batch',{get(){throw Error('private Git diagnostic')}})
+  inboxUnavailable(read)
+})
+
+test('every inbox row needs unambiguous text coordinates and valid NDJSON, even after a valid prefix',async()=>{
+  const {read,part}=await pinnedBatch(true)
+  const valid={ats:'ATS',board:'Tenant/Site',region:'Europe'}
+  const line=ndjson([valid])
+  const invalid=[null,[],true,42,'private',{},...['ats','board'].map(key=>({...valid,[key]:undefined}))]
+  for(const key of Object.keys(valid)){
+    for(const value of [null,false,1,{},[],'','  ','\ud800','a\nb','x\0y'])invalid.push({...valid,[key]:value})
+  }
+  for(const bytes of [
+    '','\n','\ufeff'+line,line+'\n',line+'\r\n',line+line.slice(0,-3),line.replace('{','{\r'),
+    Buffer.concat([Buffer.from(line+'{"private":"'),Buffer.from([255]),Buffer.from('",'+line.slice(1))]),
+    ...invalid.map(value=>ndjson([valid,value,valid])),
+    '{"ats":"ashby","board":"Earlier","\\u0062oard":"Later"}'
+  ]){
+    part(Buffer.from(bytes))
+    inboxUnavailable(read)
+  }
+  part(Buffer.from(ndjson([{...valid,info:[{name:'": { }',board:'nested'}],website:'https://private.example'}])))
+  assert.deepEqual(read().at(-1),valid)
+})
+
 test('core batch rejects foreign, duplicate, non-regular or malformed tree paths',async()=>{
-  const {read,reply,start,end,tree,path}=await coreBatch()
+  const {read,reply,start,end,tree,path}=await pinnedBatch()
   const wrong=[
     'employers/boards/ashby/part-1.ndjson','employers/boards/part.ndjson',
     'employers/boards/ashby/nested/a.ndjson','employers/boards/ashby/.ndjson',
@@ -736,7 +894,7 @@ test('core batch rejects foreign, duplicate, non-regular or malformed tree paths
 })
 
 test('core batch verifies every header, byte count and separator and never returns a prefix',async()=>{
-  const {read,reply,batch,prefix,tail,payload,first,last}=await coreBatch()
+  const {read,reply,batch,prefix,tail,payload,first,last}=await pinnedBatch()
   const highBit=Buffer.from(batch)
   highBit[prefix.length]|=0x80
   for(const data of [
@@ -759,7 +917,7 @@ test('core batch verifies every header, byte count and separator and never retur
 })
 
 test('core batch rejects a well-framed prefix missing a withdrawal under the expected object ID',async()=>{
-  const {read,part,payload,active}=await coreBatch()
+  const {read,part,payload,active}=await pinnedBatch()
   const full=Buffer.from(ndjson([active,row('Withdrawn',true)]))
   part(full)
   assert.equal(read().at(-1).retired,true)
@@ -768,7 +926,7 @@ test('core batch rejects a well-framed prefix missing a withdrawal under the exp
 })
 
 test('core batch requires every physical NDJSON row, nonempty coordinates and an actual retirement flag',async()=>{
-  const {read,part,active}=await coreBatch()
+  const {read,part,active}=await pinnedBatch()
   const invalid=[null,false,42,[],{},'private content',{...active,ats:'other'},{...active,ats:'ASHBY'}]
   for(const key of ['ats','board','careers_url']){
     for(const value of [undefined,null,42,[],{},false,'','\t  \u00a0','\ud800'])invalid.push({...active,[key]:value})
