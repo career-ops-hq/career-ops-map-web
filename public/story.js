@@ -227,11 +227,11 @@ async function updateStory(custom,opts={}){
     roleForm.setAttribute('aria-busy','true')
     roleMode.textContent='Updating map…'
   }
-  const get=s=>mapData(s,controller.signal)
+  const get=s=>mapData(s,controller.signal,false,true)
   try{
     // Only the requested role is deliberate. Example cities, glow data and
     // the local story below can all be fetched automatically.
-    const world=await mapData(global,controller.signal,!!custom)
+    const world=await mapData(global,controller.signal,!!custom,true)
     if(!custom&&!opts.cc&&mapConfig.codes.includes(state.country)&&(!storyChoice||storyChoice.cc===state.country))opts={cc:state.country,city:state.city}
     const destination=point&&!storyChoice?{cc:point.country,city:String(point.id)}:opts
     // Prepare new city lights alongside the market, keeping the previous
@@ -282,7 +282,9 @@ async function updateStory(custom,opts={}){
     $('#roleJobs').onclick=()=>explore(global,'jobs')
     $('#roleShare').onclick=()=>sharePanel({data:world,filters:global,tab:'jobs'})
     measureStory()
-    if(opts.reveal&&currentChapter===0&&!dialog.open)goToChapter(1,opts.keyboard)
+    // The visitor may have returned to a field before opening the next dialog.
+    if(opts.reveal&&currentChapter===0&&!dialog.open&&!document.activeElement?.matches('.sceneTrial .journey input'))
+      goToChapter(1,opts.keyboard)
     if(!ready&&!example&&world.total&&(global.q||global.entities||global.employer)){
       cityLights().then(places=>{
         if(controller.signal.aborted||selected()||storyModel?.world!==world)return
@@ -293,6 +295,14 @@ async function updateStory(custom,opts={}){
     }
   }catch(error){
     if(controller.signal.aborted)return
+    // A company may have gone live after this search dialog opened.
+    // Retry once with a fresh manifest. Never replay a previous job ID or
+    // a search the visitor already replaced while the manifest was loading.
+    if(error.message==='catalog-changed'&&mapConfig.checkAdditions&&custom&&!job&&!opts.rechecked){
+      const current=await mapConfig.checkAdditions()
+      if(controller.signal.aborted||selected())return
+      if(current&&mapConfig.newIndex)return updateStory(custom,{...opts,rechecked:true})
+    }
     if(storyModel){
       choice.value=storyModel.place.code
       syncCountrySearch()
@@ -375,6 +385,7 @@ function presentSearch(query,model){
 roleForm.onsubmit=e=>{
   e.preventDefault()
   const value=$('#roleForm input').value.trim()
+  if(mapConfig.companyLinks?.intercept(value))return
   if(value===roleLabel||!value){
     if(roleEntry.hasAttribute('aria-haspopup'))return roleEntry.click()
     roleEntry.focus()

@@ -1,0 +1,144 @@
+/* The release can occupy a whole tab or a narrower section of the panel. */
+.release{
+  container-type:inline-size;min-width:0;color:var(--text,#faf7f0);background:var(--bg,#100f0e);
+  font:14px/1.48 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+  --muted:var(--dim,#b3ada3);--edge:var(--line,#36332e);--accent:var(--gold,#ffbf73);
+  --confirmed:var(--mint,#89e3bc);--held:var(--red,#ff9b94)
+}
+.release *{box-sizing:border-box;min-width:0}
+.release [hidden]{display:none!important}
+.release :is(h2,h3,p,dl,dd,ol){margin:0}
+.release :is(h2,h3,strong,dd,th){font-weight:570}
+.release :is(h2,h3){line-height:1.28;letter-spacing:-.03em}
+.release h2{font-size:clamp(23px,2.4cqi,30px);letter-spacing:-.045em}
+.release h3{font-size:17px}
+.release :is(time,small,dt,caption,.release-note,.release-empty){font-size:13px;color:var(--muted)}
+.release .release-heading,.release .release-title,.release .release-services,.release .release-total{
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px
+}
+.release .release-heading{justify-content:space-between;margin:24px 0 20px;gap:16px}
+.release .release-intro time{display:block;margin-top:5px}
+.release .release-state{
+  display:inline-flex;align-items:center;gap:7px;line-height:1.4;padding:5px 10px;
+  border-radius:20px;font-size:12px;font-weight:550;color:var(--accent);background:#ffbf7312
+}
+.release .release-state:before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
+.release [data-state=ready],.release [data-state=done]{color:var(--confirmed);background:#89e3bc12}
+.release [data-state=held],.release [data-state=unknown]{color:var(--held);background:#ff9b9412}
+.release [data-state=waiting]{color:var(--muted);background:#ffffff09}
+.release .release-services{gap:9px}
+.release .release-target{
+  display:inline-flex;align-items:center;gap:7px;max-width:100%;font-weight:550;
+  text-decoration:none;color:inherit
+}
+.release a.release-target{min-height:44px;touch-action:manipulation}
+.release .release-arrow{flex:none;color:var(--accent);font-size:16px;line-height:1}
+.release .release-service .release-target{
+  padding:0 15px;border:1px solid var(--edge);background:var(--panel,#191816);border-radius:11px;font-size:13px
+}
+.release .release-service span.release-target{min-height:44px;border-style:dashed;color:var(--muted)}
+.release .release-coverage{
+  display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;
+  margin-bottom:18px;padding:16px var(--pad,24px);border:1px solid #ffbf7359;
+  border-inline-start:4px solid var(--accent);border-radius:14px;background:#ffbf7312
+}
+.release .release-coverage h3{color:var(--accent);text-wrap:balance}
+.release .release-period{font-size:13px;color:var(--muted);text-wrap:balance}
+.release .release-period time{display:inline-block}
+.release .release-coverage p{flex-basis:100%;text-wrap:pretty}
+.release a:is(:hover,:focus-visible){color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.release :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.release .release-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px}
+.release .release-box{
+  display:flex;flex-direction:column;background:var(--panel,#191816);border:1px solid var(--edge);
+  border-radius:16px;padding:var(--pad,24px)
+}
+.release .release-total{gap:4px 12px;color:var(--muted);font-size:13px;margin:10px 0 15px}
+.release .release-total strong{font-size:clamp(32px,3.2cqi,42px);line-height:1.15;letter-spacing:-.05em;color:var(--accent)}
+.release .release-total .release-verified{color:var(--confirmed)}
+.release progress{
+  width:100%;height:6px;border:0;border-radius:6px;appearance:none;
+  background:#716b62;accent-color:var(--confirmed);overflow:hidden
+}
+.release progress::-webkit-progress-bar{background:#716b62}
+.release progress::-webkit-progress-value{background:var(--confirmed);border-radius:6px}
+.release progress::-moz-progress-bar{background:var(--confirmed);border-radius:6px}
+.release dl{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:18px}
+.release dl>div{display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+.release dd{font-size:19px;letter-spacing:-.025em;line-height:1.25}
+.release .release-ledger{border-top:1px solid var(--edge);padding-top:16px;margin-top:auto;row-gap:16px}
+.release .release-base{grid-column:span 2}
+.release .release-added dd,.release .release-batch dd{color:var(--confirmed)}
+.release .release-removed dd{color:var(--held)}
+.release .release-note{margin-top:16px}
+.release .release-empty{margin-top:16px;padding:16px;border:1px dashed var(--edge);border-radius:10px}
+.release table{table-layout:fixed;border-collapse:collapse;width:100%;text-align:left}
+.release caption{text-align:left;margin:6px 0 12px}
+.release .release-reference{display:block;margin-top:4px;font-size:12px;text-wrap:balance}
+.release .release-reference :is(time,strong){display:inline-block;max-width:100%;font-size:inherit}
+.release .release-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+.release .release-reading strong{min-width:7em;color:var(--text,#faf7f0);font-size:12px}
+.release .release-reading time{text-wrap:balance}
+.release th,.release td{text-align:right;border-bottom:1px solid var(--edge);padding:11px 0 11px 10px}
+.release th:first-child{text-align:left;width:60%;padding-left:0}
+.release thead th{color:var(--muted);font-size:12px}
+.release tbody tr:last-child>*{border-bottom:0;padding-bottom:0}
+.release tbody td:first-of-type{font-weight:570;color:var(--confirmed)}
+.release tbody td:last-child{font-size:13px;color:var(--muted)}
+.release .release-mobile{display:none}
+.release small{display:block;font-weight:400;margin-top:3px;line-height:1.5}
+.release .release-name a{margin:-5px 0 1px}
+.release .release-waves{list-style:none;padding:0;margin-top:19px;counter-reset:turn}
+.release .release-waves li{
+  display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 13px;
+  padding:14px 0;border-top:1px solid var(--edge);counter-increment:turn
+}
+.release .release-waves li:before{content:counter(turn,decimal-leading-zero);font:13px Mono,monospace;color:var(--muted)}
+.release .release-waves li:last-child{padding-bottom:0}
+@container (max-width:64em){
+  .release .release-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+}
+/* The longest status should not push the links away mid-interaction. */
+@container (max-width:58em){
+  .release .release-heading{flex-direction:column;align-items:flex-start}
+}
+@container (max-width:39em){
+  .release .release-heading{margin:18px 0 14px}
+  .release .release-services{width:100%}
+  .release .release-service{flex:1 1 auto}
+  .release .release-service .release-target{width:100%;justify-content:center;padding:5px 9px}
+  .release .release-box{border-radius:13px;padding:16px}
+  .release .release-ledger{grid-template-columns:minmax(0,1fr);gap:8px;padding-top:12px}
+  .release .release-ledger>div{flex-flow:row wrap;align-items:baseline;gap:2px 16px;grid-column:auto}
+  .release .release-ledger dd{text-align:right;font-size:15px;margin-left:auto}
+  .release .release-base{padding-top:8px;border-top:1px solid var(--edge)}
+  .release th:first-child{width:52%}
+  .release .release-waves li{gap:4px 10px}
+}
+@container (max-width:28em){
+  .release .release-title{flex-direction:column;align-items:start;gap:7px}
+  .release .release-counts{grid-template-columns:minmax(0,1fr);gap:8px}
+  .release .release-counts>div{flex-flow:row wrap;align-items:baseline;gap:2px 14px}
+  .release .release-counts dd{text-align:right;font-size:16px;margin-left:auto}
+  .release .release-waves li{grid-template-columns:auto minmax(0,1fr)}
+  .release .release-waves .release-state{grid-column:2;justify-self:start}
+}
+@container (max-width:24em){
+  .release table,.release tbody,.release caption{display:block}
+  .release thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .release tbody tr{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;
+    border-top:1px solid var(--edge);padding:14px 0
+  }
+  .release tbody tr:last-child{padding-bottom:0}
+  .release tbody th:first-child{width:auto;grid-column:1/-1}
+  .release tbody :is(th,td){border:0;padding:0;text-align:left}
+  .release .release-mobile{display:block;color:var(--muted);font-size:12px;font-weight:400}
+}
+@container (max-width:20em){
+  .release .release-total strong{font-size:25px}
+}
+@media(forced-colors:active){
+  .release progress{appearance:auto}
+  .release .release-state{border:1px solid currentColor}
+}

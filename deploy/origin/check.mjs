@@ -153,7 +153,11 @@ try{
   // The host website handles this POST. Do not mount the Mac relay in
   // the public container, or let a preview fallback slip into the bundle.
   assert(home.includes('data-add-board'))
-  for(const label of ['/api/v1/companies','Good news!','saved for review','Share this link','See its jobs','waitlist?ref=map','setupWebTab'])assert(js.text().includes(label),label)
+  // A known board is a registry match. Only a separate Map search can
+  // establish which jobs are visible in this edition.
+  for(const label of ['/api/v1/companies','Good news!','saved for review','Share this link',
+    'We already have the careers page for','Search for jobs','waitlist?ref=map','setupWebTab'])
+    assert(js.text().includes(label),label)
   assert.doesNotMatch(js.text(),/preview only|copy clean link/i)
   await read('/api/v1/companies',405,{},'POST')
   assert.doesNotMatch(js.text(),/api\/map-insights|MAP_DEMAND_|BLOB_READ_WRITE_TOKEN|map-owner\.pem/)
@@ -210,16 +214,18 @@ try{
   assert.equal(locations.size,index.filter(x=>x.seo).length+2)
   for(const c of index)assert.equal(locations.has(site+c.path),c.seo)
   const ordered=[...index].sort((a,b)=>a.total-b.total)
-  // Profiles without SEO coverage have a direct URL, but no directory
-  // row. Check every rendered count against the subset in the sitemap.
+  // The directory also lists community contributions. Verify each of them
+  // remains reachable by people and absent from the editorial sitemap.
+  const contributions=index.filter(c=>c.community===true)
+  for(const c of contributions)assert.equal(c.seo,false,c.path)
   const rows=new Map([...directory.text().matchAll(/<a href="(\/map\/company\/[^"]+)"[^>]*><img [^>]+><span>[^<]*<\/span><small>([^<]+)<br>/g)]
     .map(([,path,count])=>[path,count]))
-  assert.equal(rows.size,locations.size-2)
+  assert.equal(rows.size,locations.size-2+contributions.length)
   for(const c of index){
     const count=c.total.toLocaleString('en-US')+(c.total===1?' job':' jobs')
-    assert.equal(rows.get(c.path),c.seo?count:undefined,c.path)
+    assert.equal(rows.get(c.path),c.seo||c.community===true?count:undefined,c.path)
   }
-  const cases=new Set([ordered[0],ordered.at(-1),ordered.find(c=>c.remote>0),ordered.find(c=>!c.seo),ordered.find(c=>c.seo)])
+  const cases=new Set([ordered[0],ordered.at(-1),ordered.find(c=>c.remote>0),ordered.find(c=>!c.seo),ordered.find(c=>c.seo),...contributions])
   for(const c of cases){
     const row=await read(c.path)
     assert.equal(row.h['x-robots-tag'],c.seo?'index, follow':'noindex, nofollow')

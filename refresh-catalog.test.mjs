@@ -11,23 +11,87 @@ import {edition,pointer} from './map-edition.mjs'
 import {marketSlugs} from './locations.mjs'
 import {commit,officialCatalogDigest} from './refresh-catalog.mjs'
 
+const digest='0123456789abcdef'.repeat(4)
+const unconfirmed={message:'No se pudo confirmar la edición del MCP'}
+const readStatus=value=>officialCatalogDigest(async()=>Response.json(value))
+function readyStatus(){
+  return {available:true,catalog:{digest},store:{phase:'ready',
+    failed:{unreachable:0,rows_missing:0,query_failed:0},
+    skipped:{card_not_json:0,id_not_the_cards:0}}}
+}
+
 test('the official check identifies the map refresh without varying the shared status URL',async t=>{
-  const digest='a'.repeat(64)
   const timeout=t.mock.method(AbortSignal,'timeout',()=>new AbortController().signal)
-  const value=await officialCatalogDigest(async(url,options)=>{
-    assert.equal(url,'https://mcp.career-ops.org/status')
-    assert.deepEqual(options.headers,{'User-Agent':'career-ops-map/1.0 (+https://career-ops.org/map)'})
-    assert.equal(options.redirect,'error')
-    assert.equal(options.signal,timeout.mock.calls[0].result)
-    return Response.json({catalog:{digest}})
-  })
+  const request=t.mock.fn(async()=>Response.json(readyStatus()))
+  const value=await officialCatalogDigest(request)
+  assert.equal(request.mock.calls.length,1)
+  const [url,options]=request.mock.calls[0].arguments
+  assert.equal(url,'https://mcp.career-ops.org/status')
+  assert.deepEqual(options.headers,{'User-Agent':'career-ops-map/1.0 (+https://career-ops.org/map)'})
+  assert.equal(options.redirect,'error')
+  assert.equal(timeout.mock.calls.length,1)
+  assert.equal(options.signal,timeout.mock.calls[0].result)
   assert.equal(timeout.mock.calls[0].arguments[0],12000)
   assert.equal(value,digest)
 })
 
+test('adding can still serve the old digest while available, but cannot confirm a closed edition',async()=>{
+  const status=readyStatus()
+  status.store.phase='adding'
+  await assert.rejects(readStatus(status),unconfirmed)
+  status.store.phase='ready'
+  assert.equal(await readStatus(status),digest)
+})
+
+test('require availability, a ready store and a lowercase 64-digit hexadecimal catalog digest',async()=>{
+  const status=readyStatus()
+  for(const value of [null,[],{}, {catalog:{digest}}, {...status,store:null}, {...status,catalog:null}])
+    await assert.rejects(readStatus(value),unconfirmed)
+  for(const available of [undefined,null,false,1,'true'])
+    await assert.rejects(readStatus({...status,available}),unconfirmed)
+  for(const phase of [undefined,null,'building','Ready','ready ',['ready']])
+    await assert.rejects(readStatus({...status,store:{...status.store,phase}}),unconfirmed)
+  for(const value of [undefined,null,0,[digest],digest.toUpperCase(),digest.slice(1),digest+'0',
+    digest+'\n','z'+digest.slice(1)])
+    await assert.rejects(readStatus({...status,catalog:{digest:value}}),unconfirmed)
+})
+
+test('both indexing reports must include every known counter and only numeric zeroes',async()=>{
+  for(const group of ['failed','skipped']){
+    const status=readyStatus()
+    for(const invalid of [undefined,null,0,false,'0',[],{}])
+      await assert.rejects(readStatus({...status,store:{...status.store,[group]:invalid}}),unconfirmed)
+    for(const key of Object.keys(status.store[group])){
+      const missing=readyStatus()
+      delete missing.store[group][key]
+      await assert.rejects(readStatus(missing),unconfirmed)
+    }
+    for(const key of [...Object.keys(status.store[group]),'future_counter']){
+      for(const value of [1,-1,0.5,'0',false,null,[],{}]){
+        const invalid=readyStatus()
+        invalid.store[group][key]=value
+        await assert.rejects(readStatus(invalid),unconfirmed)
+      }
+    }
+    status.store[group].future_counter=0
+    status.store.generation=12
+    assert.equal(await readStatus(status),digest)
+  }
+})
+
 test('an unavailable status cannot confirm a new edition',async()=>{
-  await assert.rejects(officialCatalogDigest(async()=>new Response('',{status:503})),/confirmar la edición/)
+  const response=Response.json(readyStatus(),{status:503})
+  await assert.rejects(officialCatalogDigest(async()=>response),unconfirmed)
+  assert.equal(response.bodyUsed,false)
   await assert.rejects(officialCatalogDigest(async()=>{throw Error('timeout')}),/conserva la selección local/)
+})
+
+test('status failures never echo response text or transport diagnostics',async()=>{
+  const marker='SYNTHETIC_PRIVATE_DETAIL'
+  await assert.rejects(officialCatalogDigest(async()=>new Response(marker)),unconfirmed)
+  await assert.rejects(officialCatalogDigest(async()=>({ok:true,json(){throw Error(marker)}})),unconfirmed)
+  for(const request of [()=>{throw Error(marker)},async()=>{throw Error(marker,{cause:{code:marker}})}])
+    await assert.rejects(officialCatalogDigest(request),{message:'No se pudo consultar /status. Se conserva la selección local.'})
 })
 
 function scratch(t){

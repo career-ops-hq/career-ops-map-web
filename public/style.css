@@ -621,23 +621,167 @@ form.boardForm{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0
 #panel .boardNote+.textLink{display:inline-flex;align-items:center;font:13px var(--font);margin:3px 0 0;min-height:44px}
 .boardReply:not(:empty){margin-top:16px;color:#ffca89;font-size:14px}
 .boardReceipt{margin:20px auto 16px;padding:18px 19px;border:1px solid #aaffd02d;border-radius:15px;background:#6be4af0b;color:var(--ink)}
-.boardReceipt strong,.boardHost{display:block}
-.boardReceipt strong{font-size:20px;letter-spacing:-.03em;line-height:1.25}
+.boardReceipt strong{display:block;font-size:20px;letter-spacing:-.03em;line-height:1.25}
 #panel .boardReceipt p{font-size:14px;color:#cfc8bd;margin:9px 0 0}
-.boardHost{color:#a7f1d7;font:13px var(--mono);margin-bottom:13px;overflow-wrap:anywhere}
-.boardHost:before{content:"✓";display:inline-grid;place-items:center;vertical-align:middle;border-radius:50%;
-  margin-right:8px;width:23px;height:23px;font:600 14px var(--font);background:#a7f1d71a}
+/* Keep the mark beside the first line even if a tenant name spans several. */
+.boardHost{display:grid;grid-template-columns:23px minmax(0,1fr);column-gap:8px;align-items:start;
+  color:#a7f1d7;font:13px/1.75 var(--mono);margin-bottom:13px;overflow-wrap:anywhere}
+.boardHost bdi{text-wrap:balance}
+.boardHost:before{content:"✓";display:grid;place-items:center;border-radius:50%;
+  width:23px;height:23px;font:600 14px var(--font);background:#a7f1d71a}
 [data-state=excluded] .boardReceipt{background:#ffcb8410;border-color:var(--line)}
 [data-state=excluded] .boardHost{color:var(--gold)}
 [data-state=excluded] .boardHost:before{content:"i";background:#ffcb8415}
 #panel .boardReply .primary{width:100%;margin:0 0 6px}
 #panel .boardReply .textLink{margin:0 auto;min-height:44px;font:14px var(--font)}
+/* Keep the check in the tab order while the status changes. Reserve two
+   lines on phones so a reply doesn't move the retry action under a finger. */
+#panel .boardCheck[aria-busy=true]{cursor:progress;background:#e2bb8c;box-shadow:none}
+#panel .boardProgress .boardExplore+.boardScope{width:100%;margin-top:-6px}
 @media(max-width:600px){
+  #panel .boardReply:has(.boardCheck) .boardReceipt{padding-inline:14px}
+  #panel .boardReply:has(.boardCheck) .boardReceipt p{line-height:1.5;min-height:3em;text-wrap:pretty}
   #panel:has(.boardForm) h2{font-size:19px;gap:8px}
   #panel:has(.boardForm) #contents{padding:0 20px calc(13px + env(safe-area-inset-bottom,0px))}
   #panel:has(.boardForm) h2:before{width:26px;height:26px}
   #panel .boardIntro{margin:14px 0}
 }
+/* The jobs are the outcome. A missing logo never looks like a failed import.
+   Completed steps can appear together on a fast catalog hit. */
+#panel .boardAuto{display:flex;align-items:center;gap:10px;min-height:40px;color:#ded6c9;font-weight:450;cursor:pointer}
+#panel .boardAuto input{appearance:auto;accent-color:#ffc57c;min-height:0;width:18px;height:18px;flex:none;margin:0}
+#panel .boardAuto input:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+/* A public example inherits the same reveal as the former board count.
+   Keep the example secondary to the orange contribution action. */
+#shared #boardCount .communityExample{
+  display:inline-flex;align-items:center;text-align:left;gap:12px;max-width:100%;
+  padding:6px 6px 6px 0;font:15px/1.45 var(--font);color:var(--ink);
+  text-shadow:none;border-radius:10px;overflow-wrap:anywhere
+}
+#shared .communityExample img{width:38px;height:38px;border-radius:10px;object-fit:contain;flex:none}
+#shared .communityExample img.logoInset{background:#fff;padding:3px}
+#shared .communityExample bdi{font-weight:600}
+#shared .communityJobs{display:block;color:var(--gold);font-size:14px}
+#shared .communityExample:is(:hover,:focus-visible) .communityJobs{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:600px){
+  #shared #boardCount .communityExample{font-size:14px;gap:9px}
+  #shared .communityJobs{font-size:13px}
+}
+#panel .boardProgress{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;color:var(--ink);font:15px/1.45 var(--font);margin:21px 0 0}
+#panel .boardProgress p{font-size:14px;line-height:1.55;margin:0;color:#d4cbbe;text-wrap:pretty}
+#panel .boardProgress .boardTip{font-size:13px;color:var(--muted)}
+/* The first request has no receipt header yet. Only an observed phase moves
+   the end of the bar. Even publication still needs confirmation. */
+#panel .boardReply .boardWait{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+#panel.compactSearch .boardReply .boardWait{gap:4px}
+#panel .boardReply .boardWait[data-phase=sending]{--wait-mark:9%}
+#panel .boardReply .boardWait[data-phase=refreshing]{--wait-mark:12%}
+#panel .boardReply .boardWait[data-phase=queued]{--wait-mark:18%}
+#panel .boardReply .boardWait[data-phase=finding]{--wait-mark:30%}
+#panel .boardReply .boardWait[data-phase=checking]{--wait-mark:42%}
+#panel .boardReply .boardWait[data-phase=branding]{--wait-mark:54%}
+#panel .boardReply .boardWait[data-phase=mapping]{--wait-mark:66%}
+#panel .boardReply .boardWait[data-phase=indexing]{--wait-mark:78%}
+#panel .boardReply .boardWait[data-phase=publishing]{--wait-mark:90%}
+#panel .boardReply .boardWaitTrack{height:6px;background:#7c6750;border-radius:6px}
+#panel .boardReply .boardWaitFill{
+  display:block;position:relative;width:var(--wait-mark,0);height:100%;overflow:hidden;
+  border-radius:inherit;background:linear-gradient(90deg,#ffbd70,var(--gold))
+}
+#panel .boardReply .boardWaitInfo{
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;
+  column-gap:10px;font:14px/1.45 var(--font);color:#d4cbbe
+}
+#panel .boardReply .boardWaitHint{overflow-wrap:anywhere;text-wrap:pretty}
+#panel .boardReply .boardWaitClock{
+  min-width:5ch;text-align:right;white-space:nowrap;color:var(--gold);
+  font:13px/1.45 var(--mono);font-variant-numeric:tabular-nums
+}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.paused) #panel[open] .boardReply .boardWaitFill:after{
+    content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 25%,#fffbed,transparent 75%);
+    animation:boardWaitGlint 2.8s ease-in-out infinite
+  }
+  @keyframes boardWaitGlint{
+    0%{transform:translateX(-70%);opacity:0}
+    14%,54%{opacity:.8}
+    68%,100%{transform:translateX(70%);opacity:0}
+  }
+}
+@media(forced-colors:active){
+  #panel .boardReply .boardWaitTrack{forced-color-adjust:none;background:Canvas;border:1px solid CanvasText}
+  #panel .boardReply .boardWaitFill{background:CanvasText}
+  #panel .boardReply .boardWaitFill:after{display:none}
+}
+.boardCompany{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:14px}
+.boardCompany bdi,.boardCompany strong{display:block}
+.boardCompany bdi{font-size:17px;font-weight:560;overflow-wrap:anywhere;color:var(--company-accent,inherit);text-wrap:balance}
+.boardCompany .boardDomain{font:13px/1.35 var(--mono);color:var(--muted)}
+[data-stage=review] .boardSymbol{color:#a7f1d7;background:#a7f1d714;border:1px solid #a7f1d735}
+.boardLinks{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px}
+#panel .boardLinks:has(.boardShare){justify-content:space-evenly}
+#panel .boardLinks .boardShare{color:#a7f1d7}
+@media(max-width:540px){
+  /* Leave room for the longer profile link and its arrow at 320px. */
+  #panel .boardLinks:has(.boardShare){display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:0 8px}
+  #panel .boardLinks:has(.boardShare) .textLink{text-align:center;text-wrap:balance}
+  #panel .boardLinks:has(.boardShare) :last-child{grid-column:1/-1;border-top:1px solid var(--line)}
+}
+#panel .boardLinks a{display:inline-flex;align-items:center}
+@media(max-width:390px){.boardLinks{justify-content:space-evenly}}
+.boardCompany strong{font-size:clamp(19px,2.4vw,23px);line-height:1.2;letter-spacing:-.03em;color:var(--gold);margin-top:3px}
+[data-stage=ready] .boardCompany strong{color:#a7f1d7}
+.boardSymbol{position:relative;display:grid;place-items:center;align-self:start;
+  width:48px;height:48px;border-radius:13px;background:#3a2a19;color:var(--gold);font:500 23px var(--mono);overflow:hidden}
+.boardSymbol svg{width:22px;height:22px}
+.boardSymbol img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:white;padding:var(--logo-pad,0)}
+.boardExamples{padding:0 16px;margin:0;list-style:none;border:1px solid #ffda952b;border-radius:16px;
+  min-width:0;background:linear-gradient(130deg,#ffcf8509,transparent),#0f0d0b}
+.boardExamples li{display:grid;min-width:0;gap:4px;padding:13px 0;margin:0;font:550 15px/1.35 var(--font);overflow-wrap:anywhere}
+.boardExamples li+li{border-top:1px solid #ffda9521}
+.boardExamples bdi{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.boardExamples .boardLocation{font:13px/1.45 var(--font);color:var(--muted);-webkit-line-clamp:1}
+#panel .boardProgress .boardAvailable{display:flex;align-items:flex-start;gap:8px;color:#ded6c9}
+.boardAvailable:before{content:"✓";color:#a7f1d7}
+.boardTrack{list-style:none;padding:17px 18px;margin:3px 0 0;border-radius:17px;border:1px solid #ffda952b;
+  background:linear-gradient(130deg,#ffcf8509,transparent),#0f0d0b}
+.boardTrack li{display:flex;align-items:flex-start;gap:13px;font-size:14px;line-height:24px;
+  position:relative;isolation:isolate;color:#aea598;margin:0;min-width:0}
+.boardTrack li:not(:last-child){padding-bottom:15px}
+.boardTrack li:not(:last-child):before{content:"";position:absolute;z-index:-1;background:#494239;width:1px;
+  left:11.5px;top:24px;bottom:0}
+.boardTrack li[data-step=done]{color:var(--ink)}
+.boardTrack li[data-step=done]:before{background:#a7f1d757}
+.boardTrack li[data-step=current],.boardTrack li[data-step=wait]{color:var(--gold)}
+.boardTrack li>span:last-child{min-width:0}
+.boardTrack .boardJob{display:block;color:#cebfaa;font:13px/1.5 var(--font);margin-top:3px;
+  max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.boardTrack small{display:block;font:12px/1.45 var(--mono);color:#c3b9ab;margin-top:1px;overflow-wrap:anywhere}
+.boardDot{width:24px;height:24px;display:grid;place-items:center;flex:none;border-radius:50%;
+  border:1px solid #6c6254;background:#191511;font:600 14px/1 var(--font)}
+[data-step=done] .boardDot{background:#a7f1d715;color:#abf2dc;border-color:#a7f1d744}
+[data-step=wait] .boardDot{background:#ffcf8512;border-color:#e4b575;font-size:19px}
+[data-step=current] .boardDot{border-color:#ffca8438;border-top-color:var(--gold);border-right-color:var(--gold)}
+#panel .boardProgress :is(.primary,.quiet,.textLink){margin:0;justify-content:center;min-height:44px}
+#panel .boardProgress .primary{min-height:48px}
+.boardHistory{border-top:1px solid var(--line);margin:12px 0 0;padding-top:8px}
+.boardHistory header,.boardRecent{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.boardHistory header{font-size:13px;color:var(--muted)}
+#panel .boardHistory header .textLink{margin:0;font:13px var(--font);min-height:44px}
+#panel .boardRecent{border-radius:11px;width:100%;text-align:left;background:#ffdea008;padding:10px 12px;
+  margin:4px 0;min-height:46px;color:var(--ink);font-size:14px}
+.boardRecent bdi{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.boardRecent span{flex:none;color:var(--gold);font-size:13px}
+@media (hover:hover){#panel .boardRecent:hover{background:#ffdea015}}
+@media(prefers-reduced-motion:no-preference){
+  [data-step=current] .boardDot{animation:boardSpin 1s linear infinite}
+  [data-stage=ready] .boardDot{animation:boardTick .26s ease-out both}
+  [data-stage=ready] li:nth-child(2) .boardDot{animation-delay:60ms}
+  [data-stage=ready] li:nth-child(3) .boardDot{animation-delay:120ms}
+  [data-stage=ready] li:nth-child(4) .boardDot{animation-delay:180ms}
+}
+@keyframes boardSpin{to{transform:rotate(1turn)}}
+@keyframes boardTick{from{transform:scale(.76);opacity:.4}to{transform:scale(1);opacity:1}}
 /* Connect the visitor's agent in the same dialog as career-ops setup.
    Keep the example separate from the configuration. Each copy button
    operates on the value beside it and confirms without moving a row. */
@@ -1611,6 +1755,10 @@ body:has(#company-fallback)>:is(header,main,footer){display:none}
 .dateAlert{margin:8px 0 12px;color:var(--gold);font-size:13px;line-height:1.55;padding:6px 12px;border-left:2px solid currentColor}
 .dialogBar+#contents{scroll-padding-top:56px}
 #panel{scroll-padding-top:58px}
+#directorySuggest{max-width:560px;margin-top:24px;padding:20px;border:1px solid var(--line);border-radius:16px;
+  background:linear-gradient(115deg,#ffb3480d,transparent)}
+#directorySuggest p{margin:4px 0}
+#directorySuggest a{display:inline-flex;align-items:center;min-height:44px;font-weight:550}
 #directoryFilters{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;margin-top:32px}
 #directoryFilters input[type=search]{min-height:48px;color:var(--ink);border-radius:24px;padding:8px 18px;font:inherit;width:min(380px,100%);background:var(--panel,#171411);border:1px solid var(--line)}
 #directoryFilters label{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}

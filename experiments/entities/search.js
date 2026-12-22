@@ -7,9 +7,13 @@
   const loaded=new Map()
   // Entity dictionaries are shared static assets. Only a paused keyword
   // preview or a submitted search sends text to the map origin.
-  let manifest,spelling
+  // Keep failed reads scoped to their edition. A late error from an old
+  // request must not evict a newer manifest or spelling dictionary.
+  let edition={path:entityIndex}
   function dictionary(){
-    return manifest??=readJSON(entityIndex).catch(err=>{manifest=null;throw err})
+    if(mapConfig.checkingIndex)return mapConfig.checkingIndex.then(dictionary)
+    const cache=edition
+    return cache.manifest??=readJSON(cache.path).catch(err=>{cache.manifest=null;throw err})
   }
   const jobs=n=>jobCountText(n)
   const journey=e=>e.type==='city'&&(e.originOnly||['30','45','60'].includes(e.drive))
@@ -21,6 +25,21 @@
   // Keep the last four files, never the full dictionary. Any missing file or
   // extra filter falls back to one exact count at the search origin.
   const recentTables=new Map()
+  // The edition belongs to this tab, even when Enter closes the dialog
+  // before the check finishes. Native form submissions can also need it
+  // before opening a dialog to interpret a departure.
+  function checkIndex(){
+    if(!mapConfig.checkAdditions||mapConfig.checkingIndex)return
+    const check=mapConfig.checkAdditions().then(current=>{
+      if(!current||current.entities===edition.path)return
+      edition={path:current.entities}
+      loaded.clear()
+      recentTables.clear()
+    }).finally(()=>{
+      if(mapConfig.checkingIndex===check)mapConfig.checkingIndex=null
+    })
+    mapConfig.checkingIndex=check
+  }
   function preferredPlaces(plans){
     // Keep the intended place first even when empty. In the rest of the
     // menu, surface other cities with openings before verified zeros.
@@ -46,13 +65,13 @@
       try{
         const table=recentTables.get(file)||await sharedRead('counts:'+file,signal,abort=>readJSON(file,abort))
         if(signal.aborted)return plans
-        for(const plan of plans)plan.count=EntitySearch.tableCount(filters(plan.next),table,mapConfig.version,counts)
+        for(const plan of plans)plan.count=EntitySearch.tableCount(filters(plan.next),table,mapConfig.newIndex?.version||mapConfig.version,counts)
         if(plans[0].count!=null){
           if(!recentTables.has(file)&&recentTables.size>=4)recentTables.delete(recentTables.keys().next().value)
           recentTables.set(file,table)
           const local=titleOption(plans,base)
           if(local){
-            local.count=EntitySearch.tableCount(filters(local.next),table,mapConfig.version,counts)
+            local.count=EntitySearch.tableCount(filters(local.next),table,mapConfig.newIndex?.version||mapConfig.version,counts)
             if(local.count)return [local,...plans]
           }
           return preferredPlaces(plans)
@@ -82,13 +101,15 @@
   async function corrected(list,signal){
     const text=list.find(e=>e.type==='text')
     if(!text||text.name.includes('*'))return
-    const words=await (spelling??=dictionary().then(d=>readJSON(d.spelling)).catch(err=>{spelling=null;throw err}))
+    const cache=edition
+    const words=await (cache.spelling??=dictionary().then(d=>readJSON(d.spelling)).catch(err=>{cache.spelling=null;throw err}))
     const name=EntitySearch.correction(text.name,words)
     if(!name||name.length>160||signal.aborted)return
     const next=list.map(e=>e===text?{...e,name}:e)
     const {matches}=await mapData({...filters(next),count:1},signal)
     if(matches)return {name,next,matches}
   }
+  const inspectLink=value=>mapConfig.companyLinks?.inspect(value)
   const icons={city:'pin',region:'pin',country:'globe',company:'briefcase',org:'briefcase',role:'briefcase',
     skill:'lens',text:'lens',mode:'laptop',age:'compass',from:'globe',since:'compass'}
   function icon(type){
@@ -114,14 +135,22 @@
   // Successive keystrokes often need the same shard. Keep the seed and a
   // small recency-ordered working set for backspace and edits.
   function readGroup(k,signal){
+    // Choose the cache key only after the edition is known. Discard
+    // superseded prefixes before they can start a manifest download.
+    if(signal?.aborted)return Promise.reject(signal.reason)
+    if(mapConfig.checkingIndex)return mapConfig.checkingIndex.then(()=>readGroup(k,signal))
     if(loaded.has(k))return Promise.resolve(loaded.get(k))
-    return sharedRead('entity:'+k,signal,async abort=>{
+    const generation=edition.path
+    return sharedRead('entity:'+generation+k,signal,async abort=>{
       const config=await dictionary()
       if(abort.aborted)throw abort.reason
+      if(generation!==edition.path)return readGroup(k,abort)
       const path=config.groups[k]
       const rows=path?await readJSON(path,abort):k==='seed'?config.seed:[]
       if(abort.aborted)throw abort.reason
+      if(generation!==edition.path)return readGroup(k,abort)
       const list=rows.map(index)
+      edition.version=config.version
       loaded.set(k,list)
       if(loaded.size>8){
         const first=[...loaded.keys()].find(id=>id!=='seed')
@@ -147,13 +176,21 @@
       const next=refine(base,entries,title)
       if(!next)continue
       const place=entries.find(e=>e.type==='city')
+      const from=entries.find(e=>e.type==='from')
+      // The city behind remote eligibility can differ from the job location.
+      const {city,region}=from?.review||{}
       const focus=place||entries.find(e=>e.cc||e.logo)||entries[0]
-      const review=entries.find(e=>e.review)?.review
+      const review=city?from.review:entries.find(e=>e.review)?.review
       const withPreference=!!review?.prefer&&entries.some(e=>e.type==='skill'&&e.name===review.prefer)
       const name=entries.map(e=>e.type==='skill'?e.name+' in title':short(e)).join(' · ')
       const location=place?journey(place)?placeHint(place):[place.region!==place.name&&place.region,countryName(place.cc)].filter(Boolean).join(', '):''
-      const hint=review?.prefer?(withPreference?'Require a title mention':review.prefer+' optional'):
-        location||entries.some(e=>e.type==='from')&&'Eligible location · check the posting'||
+      const origin=city&&region&&norm(region)!==norm(city)?city+', '+region:city
+      const preference=review?.prefer&&(withPreference?'Require a title mention':review.prefer+' optional')
+      const hint=origin?[
+        place?'Work from '+origin:origin,
+        location&&!journey(place)?'Jobs in '+location:location,
+        preference
+      ].filter(Boolean).join(' · '):preference||location||from&&'Eligible location · check the posting'||
         entries.map(e=>labels[e.type]).join(' + ')
       const limits=[]
       // “Outskirts” has no fixed boundary. Always show the proposed
@@ -161,11 +198,14 @@
       // the visitor accepts it. The original words remain selectable.
       if(review?.nearby&&place?.radius)limits.push('The suggested '+place.radius+' km radius includes the city centre.')
       if(review?.local)limits.push('Search by job location. Remote eligibility is a separate filter.')
-      if(review?.city)limits.push('For '+review.city+', we search by country.')
-      const check=[]
+      if(city)limits.push('For '+city+', we search by country of residence.')
+      const check=city?['remote eligibility']:[]
       if(review?.employers)check.push('employer location ('+review.employers+')')
       if(review?.prefer&&!withPreference)check.push(review.prefer)
-      if(check.length)limits.push('Check '+check.join(' and ')+' in each posting.')
+      if(check.length){
+        const finalCheck=check.pop()
+        limits.push('Check '+(check.length?check.join(', ')+' and ':'')+finalCheck+' in each posting.')
+      }
       rows.push({entries,next,name,hint,focus,withPreference,review,limits:limits.join(' ')})
     }
     return rows
@@ -240,6 +280,7 @@
     const {forms,next}=option
     const name=first.entries.map(e=>e===title?either(forms):short(e)).join(' · ')
     return {translated:true,entries:first.entries.flatMap(e=>e===title?forms:[e]),
+      ...(first.review?.city&&{review:first.review,limits:first.limits}),
       next,name,hint:'Spanish titles · '+first.hint,focus:first.focus===title?forms[0]:first.focus}
   }
   function chips(list,edit,remove,compact=false){
@@ -248,7 +289,8 @@
       const b=action('',()=>edit(i),'entityEdit')
       chip.dataset.type=e.type
       if(e.type==='role'&&list[i-1]?.type==='role')chip.append(node('span','or','entityOr'))
-      b.append(mark(e),node('span',compact&&group(e.type)==='company'?compactEmployer(e.name):
+      const activeOrg=compact&&e.type==='org'&&e.exact&&e.value===state.org&&pilotOrg(state)
+      b.append(mark(e),node('span',compact&&group(e.type)==='company'?compactEmployer(e.name,activeOrg):
         e.originOnly?'From '+e.name+' · '+(e.drive?e.drive+' min by car':e.radius?e.radius+' km':'Nearby'):short(e)))
       b.title=e.type==='text'?short(e):(journey(e)?placeKind(e):labels[e.type])+' · '+short(e)
       b.setAttribute('aria-label','Edit '+b.title)
@@ -298,7 +340,7 @@
     strip.replaceChildren(...chips(list,i=>begin(field,'',i),remove,true))
     if(original&&original.id===searchId(state)){
       const prior=original
-      const edit=action('Edit words',()=>begin(field,prior.input,-1,prior),'textLink entityOriginal')
+      const edit=action('Edit words',()=>begin(field,prior.input,-1,{prior}),'textLink entityOriginal')
       edit.title='Edit “'+prior.input+'”'
       edit.setAttribute('aria-label',edit.title)
       // The submitted wording stays in this tab. The URL, the map and the
@@ -348,7 +390,7 @@
     options.classList.toggle('companyChoices',!!exactPair)
     const title=node('p',state.q?'No matches for “'+state.q+'”.':exactPair?
       'No jobs at '+compactEmployer(company.name)+' in '+city.name+'.':'No jobs match all these filters.')
-    const edit=action('Edit search',()=>begin(field,'',list.findIndex(e=>e.type==='text'),null,true),'textLink')
+    const edit=action('Edit search',()=>begin(field,'',list.findIndex(e=>e.type==='text'),{forceRefine:true}),'textLink')
     box.replaceChildren(title,options,edit)
     if(activeCompany){
       box.append(action(findSaved(state)?'Manage saved searches':'Save this search',()=>findSaved(state)?openLibrary():$('#bookmark').click(),'idea'))
@@ -465,7 +507,14 @@
         offer(label,n,()=>apply(rest))
       }
     }
-    recover().catch(()=>{}) // Editing is still available if the optional counts fail.
+    recover().then(()=>{
+      if(!available()||options.childElementCount||activeCompany||!text||base.length||text.title||!mapConfig.companyLinks||
+        !EntitySearch.companyHint(text.name,lookup(norm(text.name))))return
+      const invite=node('section','','entityInvite')
+      invite.append(node('b','Looking for a company?'),node('span','Share its website and we’ll look for open jobs.'),
+        action('+ Add a company',()=>mapConfig.companyLinks.open({entry:'missing'}),'textLink'))
+      box.append(invite)
+    }).catch(()=>{}) // Editing is still available if the optional counts fail.
   }
   app.addEventListener('mapresults',()=>{
     alternatives?.abort()
@@ -495,7 +544,7 @@
   // The input dialog keeps an editable copy until submission. The revision guards
   // async responses inside this session, while the session id protects a newly
   // opened dialog.
-  function begin(source,start='',editIndex=-1,prior,forceRefine=false){
+  function begin(source,start='',editIndex=-1,{prior,forceRefine,openingEvent,checkedIndex}={}){
     if(dialog.open||!full)return
     const hero=source!==field
     // Chapter two edits its global search, not the sample city chosen later
@@ -510,9 +559,9 @@
     let refining=canSwitch&&!!(forceRefine||prior||editIndex>=0||activeCompany)
     const drafts=[{list:[],title:false},{list:current,title:!!state.scope&&!state.q}]
     let list=prior?prior.base.slice():role?readState(role.global,role.world):drafts[+refining].list
-    let cursor=-1,revision=0,request,preview=role?role.world:hero?full:last,choices=[]
+    let cursor=-1,revision=0,request,draftValue,preview=role?role.world:hero?full:last,choices=[]
     if(role&&editIndex<0&&list.length===1&&list[0].type==='text')editIndex=0
-    let localCounts=null,typed,typingTimer,typingRequest,fix,shardRequest,menu,target,fragment,submitting
+    let localCounts=null,typed,typingTimer,typingRequest,typingPreview,fix,shardRequest,menu,target,fragment,submitting
     const mine=session={}
     const active=()=>session===mine&&dialog.open&&dialog.classList.contains('entityDialog')
     panel('Search the map',null,{inBody:true})
@@ -555,12 +604,15 @@
       refine.setAttribute('aria-label',names.length?'Refine search · '+refine.title:'Refine search')
     }
     const reset=action('Clear all',()=>{
-      list=[];titleOnly=false;input.value=''
+      // A pasted address is a draft. Clearing it must leave the visible
+      // chips alone so the visitor can try a different company.
+      if(!linkMode){list=[];titleOnly=false}
+      input.value=''
       update()
     },'entityClear')
     // Touching the footer after navigating the list must confirm exactly
     // what Enter would. A mouse hover never changes the keyboard choice.
-    const submit=action('Show jobs →',()=>cursor>=0?choices[cursor].run():commit(null,true),'primary entitySubmit')
+    const submit=action('Show jobs →',()=>confirmChoice(true),'primary entitySubmit')
     const keep=action('+ Keep keywords',()=>{
       const next=draft()
       if(!next||next.length>12)return
@@ -580,7 +632,8 @@
       input.value='';titleOnly=false
       update()
     },'textLink entityCustomize')
-    input.type='search';input.autocomplete='off';input.maxLength=160;input.spellcheck=false
+    input.type='search';input.autocomplete='off';input.maxLength=4096;input.spellcheck=false
+    input.autocapitalize='none'
     input.enterKeyHint='search';input.value=start
     input.setAttribute('role','combobox')
     input.setAttribute('aria-autocomplete','list')
@@ -596,6 +649,8 @@
     // Release all session listeners, timers and reads on close. A stale close event
     // must not reset a replacement session.
     function dispose(){
+      if(session===mine)stopLink()
+      else linkMode?.controller?.abort()
       stopFit(session===mine)
       request?.abort()
       shardRequest?.abort()
@@ -623,6 +678,7 @@
     }
     function draft(){
       const text=input.value.trim()
+      if(linkMode||inspectLink(text))return
       if(!text)return list
       if(!norm(text))return
       const previous=list.find(e=>e.type==='text')
@@ -634,7 +690,8 @@
       if(!hero||!atlas.opening||result?.length!==1)return
       if(input.value){
         const parts=EntitySearch.phrase(input.value)
-        if(menu?.plans.length||parts.picked.length||parts.explicit||parts.chunks.some(c=>c.pre))return
+        if(menu?.plans.length&&(!menu.plans[0].companyVersion||menu.promoted)||
+          parts.picked.length||parts.explicit||parts.chunks.some(c=>c.pre))return
       }
       const item=result[0]
       if(item.type==='role'||item.type==='text'&&typed?.matches!==0)return item.name
@@ -659,12 +716,26 @@
       return !!EntitySearch.phrase(value).drive||standaloneText(value)&&!loaded.has(shard(norm(value)))||
         journeyPlans(readings(value,list,false))
     }
+    function companyQuery(value){
+      return !refining&&source!==roleEntry&&!prior&&!list.length&&!titleOnly&&EntitySearch.companyQuery(value)
+    }
+    function companyPlan(value){
+      const version=mapConfig.newIndex?.version||mapConfig.version
+      if(!version||edition.version!==version||mapConfig.checkingIndex)return
+      const rows=loaded.get(shard(norm(value)))
+      const entry=rows&&EntitySearch.companyEntry(value,rows,loaded.get('seed'))
+      if(entry)return {entries:[entry],next:[entry],name:entry.name,focus:entry,hint:'Exact company',
+        count:entry.n,companyVersion:version}
+    }
     // Use one decision for the menu, keyboard and native submit. A pasted
     // posting title that already matches verbatim stays a keyword search.
-    function decision(value,plans){
+    function decision(value,plans,page=typed){
       if(journeyPlans(plans))return 'choose'
-      if(!canInterpret(value)||!typed||typed.cards.some(c=>norm(c.title)===norm(value)))return 'literal'
-      return EntitySearch.submission(typed.matches,plans)
+      const first=plans?.[0]
+      if(first?.companyVersion)return first.companyVersion===page?.meta?.version&&
+        EntitySearch.companyWins(first.focus,page)?'open':'literal'
+      if(!canInterpret(value)||!page||page.cards.some(c=>norm(c.title)===norm(value)))return 'literal'
+      return EntitySearch.submission(page.matches,plans)
     }
     // A recognised first-person request is for local interpretation.
     // Send only the proposed filters. Searching the full sentence requires
@@ -701,6 +772,11 @@
     }
     function showIntent(plans=menu?.plans){
       submit.removeAttribute('aria-describedby')
+      if(linkMode){
+        const picked=choices[Math.max(0,cursor)]
+        if(picked){submit.textContent=picked.entry.button;submit.setAttribute('aria-describedby',picked.row.id)}
+        return
+      }
       if(submitting){
         status.textContent=submit.textContent='Searching…'
         return
@@ -723,10 +799,10 @@
       if(cursor>=0){
         const {row,entry}=choices[cursor]
         submit.setAttribute('aria-describedby',row.id)
-        submit.textContent=row.classList.contains('jobChoice')?'Open job →':
+        submit.textContent=entry.button|| (row.classList.contains('jobChoice')?'Open job →':
           row.classList.contains('keywordChoice')?'Search words →':
           row.dataset.count==='0'?'See alternatives →':row.dataset.count!=null?'Show '+jobs(+row.dataset.count)+' →':
-          entry.run?'Show jobs →':entry.remove?'Remove filter':'Add filter +'
+          entry.run?'Show jobs →':entry.remove?'Remove filter':'Add filter +')
         return
       }
       const value=input.value.trim()
@@ -741,7 +817,7 @@
       if(next==='open'){
         const n=plans[0].count
         submit.textContent=n?'Show '+jobs(n)+' →':'See alternatives →'
-        status.textContent='Using suggested filters'
+        status.textContent=plans[0].companyVersion?'Exact company':'Using suggested filters'
       }else if(next==='choose'){
         submit.textContent='Choose a search →'
         status.textContent=typed?.review?'Review filters':'Choose a search'
@@ -751,15 +827,16 @@
     // arrive late. Start the literal request now, join any pending reads and
     // never turn a chip edit or explicit keyword choice into a different
     // search. All speculative work dies with this input revision.
-    async function submitPhrase(result,value){
+    async function submitPhrase(result,value,company){
       if(submitting)return true
       const controller=submitting=new AbortController(),{signal}=controller
       const id=revision
-      const current=()=>active()&&!signal.aborted&&revision===id&&submitting===controller
+      const current=()=>active()&&!signal.aborted&&revision===id&&submitting===controller&&input.value.trim()===value
       clearTimeout(typingTimer)
       submit.setAttribute('aria-busy','true')
       status.textContent=submit.textContent='Searching…'
-      const shards=Promise.all([...groupsFor(value)].map(k=>readGroup(k,signal))).catch(()=>null)
+      const probe=journeyProbe(value)
+      const shards=(!company||probe)&&Promise.all([...groupsFor(value)].map(k=>readGroup(k,signal))).catch(()=>null)
       let timeout
       try{
         const choose=plans=>{
@@ -772,16 +849,32 @@
         }
         // Confirm a recognised journey before waiting for a keyword result
         // or a count. A plain name can arrive before its prefix shard.
-        if(journeyProbe(value)){
+        if(probe){
           const ready=await Promise.race([shards,new Promise(done=>{timeout=setTimeout(done,1500)})])
           clearTimeout(timeout)
           if(!current())return true
           const plans=ready?readings(value,list,titleScope(value)):[]
           if(journeyPlans(plans))return choose(plans)
-          if(!canInterpret(value))return false
+          if(!canInterpret(value)&&(!company||!ready))return false
         }
-        const words=typed&&!typed.review?typed:await previewWords(value,filters(result),signal)
+        if(company&&!typed&&!typingPreview){
+          // Join the same edition check as mapData. A staged edition bypasses
+          // the tab cache, so probing it here would repeat the literal request
+          // if a title wins. Only use an existing preview in that case.
+          if(mapConfig.checkingIndex)await mapConfig.checkingIndex
+          if(!current())return true
+          if(mapConfig.newIndex||loaded.has(shard(norm(value)))&&!companyPlan(value))return false
+        }
+        const words=typed&&!typed.review?typed:await (typingPreview||previewWords(value,filters(result),signal))
         if(!current())return true
+        // The ordinary first page is the only evidence we wait for. Never
+        // delay a company search for another shard or a separate count.
+        if(company){
+          const plan=companyPlan(value)
+          if(!plan||decision(value,[plan],words)!=='open')return false
+          accept(plan,value,list,false,words.matches)
+          return true
+        }
         typed=words
         // The extra interpretation is optional. A failed or slow dictionary
         // must never prevent an ordinary keyword search from opening.
@@ -817,10 +910,18 @@
         if(submitting===controller)cancelSubmit()
       }
     }
+    // Autofill can replace text without an input event. Neither a highlighted
+    // option nor the counted first page belongs to the replacement draft.
+    const unchanged=()=>input.value===(linkMode?linkMode.value:draftValue)
+    function confirmChoice(direct=false){
+      return cursor>=0&&unchanged()?choices[cursor].run():commit(null,direct)
+    }
     // A selected posting can go directly to its detail. A single role from
     // the hero can instead start the guided tour.
     async function commit(card,direct=false,literal=false){
       if(!active())return
+      if(!unchanged()||!linkMode&&inspectLink(input.value))suggest()
+      if(linkMode)return linkMode.run?.()
       if(!card&&!literal&&retryAt){
         if(Date.now()<retryAt)return
         clearDelay()
@@ -831,7 +932,8 @@
       if(hero&&!role)source.value=''
       const value=input.value.trim()
       if(!card&&!literal){
-        if((canInterpret(value)||journeyProbe(value))&&await submitPhrase(result,value))return
+        const company=companyQuery(value)
+        if((company||canInterpret(value)||journeyProbe(value))&&await submitPhrase(result,value,company))return
         if(EntitySearch.phrase(value).review){
           if(active()){
             showIntent()
@@ -845,6 +947,12 @@
       const query=!card&&!direct&&storyQuery(result)
       if(query){
         dialog.close()
+        // Closing the dialog restores the field, which hides the mobile dock.
+        // Focus its form so Tab stays nearby and a held Enter cannot resubmit.
+        if(document.activeElement===source&&app.classList.contains('sceneTrial')){
+          source.form.tabIndex=-1
+          source.form.focus({preventScroll:true})
+        }
         if(showProfession(query,{q:'',scope:'',...filters(result)},true))return
       }
       const loading=apply(result),search=pending
@@ -968,6 +1076,13 @@
       let suggestions=q?rank(lookup(q),value,list):[]
       if(q.length>=4&&!suggestions.length&&!loading)suggestions=rank(loaded.get('seed')||[],value,list)
       const plans=q&&!loading&&draft()?readings(value,list,titleScope(value)):[]
+      if(!loading&&!plans.length&&companyQuery(value)){
+        const plan=companyPlan(value)
+        if(plan){
+          plans.push(plan)
+          suggestions=suggestions.filter(e=>e!==plan.focus)
+        }
+      }
       return {suggestions,plans}
     }
     let pointing=false,deferred=false
@@ -983,7 +1098,227 @@
       render(box.getAttribute('aria-busy')==='true')
       if(typed)countPlan(revision,typingRequest.signal).catch(()=>{})
     }
+    // A link belongs to a separate, read-only path. Do not rank it as
+    // text, put it in a chip or send it to the keyword preview. Both a
+    // fast Enter and a paste attach to this input revision's single read.
+    const links=mapConfig.companyLinks
+    let linkMode
+    function stopLink(){
+      linkMode?.controller?.abort()
+      linkMode=null
+      dialog.classList.remove('linkSearch')
+      submit.disabled=false
+      submit.removeAttribute('aria-busy')
+    }
+    function reviewLink(link){
+      const scope=filters(list.filter(e=>group(e.type)!=='company'))
+      // Replace the contents of the same native dialog. Its close event
+      // must not later dispose a different search or abort a new form.
+      dialog.removeEventListener('close',dispose)
+      dispose()
+      links.open({initial:link?.board,scope,entry:link?'link':'missing'})
+    }
+    function startLink(link,auto,verified){
+      // No request from a mistyped link, a private path or a partial URL.
+      const current=linkMode={link}
+      dialog.classList.add('linkSearch')
+      if(auto&&link.board)input.value=link.job||link.board
+      current.value=input.value
+      if((auto||verified)&&links.lookup&&link.board)return checkLink(current,false,verified)
+      renderLink(current)
+    }
+    async function checkLink(current,confirm=false,verified){
+      if(current!==linkMode||!active())return
+      if(current.controller){current.confirm||=confirm;return}
+      const {link}=current
+      if(link.invalid)return
+      if(!links.lookup)return reviewLink(link)
+      const controller=current.controller=new AbortController()
+      current.confirm=confirm
+      current.error=false
+      input.value=current.value=link.job||link.board
+      renderLink(current)
+      const timer=setTimeout(()=>controller.abort(),6500)
+      try{
+        const company=verified||await links.lookup(link,controller.signal)
+        if(current!==linkMode||!active()||current.value!==input.value)return
+        current.company=company
+        current.checked=true
+        if(company?.state==='ready'){
+          const retained=list.filter(e=>group(e.type)!=='company')
+          const scope=filters(retained)
+          const scoped=links.matchingFilters(company,scope)
+          if(scoped){
+            current.scoped=scoped
+            // Counts use the public identity, never the pasted address.
+            try{
+              if(company.version!==mapConfig.version)await mapConfig.checkAdditions?.()
+              if(company.version!==(mapConfig.newIndex?.version||mapConfig.version))throw Error('Catalog changed')
+              const data=await mapData({...scoped,count:1},controller.signal)
+              if(Number.isSafeInteger(data.matches))current.matches=data.matches
+              // A verified employer with zero matches is a filter problem.
+              // Try removing just one constraint, bounded to two cheap
+              // counts. Never drop a filter without an explicit action.
+              if(data.matches===0){
+                if(retained.length===1)current.without=short(retained[0])
+                else if(retained.length<=5){
+                  const relax=retained.filter(e=>retained.filter(t=>group(t.type)===group(e.type)).length===1)
+                  const recoveries=await Promise.all(relax.slice(0,2).map(async item=>{
+                    const rest=filters(retained.filter(e=>e!==item))
+                    const next=links.matchingFilters(company,rest)
+                    const {matches}=await mapData({...next,count:1},controller.signal)
+                    return {name:short(item),matches,next}
+                  }))
+                  current.recovery=recoveries.find(r=>r.matches>0)
+                }
+              }
+            }catch{} // An unknown filtered total is not an empty result.
+          }
+        }
+      }catch{current.error=true}
+      finally{
+        clearTimeout(timer)
+        current.controller=null
+      }
+      if(current!==linkMode||!active()||current.value!==input.value)return
+      renderLink(current)
+      // A quick Enter can open an exact hit. If only the board or the
+      // employer matched, first let the visitor choose a broader search.
+      const result=current.company
+      if(current.confirm&&!current.error&&!current.scoped&&!['empty','board'].includes(result?.state)&&
+        (!link.job||!result||result.jobId))
+        current.run?.()
+    }
+    function renderLink(current){
+      const {link,company:p,controller,error,checked,scoped,matches}=current
+      resetCursor()
+      choices=[]
+      deferred=false
+      box.replaceChildren()
+      box.scrollTop=0
+      box.setAttribute('aria-busy',String(!!controller))
+      submit.classList.remove('textLink')
+      submit.classList.add('primary')
+      submit.disabled=!!link.invalid
+      if(controller)submit.setAttribute('aria-busy','true')
+      else submit.removeAttribute('aria-busy')
+      mapButton.hidden=keep.hidden=customize.hidden=true
+      reset.textContent='Clear link'
+      reset.hidden=false
+      mode.hidden=false
+      const row=(name,label,run,button,logo)=>{
+        const el=option({type:'company',name,logo,run:true,button},()=>{
+          if(current===linkMode&&active()&&input.value===current.value)run()
+        },label)
+        el.classList.add('linkChoice')
+        return el
+      }
+      heading.textContent=link.job?'Job link':'Company website'
+      if(link.invalid){
+        heading.textContent='Check the link'
+        status.textContent='Link unavailable'
+        mode.textContent='Leave out personal details, account links and sign-in information.'
+        box.append(node('div','Enter one public company website, careers page or job link.','entityLinkNote'))
+        submit.textContent='Check link'
+      }else if(controller){
+        status.textContent='Checking the map…'
+        mode.textContent='Looking for matches in the current catalog.'
+        submit.textContent='Checking…'
+        box.append(node('div',link.host,'entityLinkNote'))
+      }else if(error){
+        status.textContent='Check unavailable'
+        mode.textContent='Nothing has been submitted. Try again or review the link.'
+        row('Try again','Check the map for '+link.host,()=>checkLink(current),'Try again →')
+        row('Review link','Open the Add a company form',()=>reviewLink(link),'Review link →')
+      }else if(p?.state==='empty'){
+        heading.textContent='Already on the map'
+        status.textContent='No open jobs'
+        mode.textContent='We already check this job board. You don’t need to add it again.'
+        row(p.name||link.host,'No openings in the current catalog',()=>{input.value='';update()},'New search →')
+      }else if(p?.state==='unmatched'){
+        heading.textContent='Job board found'
+        status.textContent='No exact match'
+        mode.textContent='We couldn’t verify this job. You can check the company’s job board instead.'
+        row(p.name||link.host,'Already on the map',()=>{
+          input.value=link.board
+          suggest({inputType:'insertFromPaste'})
+        },'Check board →')
+      }else if(p?.state==='posting'||p?.state==='board'){
+        const example=p.state==='board'
+        heading.textContent=example?'Known job board · Example opening':'Job found'
+        status.textContent=example?'Example job':'1 job'
+        mode.textContent=!example?'This link matches one job. We couldn’t verify the company’s other openings.':
+          'We already check this board. Here’s one of its listed jobs.'
+        row(p.jobTitle,[p.name,p.jobLocation].filter(Boolean).join(' · '),
+          ()=>links.show(p,{},p.jobId),example?'Open example →':'Open job →').classList.add('primaryMatch')
+      }else if(p){
+        const all=links.filters(p)
+        const show=()=>links.show(p,all)
+        const exact=p.jobId
+        const profile=p.profile
+        const tile=/^\/map-assets\/[a-f0-9]{24}-(?:logo|initials)\.webp$/.test(profile?.logo)?profile.logo:null
+        heading.textContent=exact?'Job found':scoped&&matches===0?'No jobs with your filters':'Company on the map'
+        const where=p.countries>1?' across '+fmt(p.countries)+' countries and territories':''
+        const total=jobs(p.matches)
+        status.textContent=scoped&&matches!=null?jobs(matches)+' with filters':total
+        if(exact)row(p.jobTitle||'Open this job',[p.name,p.jobLocation].filter(Boolean).join(' · '),
+          ()=>links.show(p,all,exact),'Open job →',tile).classList.add('primaryMatch')
+        if(scoped&&matches!==0){
+          row(p.name,matchingLabel(matches),()=>links.show(p,scoped),
+            matches==null?'Keep filters →':'View '+jobs(matches)+' →',tile).classList.add('primaryMatch')
+        }
+        const recovery=current.recovery
+        if(recovery&&!exact)status.textContent='Without '+recovery.name
+        if(recovery)row('Without '+recovery.name,jobs(recovery.matches)+' at '+p.name+' · Keep other filters',
+          ()=>links.show(p,recovery.next),'View '+jobs(recovery.matches)+' →',tile).classList.add('primaryMatch')
+        const worldwide=row(p.name,total+where+(current.without?' · Without '+current.without:scoped?' · All jobs at this company':''),
+          show,(scoped?'View all ':'View ')+total+' →',exact||recovery||scoped&&matches!==0?null:tile)
+        if(!exact&&!recovery&&(!scoped||matches===0))worldwide.classList.add('primaryMatch')
+        if(scoped&&matches===0)row('Edit filters','Keep this company and adjust your search',()=>{
+          list=list.filter(e=>group(e.type)!=='company')
+          add([{type:p.org?'org':'company',name:p.name,value:p.org||p.name,exact:true,logo:tile}])
+        },'Edit filters →')
+        if(!scoped&&!exact&&p.examples?.length){
+          section('Open jobs')
+          for(const job of p.examples.slice(0,2)){
+            const open=Number.isSafeInteger(job.id)&&job.id>0
+            if(open)row(job.title,job.location||p.name,()=>links.show(p,all,job.id),'Open job →')
+            else box.append(node('div',[job.title,job.location].filter(Boolean).join(' · '),'entityLinkNote'))
+          }
+        }
+        mode.textContent=link.job&&!exact?'We couldn’t verify this job. These are the company’s current openings.':
+          scoped&&matches===0?'The company has openings outside your filters.':
+          scoped?'Choose whether to keep your filters or see all jobs at this company.':
+          'This company is already on the map.'
+      }else{
+        const review=checked||!links.lookup
+        const label=review?'Review link →':'Check map →'
+        const target=link.job||link.board
+        if(review)heading.textContent=links.lookup?'No company match':'Public link'
+        const el=row(target.replace(/^https:\/\//,'').replace(/\/$/,''),
+          review?'Check this company’s careers page for open jobs.':'Look for this '+(link.job?'job':'company')+' on the map.',
+          review?()=>reviewLink(link):()=>checkLink(current,true),label)
+        el.classList.add('linkReview')
+        if(review)box.append(node('div',links.lookup?
+          'Verified jobs will appear on the map for everyone. If we can’t confirm them, we’ll keep the link for review.':
+          'Share a company’s website to help others find its jobs.','entityLinkNote'))
+        status.textContent=review?'Add a company':'Public link'
+        mode.textContent=review?'Nothing has been submitted yet.':
+          'Checking the map won’t add a company.'
+      }
+      function matchingLabel(n){
+        return n==null?'Search with your filters':jobs(n)+' with your filters'
+      }
+      current.run=controller?()=>checkLink(current,true):choices[0]?.run
+      if(choices.length){
+        submit.textContent=choices[0].entry.button
+        submit.setAttribute('aria-describedby',choices[0].row.id)
+      }else submit.removeAttribute('aria-describedby')
+      input.setAttribute('aria-expanded',String(!!choices.length))
+      announce.textContent=heading.textContent+'. '+status.textContent+'. '+submit.textContent
+    }
     function render(loading=false){
+      if(linkMode)return
       deferred=false
       const value=input.value.trim(),q=norm(value)
       // A late count, preview or spelling fix changes presentation only.
@@ -1002,7 +1337,7 @@
       customize.hidden=!plans.length
       if(q){
         const intent=decision(value,plans)
-        const promote=plans.length&&(typed?.matches===0||intent!=='literal'||!!plans[0].review)
+        const promote=plans.length&&(typed?.matches===0&&!plans[0].companyVersion||intent!=='literal'||!!plans[0].review)
         menu.promoted=!!promote
         if(promote){
           heading.textContent=plans[0].review?'Review filters':intent==='open'||plans.length===1?'Suggested search':'Choose a search'
@@ -1023,6 +1358,10 @@
         if(fix)option({type:'text',name:'Did you mean “'+fix.name+'”?',run:true},()=>apply(fix.next),'Keep your other filters',fix.matches)
         row.classList.toggle('literalEmpty',!!promote)
         if(!promote)for(const [i,plan] of plans.entries())planOption(plan,value,i===0)
+        if(links&&typed?.matches===0&&!loading&&!list.length&&!titleOnly&&!fix&&!plans.length&&
+          EntitySearch.companyHint(value,lookup(q)))
+          option({type:'company',name:'Looking for a company?',run:true,button:'Add a company →'},
+            ()=>reviewLink(),'Add a company by sharing its website').classList.add('inviteChoice')
         if(suggestions.length)section('Suggested filters')
         const limit=typed?.cards.length?(dialog.classList.contains('compactSearch')?1:3):suggestions.length
         for(const e of suggestions.slice(0,limit))pick(e)
@@ -1078,9 +1417,10 @@
       const combined=list.length>new Set(list.map(e=>group(e.type))).size
       mode.hidden=!!plans.length
       mode.textContent=value?'Search now, or keep these keywords to add more filters.':combined?'Match any selected company, place or title within its group. Include every skill.':
-        list.length?'Add a filter to narrow your search. Choose another city or company to include both.':'Try “Data engineer in Madrid” or “Santander”'
+        list.length?'Add a filter to narrow your search. Choose another city or company to include both.':links?'Try “Data engineer in Madrid” or paste a company or job link.':'Try “Data engineer in Madrid” or “Santander”'
       if(value&&!loading)announce.textContent=choices.length+' options. Use arrow keys to select.'
       status.textContent=value?(typed?.review?'Review filters':typed?typed.matches?jobs(typed.matches):plans.length?'No matches as typed':'No matches':'Free text'):preview?(preview.matches?jobs(preview.matches):'No matching jobs'):'Counting jobs…'
+      reset.textContent='Clear all'
       reset.hidden=!list.length&&!value
       mapButton.hidden=!storyQuery(draft())
       submit.classList.toggle('primary',mapButton.hidden)
@@ -1095,14 +1435,14 @@
       clearDelay()
       clearTimeout(typingTimer)
       typingRequest?.abort()
-      typed=fix=null
+      typingPreview=typed=fix=null
     }
     // Debounce both paths together. Read at most one count source, after the
     // literal response. Homonymous places can share a single static file.
     async function countPlan(id,signal){
       const target=menu
       const current=()=>active()&&id===revision&&!signal.aborted&&target===menu
-      if(!typed||!target||target.checking||!current())return
+      if(!typed||!target||target.checking||target.plans[0]?.companyVersion||!current())return
       target.checking=true
       const value=input.value.trim()
       const plans=await candidateReadings(value,list,titleScope(value),signal,typed.matches,target.plans)
@@ -1140,7 +1480,7 @@
       if(/^(?:soy|trabajo como|vivo en|resido en|i am|i['’]m|i work as|i live in)\b/i.test(input.value.trim())&&
         !EntitySearch.phrase(input.value).review)return
       const current=typingRequest=new AbortController()
-      const valid=()=>active()&&revision===id&&!current.signal.aborted
+      const valid=()=>active()&&revision===id&&!current.signal.aborted&&unchanged()
       typingTimer=setTimeout(async()=>{
         if(!valid())return
         const target=filters(listNow)
@@ -1150,8 +1490,10 @@
         if(summary)summary.textContent='Searching…'
         try{
           // Reuse the exact response when pressing Enter or opening a card.
-          const result=await previewWords(input.value,target,current.signal)
+          typingPreview=previewWords(input.value,target,current.signal)
+          const result=await typingPreview
           if(!valid())return
+          typingPreview=null
           typed=result
           if(!frozen())render()
           else{
@@ -1171,7 +1513,9 @@
             }
           }
         }catch(error){
-          if(!valid()||submitting)return
+          if(!valid())return
+          typingPreview=null
+          if(submitting)return
           if(error.retryAt&&(!typed||!typed.matches&&canInterpret(input.value.trim()))){
             waitForRetry(error.retryAt)
           }else if(!typed){
@@ -1186,8 +1530,27 @@
     // Neighboring keystrokes often need the same pending dictionary download.
     function suggest(event){
       cancelSubmit()
-      const id=++revision,q=norm(input.value)
+      // Switching from New search to Refine keeps the same verified
+      // employer. Recount against the visible chips without rechecking
+      // its link. An edit, a new edition or a closed dialog discards it.
+      const prior=!event&&linkMode?.value===input.value&&linkMode.checked&&linkMode.company
+      const verified=prior&&prior.version===(mapConfig.newIndex?.version||mapConfig.version)?prior:null
+      stopLink()
+      const id=++revision,link=inspectLink(input.value)
       pointing=false
+      if(link){
+        stopTyping()
+        shardRequest?.abort()
+        menu=null
+        const paste=event?.inputType==='insertFromPaste'||event?.inputType==='insertFromDrop'||
+          event?.data?.length>1&&event.data.trim()===input.value.trim()
+        return startLink(link,paste,verified)
+      }
+      // Only a link can exceed the normal keyword limit. Keep a long
+      // block of pasted prose out of the dictionary and preview requests.
+      if(input.value.length>160)input.value=input.value.slice(0,160)
+      draftValue=input.value
+      const q=norm(input.value)
       // Ranking and dictionary lookup still start on this very event.
       // Enter cancels the timer and resolves the submitted text immediately.
       schedulePreview(id,q,previewDelay(event?.timeStamp,event?.inputType))
@@ -1195,7 +1558,9 @@
       const keys=groupsFor(input.value)
       const missing=[]
       for(const k of keys){
-        if(!loaded.has(k)){missing.push(k);continue}
+        // Recheck even cached keys after a possible switch. Refresh only
+        // suggestions so a late reply cannot cancel Enter or restart typing.
+        if(mapConfig.checkingIndex||!loaded.has(k)){missing.push(k);continue}
         const group=loaded.get(k)
         loaded.delete(k)
         loaded.set(k,group)
@@ -1226,7 +1591,7 @@
       syncMode()
       rail.replaceChildren(...chips(list,edit,remove))
       rail.hidden=!list.length
-      input.placeholder=list.length?'Add keywords or filters':'Job title, company or place'
+      input.placeholder=list.length?'Add keywords or filters':links?'Title, company, place or link':'Job title, company or place'
       input.setAttribute('aria-label',list.length?'Search within the displayed filters':'Search all jobs')
       input.focus({preventScroll:true})
       request?.abort()
@@ -1235,8 +1600,9 @@
       localCounts=null
       preview=list.length?null:full
       status.textContent=preview?jobs(preview.matches):'Counting jobs…'
-      suggest()
-      if(!preview){
+      suggest(openingEvent)
+      openingEvent=null
+      if(!preview&&!linkMode){
         if(target.city&&!target.drive&&cityControls.vicinity)target.radius||='0'
         mapData(target,current.signal).then(data=>{
           if(!active()||current.signal.aborted)return
@@ -1253,7 +1619,7 @@
             }).catch(()=>{})
           }
         }).catch(err=>{
-          if(!active()||current.signal.aborted)return
+          if(!active()||current.signal.aborted||linkMode)return
           status.textContent=err.message==='catalog-changed'?'Reload for the latest jobs':'Count unavailable'
         })
       }
@@ -1271,17 +1637,17 @@
       }else if(e.key==='Enter'){
         e.preventDefault()
         if(e.repeat)return
-        if(cursor>=0)choices[cursor].run()
-        else commit()
+        confirmChoice()
       }else if(e.key==='Backspace'&&!input.value&&list.length&&!e.repeat){
         e.preventDefault();remove(list.length-1)
       }
     }
+    if(!checkedIndex)checkIndex()
     if(editIndex>=0)edit(editIndex,!!start)
     else update()
-    return {submit:()=>commit(null,true)}
+    return {submit:(direct=true)=>commit(null,direct)}
   }
-  field.addEventListener('editfilters',()=>begin(field,'',-1,null,true))
+  field.addEventListener('editfilters',()=>begin(field,'',-1,{forceRefine:true}))
   const options=$('#heroOptions')
   options.hidden=false
   options.onclick=()=>begin($('#heroForm input'))
@@ -1297,32 +1663,47 @@
       const changed=input===field&&value&&value!==state.q
       if(input===roleEntry&&value===roleLabel||input===field&&value===state.q)
         return originalSubmit(e)
-      const send=()=>{
+      const send=(opts,direct=true)=>{
         if(dialog.open||value!==input.value.trim())return
         if(!full)return originalSubmit(e)
         if(input===roleEntry)restoreRole()
         else input.value=input===field?state.q:''
-        return begin(input,value,input===field&&activeCompany&&state.q?0:-1)?.submit()
+        return begin(input,value,input===field&&activeCompany&&state.q?0:-1,opts)?.submit(direct)
       }
-      if(!changed&&!hasQualifiers(value)&&!standaloneOrigin(value)){
+      if(value.length>160&&!inspectLink(value)){
+        e.preventDefault()
+        toast('Try up to 160 characters.')
+        return
+      }
+      if(!inspectLink(value)&&!changed&&!hasQualifiers(value)&&!standaloneOrigin(value)){
         const k=shard(norm(value))
+        // A native submit can bypass the dialog entirely. Only reuse a
+        // prefix already in the tab or the existing departure lookup.
+        if(form.id==='heroForm'&&full&&(loaded.has(k)||standaloneText(value))&&EntitySearch.companyQuery(value)){
+          e.preventDefault()
+          return send({},false)
+        }
         if(!standaloneText(value)||loaded.has(k)||!full)return originalSubmit(e)
         e.preventDefault()
         // Native Enter may arrive before the first input event. Only open
         // the dialog for an actual standalone origin on this path.
+        checkIndex()
         const controller=new AbortController()
         let timeout
         return Promise.race([readGroup(k,controller.signal),new Promise(done=>{timeout=setTimeout(done,1500)})])
           .catch(()=>{}).then(()=>{
             if(dialog.open||value!==input.value.trim())return
-            return standaloneOrigin(value)?send():originalSubmit(e)
+            return standaloneOrigin(value)?send({checkedIndex:true}):originalSubmit(e)
           }).finally(()=>{clearTimeout(timeout);controller.abort()})
       }
       e.preventDefault()
-      return !full&&initializing?initializing.then(send):send()
+      return !full&&initializing?initializing.then(()=>send()):send()
     }
     input.setAttribute('aria-haspopup','dialog')
-    input.addEventListener('pointerenter',()=>readGroup('seed').catch(()=>{}),{once:true})
+    if(mapConfig.companyLinks)input.maxLength=4096
+    // Pointer entry precedes the click and its edition check. Only a
+    // fixed edition can safely warm its embedded index URL on hover.
+    if(!mapConfig.checkAdditions)input.addEventListener('pointerenter',()=>readGroup('seed').catch(()=>{}),{once:true})
     if(form.id!=='find'){
       input.setAttribute('aria-describedby',options.id)
       // Let the lens and the padding open the same dialog with one tap.
@@ -1339,7 +1720,7 @@
       const q=input.value
       if(input===roleEntry)restoreRole()
       else input.value=input===field?state.q:''
-      begin(input,q,input===field&&activeCompany&&state.q?0:-1)
+      begin(input,q,input===field&&activeCompany&&state.q?0:-1,{openingEvent:e})
     })
   }
 })()

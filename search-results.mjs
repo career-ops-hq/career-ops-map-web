@@ -8,6 +8,13 @@ import {summaries} from './search-summary.mjs'
 import {lru} from './lru.mjs'
 
 const MiB=1024*1024
+// The catalog joins generated terms with AND. Keep quoted employer text
+// intact, including doubled quotes, even if it spells the entire filter.
+function withoutWeek(expr){
+  return expr.replace(/"[^"]*"|^tags:week(?: AND |$)| AND tags:week(?= AND |$)/g,
+    term=>term.startsWith('"')?term:'')
+}
+
 // The per-city counts are link counts. One opening can appear at multiple
 // offices. Read the covering (city,card) index without a DISTINCT sort in
 // SQLite, then sort the small typed array once and compact it in place.
@@ -26,9 +33,11 @@ export function nearbyCityIds(db,towns,links){
 }
 
 export function resultsIndex(db,columns,cityDB,coords,meta){
-  const {day,ages,seen,remote,start}=columns
+  const {day,ages,seen,remote,start,calendar}=columns
+  if(calendar)meta.recent=calendar.recent
   const geo=geography(columns,cityDB,coords)
-  const summary=summaries(columns,geo.markets,meta.built)
+  const summary=summaries(columns,geo.markets,meta.asOf??meta.built)
+  const end=meta.asOf?summary.end:Infinity
   const page=ranker(db,columns)
   const selections=lru(96,24*MiB),regions=lru(24,16*MiB),radii=lru(16,6*MiB)
   let world
@@ -54,23 +63,36 @@ export function resultsIndex(db,columns,cityDB,coords,meta){
     const key=JSON.stringify([expr,since,extra?.key])
     const hit=selections.get(key)
     if(hit)return hit
-    const set=matching(expr,extra,columns.spellings)
+    // Both FTS indexes describe the original week. After a UTC rollover,
+    // intersect the requested windows against actual publication days.
+    const terms=calendar&&expr.includes('tags:week')?withoutWeek(expr):expr
+    let age=terms===expr?extra?.age:Math.min(extra?.age||7,7)
+    const set=matching(terms,extra,columns.spellings)
     const area=geo.areaMask(extra)
     // A prepared country count and most country pages can use a market
     // total and its postings directly. Defer the dense array of all ids
     // (four bytes per job) until a query actually needs the whole range.
-    if(!set.sql&&!area&&!since&&!extra?.age&&!extra?.countries?.length){
+    if(!set.sql&&!area&&!since&&!age&&!extra?.countries?.length){
       return selections.put(key,{key,worldwide:true,facets:columns.worldFacets,get ids(){return allIds()}},0)
     }
     let ids
     if(!set.sql&&area&&!extra.regions.length)ids=cityIds(extra.cities)
     else{
-      ids=set.sql?Uint32Array.from(readIds(db,set)):allIds()
+      if(set.sql)ids=Uint32Array.from(readIds(db,set))
+      else if(meta.asOf&&(since||age)){
+        // A covering range avoids visiting unrelated postings. Restore
+        // rowid order in the typed array without a temporary SQLite sort.
+        const first=-(calendar?.offset??0)
+        const range=since?{sql:'select rowid from facts where seen>? and seen<=?',args:[since,end]}:
+          {sql:'select rowid from facts where day>=? and day<?',args:[first,first+age]}
+        ids=Uint32Array.from(readIds(db,range)).sort()
+        if(since)since=0
+        else age=0
+      }else ids=allIds()
       if(area)ids=geo.inArea(ids,area)
     }
-    if(since||extra?.age){
-      const age=extra?.age
-      ids=subset(ids,id=>(!since||seen[id]>since)&&(!age||(ages[day[id]]>=0&&ages[day[id]]<age)))
+    if(since||age){
+      ids=subset(ids,id=>(!since||seen[id]>since&&seen[id]<=end)&&(!age||(ages[day[id]]>=0&&ages[day[id]]<age)))
     }
     const selection={key,ids,area,countries:extra?.countries}
     return selections.put(key,selection,(ids===world?0:ids.byteLength)+(area?.byteLength||0))

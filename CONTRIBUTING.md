@@ -41,6 +41,8 @@ For changes to interaction or speed, also test in a browser. Record the browser,
 
 ## Data and deployment
 
+For changes to the intake or publication contract, update [ARCHITECTURE.md](ARCHITECTURE.md) and the affected runbook alongside a regression test. Describe how to verify and reverse the change. Use fictional sources in committed fixtures. Keep real inputs and operational evidence outside the repository.
+
 The [demo catalog generator](test/demo-catalog.mjs) is an executable example of the tables and asset relationships expected by the map. Add synthetic fixtures there when an example needs another city or search case. Avoid production records, credentials, personal information, artwork from employers and private reports in issues, pull requests and fixtures.
 
 The remaining commands support maintainers who run an independent catalog. `npm run test:catalog` expects a configured edition with real-world distributions. The ingestion and refresh tools accept a locally supplied registry publication and reviewed place and brand inputs. They require a separate edition and data files, including the operating country's reference table and a GeoNames cities archive. The source release omits the private inputs. Configure `MAP_CATALOG_ROOT`, `MAP_CATALOG_RECEIPT`, `MAP_CATALOG_PUBLICATIONS` and `MAP_CATALOG_SUMMARIES` for your own data source. Keep a working edition until the next one has passed validation.

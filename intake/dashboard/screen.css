@@ -1,0 +1,70 @@
+@font-face{font-family:Inter;src:url('/candidata/sans.woff2') format('woff2');font-style:normal;font-weight:100 900;font-display:swap}
+:root{
+  color-scheme:dark;--bg:#100f0e;--text:#faf7f0;--gold:#ffbf73;--line:#39342f;--dim:#b3ada3;--mint:#89e3bc;
+  --pad:clamp(16px,2.1vw,25px);background:var(--bg);color:var(--text);font:14px/1.48 Inter,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;font-synthesis:none
+}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,ol{margin:0}
+[hidden]{display:none!important}
+.wrap{width:min(1240px,100%);margin:auto;padding-inline:clamp(16px,4vw,48px)}
+header{border-bottom:1px solid var(--line);background:#151412}
+.bar,nav,h1,.preview-head,.query,.compare{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar,.preview-head{justify-content:space-between}
+.bar{min-height:74px;padding-block:12px}
+h1,h2,h3{letter-spacing:-.04em;font-weight:580;line-height:1.24}
+h1{font-size:21px;gap:5px}
+h1 img{margin-right:6px;border-radius:8px}
+h1 span,.context p,#feedback,li small{color:var(--dim)}
+nav{gap:18px}
+a{color:inherit;text-underline-offset:3px}
+a:is(:hover,:focus-visible){color:var(--gold)}
+nav a{font-size:13px;text-decoration:none;line-height:44px}
+@media(max-width:550px){nav{width:100%;justify-content:space-between;gap:4px 14px}#review{width:100%}}
+button,select{min-height:44px;font:inherit;font-weight:570;border-radius:24px;padding:0 16px;cursor:pointer}
+button{color:#281608;background:linear-gradient(180deg,#ffb062,#ff973b);border:0}
+button span{margin-left:4px}
+button:hover{filter:brightness(1.09)}
+button:disabled{opacity:.55;cursor:progress}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+#report>p{margin-top:32px}
+.context{margin:32px auto 44px;border-top:1px solid var(--line);padding-top:22px}
+.context h2{font-size:17px}
+.context p{max-width:90ch;margin-top:8px}
+#stamp,code{font:12px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+dialog{background:var(--bg);color:inherit;border:1px solid #625444;border-radius:22px;padding:0 var(--pad) var(--pad);width:min(620px,96%);max-height:88dvh;overscroll-behavior:contain;scroll-padding-top:80px}
+dialog::backdrop{background:#000b}
+html:has(dialog[open]){overflow:hidden}
+.preview-head{position:sticky;inset-block-start:0;background:var(--bg);padding-block:14px;margin-bottom:16px;border-bottom:1px solid var(--line);z-index:1}
+.preview-head h2{font-size:21px}
+#close{background:#272522;color:inherit;width:44px;padding:0;font-size:23px}
+label,h3{font-size:13px;color:var(--dim);letter-spacing:0;font-weight:480}
+.query{margin-top:6px}
+select{flex:1;min-width:0;background:#211e1b;color:inherit;border:1px solid #675b4d;font-size:16px}
+.compare{margin:18px 0 12px;padding:14px 18px;border:1px solid #304b41;background:#19211f;border-radius:14px;gap:10px 24px}
+.compare strong{display:block;color:var(--mint);font-size:26px;font-variant-numeric:tabular-nums}
+.compare a{color:var(--gold);margin-left:auto;line-height:44px}
+#rehearsal{margin-top:10px;border-block:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+#rehearsal summary{min-height:44px;padding:12px 0;font-size:14px;font-weight:570;color:var(--gold);cursor:pointer}
+#rehearsal :is(summary,caption) span{display:inline-block;max-width:100%;font-variant-numeric:tabular-nums}
+#rehearsal p{margin-bottom:12px;color:var(--dim);text-wrap:pretty}
+#rehearsal table{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-bottom:12px}
+#rehearsal caption{text-align:left;margin-bottom:4px}
+#rehearsal :is(th,td){text-align:right;padding:4px 0 4px 6px;border-bottom:1px solid var(--line)}
+#rehearsal :is(caption,td,span){text-wrap:balance}
+#rehearsal th{font-weight:480}
+#rehearsal th:first-child{width:46%;text-align:left;padding-left:0}
+#rehearsal thead th{color:var(--dim);font-size:12px}
+#jobs{padding:0;list-style:none}
+#jobs li{padding-block:14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#jobs small,#jobs code{display:block;font-size:12px;margin-top:3px}
+#jobs code{color:var(--gold)}
+#feedback{font-size:13px}
+@media(max-width:570px){
+  nav{width:100%;justify-content:space-between;gap:8px}
+  nav a,nav button{font-size:13px}
+  nav button{padding-inline:13px}
+  .query>*{flex-basis:100%}
+  .compare{gap:10px 18px}
+  .preview-head h2{font-size:19px}
+}

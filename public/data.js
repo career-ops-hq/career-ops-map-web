@@ -152,6 +152,9 @@ async function readJSON(path,signal,confirmed=false){
     if(dynamic&&!signal?.aborted&&error.name!=='AbortError')mapHealth('busy')
     throw error
   }
+  // A transport may finish after the final reader left. Its response must
+  // not set a cooldown or a health indicator for the next search.
+  if(signal?.aborted)throw signal.reason
   if(path==='/map-country.json'&&res.ok){
     const value=res.headers?.get?.('X-Map-Stars')
     if(value&&/^\d{2,6}(?:\.\d)?K$/.test(value)){
@@ -172,6 +175,7 @@ async function readJSON(path,signal,confirmed=false){
   if(dynamic&&res.status>=500)mapHealth('busy')
   if(!res.ok)throw Error('Map unavailable')
   const data=await res.json()
+  if(signal?.aborted)throw signal.reason
   if(dynamic)mapHealth('ready')
   return data
 }
@@ -230,8 +234,25 @@ async function expandCounts(data,signal){
 
 // Resolve employer seeds, embedded examples and tab hits before using the network.
 // The canonical key also identifies a static example or a pending read.
-async function mapData(filters,signal,confirmed=false){
+async function mapData(filters,signal,confirmed=false,story=false){
   if(signal?.aborted)throw signal.reason
+  // Even an embedded or cached result cannot rebind a numeric posting ID.
+  if(filters.job&&mapConfig.version&&filters.v!==mapConfig.version)throw Error('catalog-changed')
+  // A stale saved query or an autofill event can bypass the search UI.
+  // Never send a web address to the keyword endpoint or its cache.
+  if(filters.q&&mapConfig.companyLinks?.inspect(filters.q))throw Error('Use a company link')
+  // A newer dictionary can preview a result before its full map opens.
+  // The hero closes the dialog before asking for the story. Keep its world,
+  // places and pulse requests off the previous edition's compact indexes.
+  if(mapConfig.checkingIndex){
+    await mapConfig.checkingIndex
+    if(signal?.aborted)throw signal.reason
+  }
+  if(mapConfig.newIndex&&!filters.job&&(story||String(filters.count)==='1'||document.querySelector('.entityDialog[open]'))){
+    const args=new URLSearchParams(mapKey(filters))
+    args.set('snapshot',mapConfig.newIndex.version)
+    return readJSON((mapConfig.api||'')+'/api/map?'+args,signal,confirmed)
+  }
   if(filters.org&&orgHome(filters)&&orgCache.has(filters.org))return orgCache.get(filters.org).data
   const key=mapKey(filters)
   const cached=mapConfig.initial?.[key]||recentResult(key)

@@ -94,6 +94,12 @@ test('only non-media assets opt into external rewrite caching',()=>{
   const routes=fileURLToPath(new URL('../deploy/origin/routes.mjs',import.meta.url))
   const rules=JSON.parse(execFileSync(process.execPath,[routes,'https://transport.example.invalid']))
   const prefix='/map-assets/:file'
+  for(const path of ['/map','/map/companies','/map/company/:slug','/map-version.json']){
+    assert.deepEqual(rules.headers.filter(r=>r.source===path).flatMap(r=>r.headers),[
+      {key:'x-vercel-enable-rewrite-caching',value:'0'}
+    ])
+  }
+  for(const path of ['/map','/map/:path*','/map-version.json'])assert(rules.rewrites.some(r=>r.source===path))
   const assetRules=rules.headers.filter(r=>r.source.startsWith(prefix))
   // Match each generated file expression against typical production names.
   // A catch-all rule would enable the cache even if no-store was also set.

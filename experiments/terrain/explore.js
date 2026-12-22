@@ -8,7 +8,7 @@ function cityBadge(job,allowImage=true){
   badge.style.setProperty('--tone',/^#[\da-f]{6}$/i.test(accent)?accent:'#ffcf88')
   badge.append(node('bdi',name.split(/\s+/).slice(0,2).map(s=>Array.from(s)[0]).join('').toUpperCase()))
   const logo=companyTile(job)
-  if(allowImage&&/^\/map-(assets|icons)\//.test(logo||'')){
+  if(allowImage&&/^\/(?:map-(?:assets|icons)\/|map\/intake\/[a-f0-9]{24}\.webp$)/.test(logo||'')){
     const img=companyImage(34,job.brand?.inset)
     img.decoding='async'
     img.onload=()=>img.classList.add('loaded')
@@ -322,7 +322,7 @@ function cityDiscovery({layer,card,picker,jobCount}){
     if(!example)return
     const {logo,company,brand}=example
     let img=assets.get(logo)
-    if(!img&&/^\/map-(assets|icons)\//.test(logo||'')){
+    if(!img&&/^\/(?:map-(?:assets|icons)\/|map\/intake\/[a-f0-9]{24}\.webp$)/.test(logo||'')){
       img=new Image()
       img.decoding='async'
       img.onload=()=>{if(assets.get(logo)===img)refresh?.()}

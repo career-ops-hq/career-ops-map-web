@@ -69,6 +69,9 @@ export function searchService(indexBytes,size=Number(process.env.MAP_SEARCH_WORK
     }
   }
   const workers=new Set(),waiting=[]
+  const selected=mapEdition()
+  const root=selected.manifest?.intake&&(selected.release?.root??process.env.MAP_PRIVATE_EDITION_ROOT)
+  if(selected.manifest?.intake&&!root)throw Error('Missing supplemental edition root')
   // With one prepared worker transfer ownership instead of duplicating
   // 40+ MB in each isolate. A larger pool shares immutable typed arrays.
   const columns=size===1&&indexBytes?null:sharedColumns(indexBytes?decodeColumns(indexBytes(),meta):searchColumns())
@@ -107,9 +110,11 @@ export function searchService(indexBytes,size=Number(process.env.MAP_SEARCH_WORK
     const bytes=columns?null:indexBytes()
     const payload=columns||decodeColumns(bytes,meta)
     const worker=new Worker(new URL('./search-worker.mjs',import.meta.url),{
-      // The worker needs only a feature flag. Never pass the process
-      // environment (or even the private preview directory) through.
-      env:{MAP_EDITION:mapEdition().id,...((process.env.MAP_SITE_ORIGIN?
+      // Only the selected immutable edition and the sample flag cross this
+      // boundary. Never inherit provider credentials or the full environment.
+      env:{MAP_EDITION:selected.id,
+        ...(root?{MAP_PRIVATE_EDITION_ROOT:root}:{}),
+        ...((process.env.MAP_SITE_ORIGIN?
         process.env.MAP_ATLAS_DIR&&process.env.MAP_ATLAS_ORIGIN:process.env.MAP_CONTEXT_DIR)?
         {MAP_CITY_SAMPLES:'1'}:{})},workerData:{columns:payload,cityOrder},execArgv:[],
       transferList:columns?[]:[payload.day.buffer]

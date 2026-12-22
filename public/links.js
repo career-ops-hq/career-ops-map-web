@@ -77,11 +77,11 @@ function mapKey(input){
   return out.toString()
 }
 // The landing, shared preview and desktop counter must quote the same
-// published total. Truncate in whole ten-thousands before scaling so an
-// edition close to a milestone never advertises it early.
+// published total. Round once in units of 10,000 postings so a half step
+// such as 2,445,000 is not rounded down by floating-point formatting.
 function postingCount(total,compact=false){
   if(total<1_000_000)return total.toLocaleString('en-US')
-  const millions=Math.floor(total/10_000)/100
+  const millions=(Math.round(total/10_000)/100).toFixed(2)
   return millions+(compact?'M':' million')
 }
 // Format the number of matches, including zero, identically in explorer

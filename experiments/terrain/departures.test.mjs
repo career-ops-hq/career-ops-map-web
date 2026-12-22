@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {makeMenu,departureIndex} from './departures.mjs'
 import {distanceKm} from '../../search-geography.mjs'
 
@@ -47,4 +50,62 @@ test('a stale menu, colliding slug or ambiguous budget cannot silently select an
   assert.equal(updated.place(4),undefined)
   assert.equal(updated.slug('from-4'),rows[0])
   assert(!updated.entries.some(e=>e.value==='4'))
+})
+
+test('only an explicitly certified primary menu can cross editions, with both routing dates intact',()=>{
+  const menu=make(),before=structuredClone(menu)
+  const child={...config,version:'child',primaryVersion:'v'}
+  const index=departureIndex(menu,child)
+  assert.deepEqual(index.entries,departureIndex(menu,config).entries)
+  assert.deepEqual(menu,before)
+  for(const primaryVersion of [undefined,null,'','other','v2',['v']])
+    assert.throws(()=>departureIndex(menu,{...child,primaryVersion}),/Wrong commute menu edition/)
+  for(const invalid of [{version:'sibling'},{version:undefined},{schema:2},{asOf:'stale'},
+    {extraAsOf:'stale'},{commute:[0]}])
+    assert.throws(()=>departureIndex({...menu,...invalid},child),/Wrong commute menu edition/)
+  assert.throws(()=>departureIndex(menu,{...child,extra:null}))
+  assert.throws(()=>departureIndex(menu,{...child,drives:null}))
+  assert.throws(()=>departureIndex(menu,{...child,version:undefined}))
+})
+
+test('loadDepartures promotes a city without assigning its former supplemental routes',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'map-menu-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const save=(file,data)=>{
+    const path=join(dir,file)
+    writeFileSync(path,JSON.stringify(data))
+    return path
+  }
+  save('index.json',{countries:['ES'],grids:{},path:'/map-urban/12345678/'})
+  const table={schema:1,country:'ES',asOf:drives.asOf}
+  const menu=make()
+  const env={MAP_SITE_ORIGIN:'',MAP_WORLD_DIR:'',MAP_CONTEXT_DIR:dir,
+    MAP_DRIVE_TIMES:save('main.json',{...table,rows:[[1,40,-3,[[2,45]]],[2,40.5,-3,[]]]}),
+    MAP_ORIGIN_DRIVES:save('extra.json',{...table,rows:[[1,40,-3,[]],
+      ...rows.slice(0,3).map(p=>[p.id,p.lat,p.lon,[[1,times.get(p.id)]]])]}),
+    MAP_COMMUTE_MENU:save('menu.json',menu)}
+  const previous=new Map(Object.keys(env).map(key=>[key,process.env[key]]))
+  t.after(()=>{
+    for(const [key,value] of previous){
+      if(value===undefined)delete process.env[key]
+      else process.env[key]=value
+    }
+  })
+  Object.assign(process.env,env)
+  const files=await import('./files.mjs?departure-test')
+  const promoted={...rows[0],slug:'fourth'}
+  const live={place:id=>id===4?promoted:cities.place(id),slug:key=>key==='fourth'?promoted:cities.slug(key)}
+  const index=files.loadDepartures(live,'child',{primaryVersion:'v'})
+  assert.equal(index.place(4),undefined)
+  assert.equal(index.entries.some(e=>e.value==='4'),false)
+  assert.equal(index.slug('from-4'),promoted)
+  assert.equal(index.slug('fourth'),promoted)
+  assert.deepEqual([...index.commute],[1])
+  assert.equal(files.drivingFor(promoted).from(promoted,live.place),undefined)
+  const remaining=index.slug('from-5')
+  assert.equal(files.drivingFor(remaining).from(remaining,live.place).get(1),35)
+  assert.equal(index.entries.find(e=>e.value==='7').radius,'25')
+  assert.equal(files.loadDepartures(live,'child'),null)
+  assert.equal(files.loadDepartures(live,'child',{primaryVersion:'other'}),null)
+  assert.equal(readFileSync(env.MAP_COMMUTE_MENU,'utf8'),JSON.stringify(menu))
 })

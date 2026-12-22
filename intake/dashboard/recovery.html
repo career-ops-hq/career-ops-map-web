@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100f0e">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Recuperación de ofertas · career-ops Map</title>
+  <link rel="stylesheet" href="/recovery.css">
+  <script type="module" src="/recovery.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><span aria-hidden="true">CO</span>career-ops <span>/ Map</span></div>
+      <p class="private">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/></svg>
+        Panel privado
+      </p>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <h1>Recuperación de ofertas</h1>
+        <p id="status" role="status" aria-atomic="true" data-state="loading">
+          <span id="message">Consultando la primera muestra…</span>
+          <time id="observed" hidden></time>
+        </p>
+      </div>
+      <div class="actions">
+        <button id="refresh" type="button" aria-disabled="true">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/></svg>
+          <span>Actualizar</span>
+        </button>
+        <p>Cada 30 s con la página visible</p>
+      </div>
+    </div>
+    <noscript>Activa JavaScript para consultar las muestras.</noscript>
+    <div id="snapshot" hidden>
+      <section class="reading" aria-labelledby="reading-title">
+        <h2 id="reading-title">Lectura de portales</h2>
+        <dl class="counts">
+          <div><dt>Portales</dt><dd data-count="reading.boards"></dd></div>
+          <div><dt>Revisados de nuevo</dt><dd data-count="reading.rechecked"></dd></div>
+          <div><dt>Con resultados</dt><dd data-count="reading.withResults"></dd></div>
+        </dl>
+        <div class="references">
+          <h3>Referencias observadas</h3>
+          <p id="references"></p>
+          <p>En los portales con resultados</p>
+        </div>
+        <div class="distribution" aria-hidden="true" hidden>
+          <span class="back"></span><span class="unseen"></span><span class="retained"></span>
+        </div>
+        <dl class="rows breakdown">
+          <div class="back">
+            <dt>Recuperadas <span>Estaban el día anterior al fallo y vuelven a aparecer.</span></dt>
+            <dd data-count="reading.back"></dd>
+          </div>
+          <div class="unseen">
+            <dt>Ausentes en los dos cierres previos <span>Su aparición no indica cuándo se publicaron.</span></dt>
+            <dd data-count="reading.newInBothCuts"></dd>
+          </div>
+          <div class="retained">
+            <dt>Conservadas <span>Ya figuraban en el último cierre.</span></dt>
+            <dd data-count="reading.retained"></dd>
+          </div>
+        </dl>
+        <p class="note">El recuento de portales no demuestra una recuperación completa. Estas lecturas no confirman altas oficiales.</p>
+      </section>
+      <section class="publication" aria-labelledby="publication-title">
+        <h2 id="publication-title">Publicación</h2>
+        <div id="comparison" hidden>
+          <p>Último contraste <time id="checked"></time></p>
+          <table aria-label="Ofertas probadas y recuperadas presentes en los catálogos públicos" aria-describedby="catalog-note">
+            <thead>
+              <tr><th scope="col">Catálogo</th><th scope="col">Map público</th><th scope="col">MCP oficial</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Edición UTC</th>
+                <td><time id="map-day"></time></td>
+                <td><time id="mcp-day"></time></td>
+              </tr>
+              <tr><th scope="row">Ofertas activas</th><td id="map-active"></td><td id="mcp-active"></td></tr>
+              <tr><th scope="row">Ensayo privado</th><td id="map-pilot"></td><td id="mcp-pilot"></td></tr>
+              <tr><th scope="row">Recuperadas</th><td id="map-back"></td><td id="mcp-back"></td></tr>
+            </tbody>
+          </table>
+          <p id="catalog-note">Se cotejan identificadores en cada catálogo. Los grupos pueden solaparse. No se deducen vías de alta ni consultas individuales.</p>
+          <p>Actualizar el panel no fuerza una consulta al servidor público.</p>
+        </div>
+        <dl class="rows">
+          <div id="official-summary">
+            <dt>Ofertas activas en el MCP oficial <span>Corte publicado el <time id="day"></time></span></dt>
+            <dd data-count="official.active"></dd>
+          </div>
+          <div><dt>Candidata de Map</dt><dd id="released"></dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="inbox-title">
+        <h2 id="inbox-title">Enlaces del buzón</h2>
+        <p>Una empresa puede tener varios enlaces.</p>
+        <dl class="counts">
+          <div><dt>Examinados</dt><dd data-count="intake.examined"></dd></div>
+          <div><dt>Aceptados</dt><dd data-count="intake.accepted"></dd></div>
+          <div><dt>Rechazados</dt><dd data-count="intake.rejected"></dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="batch-title">
+        <h2 id="batch-title">Primera entrega al registro</h2>
+        <dl class="rows">
+          <div><dt>Total de portales tras el cruce</dt><dd data-count="batch.total"></dd></div>
+          <div>
+            <dt>Portales que ya tenían una propuesta abierta en GitHub al hacer la entrega</dt>
+            <dd data-count="batch.pendingPR"></dd>
+          </div>
+          <div><dt>Portales de otras fuentes públicas</dt><dd data-count="batch.public"></dd></div>
+          <div><dt>Portales del buzón</dt><dd data-count="batch.inbox"></dd></div>
+        </dl>
+        <p id="inbox-admission" hidden>
+          <strong id="admitted-inbox"></strong> · Empresas del buzón ya en el registro.
+          Sus ofertas pueden tardar en aparecer en la búsqueda.
+        </p>
+      </section>
+      <section id="deliveries" aria-labelledby="deliveries-title" hidden>
+        <h2 id="deliveries-title">Tandas diarias al registro</h2>
+        <p class="latest-delivery">
+          <span>Última tanda · <time id="delivery-day"></time> UTC</span>
+          <strong id="delivery-size"></strong>
+          <strong id="delivery-state"></strong>
+        </p>
+        <div class="delivery-groups">
+          <div>
+            <h3 id="confirmed-title">Acumulado con acuse</h3>
+            <dl class="counts" aria-labelledby="confirmed-title">
+              <div><dt>Tandas confirmadas</dt><dd data-delivery="days"></dd></div>
+              <div><dt>Total de portales</dt><dd data-delivery="total"></dd></div>
+              <div><dt>Del buzón</dt><dd data-delivery="inbox"></dd></div>
+              <div><dt>Hallazgos públicos</dt><dd data-delivery="public"></dd></div>
+            </dl>
+          </div>
+          <div id="pending-deliveries" hidden>
+            <h3 id="pending-title">Pendientes de acuse</h3>
+            <dl class="counts" aria-labelledby="pending-title">
+              <div><dt>Tandas reservadas</dt><dd data-delivery="pendingDays"></dd></div>
+              <div><dt>Portales en reserva</dt><dd data-delivery="pending"></dd></div>
+            </dl>
+          </div>
+        </div>
+        <p>La última tanda ya está incluida en su grupo. El acuse no confirma la admisión de portales ni la publicación de ofertas.</p>
+      </section>
+      <section id="queue" aria-labelledby="queue-title" hidden>
+        <div>
+          <h2 id="queue-title">Cola de empresas candidatas</h2>
+          <dl class="rows">
+            <div><dt>Total tras el primer cruce</dt><dd data-queue="screened"></dd></div>
+            <div><dt>Ya enviadas o con intento previo</dt><dd data-queue="known"></dd></div>
+            <div><dt>En pausa</dt><dd data-queue="paused"></dd></div>
+            <div>
+              <dt>En revisión <span>Posibles agencias o cuentas dudosas.</span></dt>
+              <dd data-queue="review"></dd>
+            </div>
+            <div><dt>Aptas para proponer</dt><dd data-queue="eligible"></dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3>Borrador del <time id="queue-day"></time> UTC</h3>
+          <dl class="rows">
+            <div><dt>Aptas incluidas (máx. 200)</dt><dd data-queue="proposed"></dd></div>
+            <div><dt>Aptas que se aplazan</dt><dd data-queue="deferred"></dd></div>
+            <div><dt>Proveedores distintos del borrador</dt><dd data-queue="providers"></dd></div>
+          </dl>
+          <p>El borrador no confirma entregas al registro ni la publicación de ofertas.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

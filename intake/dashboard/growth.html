@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100f0e">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Crecimiento del catálogo · career-ops Map</title>
+  <link rel="icon" href="/favicon.png">
+  <link rel="stylesheet" href="/growth.css">
+  <script type="module" src="/growth.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><span aria-hidden="true">CO</span>career-ops <span>/ Map</span></div>
+      <p class="private">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/></svg>
+        Panel privado
+      </p>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <h1>Crecimiento del catálogo</h1>
+        <p id="status" role="status" aria-atomic="true" data-state="loading">
+          <span id="message">Consultando la primera muestra…</span>
+          <span id="observation" hidden><time id="observed"></time> · Hora de Madrid</span>
+        </p>
+      </div>
+      <button id="refresh" type="button" aria-disabled="true">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/></svg>
+        <span>Actualizar</span>
+      </button>
+    </div>
+    <noscript>Activa JavaScript para consultar el catálogo.</noscript>
+    <div id="snapshot" hidden>
+      <div class="overview">
+        <section class="goal" aria-labelledby="gap-title">
+          <h2 id="gap-title"></h2>
+          <p id="gap"></p>
+          <p class="target">Meta de <strong id="target"></strong> ofertas activas</p>
+          <p class="note" id="qualification"></p>
+        </section>
+        <section class="catalogs" aria-labelledby="public-title">
+          <div class="heading">
+            <h2 id="public-title">Buscadores</h2>
+            <p id="edition" class="tag"></p>
+          </div>
+          <div class="catalog">
+            <div>
+              <h3 id="mcp-title">MCP oficial</h3>
+              <time id="mcp-built"></time>
+            </div>
+            <dl aria-labelledby="mcp-title">
+              <div><dt>Ofertas activas</dt><dd id="mcp-listed"></dd></div>
+              <div><dt>Enlaces únicos</dt><dd id="mcp-unique"></dd></div>
+            </dl>
+          </div>
+          <div class="catalog">
+            <div>
+              <h3 id="map-title">Map público</h3>
+              <time id="map-built"></time>
+            </div>
+            <dl aria-labelledby="map-title">
+              <div><dt>Ofertas activas</dt><dd id="map-listed"></dd></div>
+              <div><dt>Enlaces únicos</dt><dd id="map-unique"></dd></div>
+            </dl>
+          </div>
+          <p class="note">Un mismo enlace puede corresponder a ofertas distintas.</p>
+        </section>
+      </div>
+      <div class="details">
+        <section class="changes" aria-labelledby="changes-title">
+          <h2 id="changes-title">Variación del MCP</h2>
+          <p class="note">Corte anterior del <time id="previous-built"></time> con <strong id="previous-listed"></strong> ofertas.</p>
+          <dl>
+            <div><dt>Saldo neto</dt><dd id="net"></dd></div>
+            <div><dt>Subidas</dt><dd id="gains"></dd></div>
+            <div><dt>Bajadas</dt><dd id="losses"></dd></div>
+          </dl>
+          <p class="note">Las subidas y bajadas suman cambios de volumen por fuente. No identifican altas ni bajas individuales.</p>
+        </section>
+        <section id="leads" aria-labelledby="leads-title" hidden>
+          <div class="heading">
+            <h2 id="leads-title">Pistas de directorios</h2>
+            <p class="tag">Sin confirmar</p>
+          </div>
+          <dl>
+            <div><dt>Enlaces examinados</dt><dd id="considered"></dd></div>
+            <div><dt>Enlaces candidatos tras el filtro inicial</dt><dd id="matched"></dd></div>
+            <div><dt>Posibles cuentas nuevas de Workday y Oracle</dt><dd id="new-accounts"></dd></div>
+            <div><dt>Pistas de otros sistemas pendientes de prueba</dt><dd id="pending-proof"></dd></div>
+          </dl>
+          <p class="note">Las pistas pendientes se revisan aparte de los candidatos. Ninguna de estas cifras se suma a las ofertas activas.</p>
+        </section>
+      </div>
+      <section class="systems" aria-labelledby="systems-title">
+        <h2 id="systems-title">Fuentes del MCP por sistema</h2>
+        <p class="top">Las 200 fuentes de mayor volumen reúnen <strong id="top200"></strong> ofertas ya incluidas en el MCP.</p>
+        <div id="breakdown">
+          <p id="explanation" class="note">Primero, los sistemas con más fuentes grandes (5.000 ofertas o más). P50 y P90 indican la mediana y el percentil 90 de ofertas por fuente.</p>
+          <table aria-labelledby="systems-title" aria-describedby="explanation">
+            <thead>
+              <tr>
+                <th scope="col">Sistema</th>
+                <th scope="col" aria-sort="descending">Fuentes grandes</th>
+                <th scope="col">Fuentes totales</th>
+                <th scope="col">Ofertas activas</th>
+                <th scope="col">Mediana (P50)</th>
+                <th scope="col">P90</th>
+              </tr>
+            </thead>
+            <tbody id="providers"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="note" hidden>Sin desglose por sistema en esta muestra.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

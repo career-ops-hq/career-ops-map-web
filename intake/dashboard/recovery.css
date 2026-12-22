@@ -1,0 +1,160 @@
+:root{
+  color-scheme:dark;--bg:#100f0e;--panel:#191816;--text:#faf7f0;--dim:#b3ada3;--line:#39342f;
+  --gold:#ffbf73;--mint:#89e3bc;--pad:clamp(1rem,2vw,1.5rem);
+  font:100%/1.45 Inter,system-ui,sans-serif;background:var(--bg);color:var(--text);
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,h3,p,dl,dd{margin:0}
+body{overflow-wrap:anywhere;font-size:.9375rem}
+.wrap{width:min(100%,78rem);margin-inline:auto;padding-inline:clamp(1rem,4vw,3rem)}
+header{background:#151412;border-bottom:1px solid var(--line)}
+.bar,.brand,.private,.intro,.actions,button{display:flex;align-items:center;gap:.5rem}
+.bar,.intro,.actions{flex-wrap:wrap;justify-content:space-between;gap:.75rem 1rem}
+.bar{min-height:4.25rem;padding-block:.75rem}
+.brand{font-size:1.28rem;font-weight:650;letter-spacing:-.05em;gap:.32rem}
+.brand span:first-child{
+  padding:.45rem .29rem;margin-right:.23rem;border-radius:.5rem;background:#ef791b;
+  font:1rem/1 Georgia,serif;color:#fff;letter-spacing:-.06em
+}
+.brand span:last-child{font-weight:500;color:var(--dim)}
+.private,.actions p,#status,dt span,section>p,.references p{font-size:.875rem;color:var(--dim)}
+svg{width:1.15rem;height:1.15rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.intro{margin:clamp(1.25rem,2.7vw,2rem) 0 1.35rem}
+h1,h2,h3{line-height:1.2;font-weight:610;letter-spacing:-.035em;text-wrap:balance}
+h1{font-size:clamp(1.65rem,3.2vw,2.35rem);letter-spacing:-.05em}
+h2{font-size:1.125rem}
+h3{font-size:1rem;letter-spacing:-.02em}
+#status{margin-top:.45rem}
+#status[data-state=stale] #message,#status[data-state=error] #message{color:var(--gold);font-weight:580}
+#observed{display:inline-block;color:var(--text);margin-left:.2rem;text-wrap:balance}
+.actions{flex-direction:column;align-items:flex-end;gap:.4rem}
+.actions p{font-size:.8125rem;text-wrap:balance}
+/* Reserve space for both button labels while an automatic refresh is in flight. */
+button{
+  min-height:2.75rem;width:9.75rem;max-width:100%;justify-content:center;padding:.6rem .5rem;
+  border:1px solid transparent;border-radius:2rem;color:#281608;background:linear-gradient(180deg,#ffb062,#ff973b);
+  font:inherit;font-weight:610;cursor:pointer;touch-action:manipulation
+}
+button[aria-disabled=true]{cursor:progress;background:#efb16d}
+button:hover:not([aria-disabled=true]){filter:brightness(1.1)}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+#snapshot{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1rem;padding-bottom:2rem}
+section{padding:var(--pad);background:var(--panel);border:1px solid var(--line);border-radius:1rem}
+section>p{margin-top:.4rem;text-wrap:pretty}
+.reading{grid-row:span 3;display:flex;flex-direction:column}
+.counts{display:flex;flex-wrap:wrap;gap:.8rem;margin-top:1rem}
+.counts>div{display:flex;flex:1 1 4rem;max-width:100%;flex-direction:column;justify-content:space-between;gap:.28rem}
+.counts dt{color:var(--dim);font-size:.875rem}
+dd{font-weight:590;font-size:1.125rem;line-height:1.25;letter-spacing:-.02em}
+.counts dd{font-size:clamp(1.25rem,2vw,1.6rem);overflow-wrap:break-word}
+.references{margin-top:1.35rem;padding-top:1.25rem;border-top:1px solid var(--line)}
+#references{font-size:clamp(2rem,4vw,2.875rem);color:var(--text);font-weight:600;letter-spacing:-.05em;line-height:1.22;margin:.25rem 0}
+#references.wide{font-size:clamp(1.125rem,6vw,1.9rem)}
+.back{--key:var(--mint)}
+.unseen{--key:var(--gold)}
+.retained{--key:#aaa7eb}
+.distribution{display:flex;height:.65rem;overflow:hidden;border-radius:1rem;margin-top:1rem}
+.distribution span{flex-basis:0;background:var(--key)}
+.rows{margin-top:.45rem}
+.rows>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem .8rem;padding:.65rem 0;border-bottom:1px solid var(--line)}
+.rows>div:last-child{padding-bottom:0;border-bottom:0}
+.rows dt{flex:1 1 9rem}
+dt span{display:block;margin-top:.18rem;font-weight:400}
+.rows dd{max-width:100%;margin-left:auto}
+.breakdown{flex:1;display:grid;align-content:space-evenly;margin-block:.6rem 1.1rem}
+.breakdown>div{padding-block:.95rem}
+.breakdown dt{position:relative;padding-left:1.15rem;font-weight:560}
+.breakdown dt::before{content:'';position:absolute;left:0;top:.42em;width:.6rem;height:.6rem;background:var(--key);border-radius:50%}
+.breakdown dd{font-size:1.35rem;color:var(--key)}
+.note{margin:0;border-top:1px solid var(--line);padding-top:1rem}
+#released{font-size:.875rem;letter-spacing:0;border-radius:1rem;background:#ffffff0b;padding:.38rem .72rem}
+#released[data-live=true]{color:var(--mint);background:#89e3bc12}
+#comparison{container-type:inline-size;border-bottom:1px solid var(--line);padding-bottom:.8rem}
+#comparison p{margin-top:.45rem;color:var(--dim);font-size:.875rem;text-wrap:pretty}
+#comparison p:first-child{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.55rem}
+#checked{display:inline-block;min-width:min(100%,17em);max-width:100%;color:var(--text);text-wrap:balance}
+#comparison:not([hidden])+.rows #released{min-width:min(100%,10.5rem);text-align:center}
+/* Keep the editions aligned when a refresh changes the number of digits. */
+#comparison table{width:100%;table-layout:fixed;border-collapse:collapse;margin-block:.6rem;font-size:.875rem;line-height:1.35}
+#comparison th,#comparison td{padding:.3rem .18rem;text-align:center;text-wrap:balance;font-weight:580}
+#comparison th:first-child{width:36%;padding-left:0;text-align:left}
+#comparison thead th+th{padding-inline:.44rem}
+#comparison tbody tr{border-top:1px solid var(--line)}
+#comparison tbody th{color:var(--dim);font-weight:450}
+#comparison td time{font-weight:450}
+#deliveries{grid-column:1/-1;padding-inline:min(var(--pad),5vw)}
+.latest-delivery{display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem .6rem}
+.latest-delivery strong{color:var(--text);font-weight:600}
+#delivery-state,#pending-title{color:var(--gold)}
+#delivery-state[data-confirmed]{color:var(--mint)}
+.delivery-groups{
+  display:flex;flex-wrap:wrap;gap:1.2rem 2rem;border-top:1px solid var(--line);
+  margin-block:.85rem;padding-top:.85rem
+}
+.delivery-groups>div{display:flex;flex-direction:column;flex:2 1 32rem;min-width:0}
+#pending-deliveries{flex:1 1 16rem}
+.delivery-groups .counts{flex:1;margin-top:.65rem}
+.delivery-groups dd{max-width:100%}
+#queue{
+  grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));
+  gap:1.25rem clamp(1.5rem,5vw,4rem)
+}
+#queue h3{color:var(--gold);font-size:1.125rem}
+#queue .rows>div{padding-block:.45rem;row-gap:.2rem}
+#queue .rows>div:last-child{padding-bottom:0}
+#queue p{margin-top:1rem;color:var(--dim);font-size:.875rem;text-wrap:pretty}
+@media(max-width:55rem){
+  #snapshot{grid-template-columns:minmax(0,1fr);gap:.875rem}
+  .reading{grid-row:auto}
+  #observed{display:block;margin-left:0}
+}
+@media(max-width:42rem){
+  .intro{flex-direction:column;align-items:flex-start}
+  .actions{width:100%;flex-direction:row;align-items:center;justify-content:flex-start;gap:.6rem 1rem}
+  .actions p{flex:1 1 6rem}
+}
+@media(max-width:38rem){
+  .latest-delivery span{flex-basis:100%}
+}
+@media(29rem < width <= 38rem){
+  .delivery-groups .counts>div{flex-basis:40%}
+}
+/* Allow two lines for ratios in a narrow card, including the split view.
+   Table rows can still grow with larger type or unusually long counts. */
+@media(max-width:31rem),(min-width:55rem) and (max-width:70rem){
+  #comparison tbody tr:nth-last-child(-n+2){height:3.5em}
+}
+@media(max-width:29rem){
+  .bar{min-height:3.75rem;gap:.5rem}
+  .brand{font-size:1.06rem}
+  .private{font-size:.8125rem;gap:.32rem}
+  .counts{flex-direction:column;gap:.6rem}
+  .counts>div{flex:auto;flex-flow:row wrap;align-items:baseline;gap:.3rem .6rem}
+  .counts dd,.breakdown dd{font-size:1.125rem}
+  /* Let long labels and values grow downwards inside a single column. */
+  .delivery-groups .counts{flex:none;flex-wrap:nowrap}
+  .publication .rows>div{flex-direction:column}
+  .publication dt{flex:auto}
+  .publication dd{margin-left:0}
+  #comparison table{font-size:.8125rem}
+  .breakdown>div{padding-block:.8rem}
+}
+@media(max-width:25rem){
+  #comparison tbody tr:first-child{height:3.5em}
+  #comparison td time{display:inline-block;max-width:4.5em}
+}
+/* At large text sizes, give both catalogs the full row below its label. */
+@container (max-width:15rem){
+  #comparison table{width:calc(100% + .75rem);margin-inline:-.375rem}
+  #comparison tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
+  .publication #comparison tbody tr{height:auto}
+  #comparison th:first-child{grid-column:1/-1;width:auto;text-align:center;padding:.35rem 0 0}
+  #comparison thead th+th,#comparison td{padding-inline:.1em}
+  #comparison td time{max-width:100%}
+}
+@media(forced-colors:active){
+  .distribution{display:none}
+  #released,button{border:1px solid currentColor}
+}

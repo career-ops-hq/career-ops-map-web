@@ -13,6 +13,23 @@
     "metrics:open": "node usage-report.mjs --open",
     "prepare:map": "node prepare-map.mjs",
     "catalog": "node refresh-catalog.mjs",
+    "intake:prepare": "node intake/registry.mjs",
+    "intake:import": "node intake/import-leads.mjs",
+    "intake:publish": "node intake/publish.mjs",
+    "intake:refresh": "node intake/refresh.mjs",
+    "intake:corrections": "node intake/corrections.mjs",
+    "intake:check-replica": "node intake/check-replica.mjs",
+    "intake:consolidate": "node intake/consolidate.mjs",
+    "intake:sites": "node intake/posting-sites.mjs",
+    "intake:preview": "node intake/preview.mjs",
+    "intake:check": "node intake/check.mjs",
+    "intake:impact": "node intake/impact.mjs",
+    "intake:artwork": "node intake/refresh-artwork.mjs",
+    "intake:handoff": "node intake/handoff.mjs",
+    "intake:pending": "node intake/consumer.mjs",
+    "intake:triage": "node intake/triage.mjs",
+    "intake:review": "node intake/review.mjs",
+    "intake:resolve": "node intake/resolve.mjs",
     "test:search": "node --test test/search.test.mjs test/interpretation.test.mjs test/model.test.mjs",
     "test:story": "node --test experiments/story/closing.test.mjs experiments/story/comparison.test.mjs experiments/story/pulse.test.mjs experiments/performance/icons.test.mjs",
     "test:catalog": "node --test experiments/entities/*.test.mjs experiments/performance/service.test.mjs experiments/story/vicinity.test.mjs",
@@ -21,7 +38,8 @@
   "dependencies": {
     "@napi-rs/canvas": "1.2.1",
     "@vercel/blob": "2.9.0",
-    "jose": "6.3.1"
+    "jose": "6.3.1",
+    "parse5": "8.1.1"
   },
   "devDependencies": {
     "@open-pencil/html-engine": "^0.18.0",

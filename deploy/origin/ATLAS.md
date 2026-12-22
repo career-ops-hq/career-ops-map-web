@@ -181,11 +181,27 @@ Si la vinculación es correcta y se necesita descartar una caché defectuosa, se
 
 ## Actualización, coste y recuperación
 
-- Con la misma cartografía y los mismos centros conserva el host de Pages y su prefijo de contenido. Al cambiar las ofertas actualiza el índice del catálogo y regenera el menú de salidas si está activo. Verifica que el nuevo manifiesto geográfico conserve la misma huella antes de reutilizar la URL. Un menú cuyo formato o catálogo haya cambiado requiere un nuevo índice de aplicación.
+- Con la misma cartografía y los mismos centros conserva el host de Pages y su prefijo de contenido. Al cambiar las ofertas actualiza el índice del catálogo y regenera el menú de salidas si está activo. Verifica que el identificador de los archivos públicos siga siendo el mismo antes de reutilizar la URL. Un menú cuyo formato o catálogo haya cambiado requiere un nuevo índice de aplicación.
 - Para un centro nuevo o desplazado revisa los tiempos entrantes y salientes con la [reserva local](../../experiments/terrain/BUILD.md#when-a-town-gets-its-first-job). Conserva los cálculos no afectados. Cuando cambie el conjunto geográfico, usa un directorio completo y una nueva URL versionada. Comprueba las atribuciones si cambia alguna fuente.
 - El buscador ajusta las vistas previas al ritmo de escritura, aprovecha respuestas locales y mantiene el envío explícito. El origen revalida documentos y recursos cuando corresponde. No caches POST, direcciones personales ni resultados de texto libre en una caché compartida. La entrega estática opcional de la aplicación es independiente de la cartografía. Mide [peticiones y consumo](README.md#medir-el-resultado-sin-descargar-registros-individuales) antes y después en ventanas comparables. Un descenso en peticiones de vista previa no predice por sí solo la factura.
 - Si falta un bloque, comprueba el SHA-256, las cabeceras CORS, la política del sitio, el código HTTP y la compresión. Para recuperar contenido dañado restaura los mismos bytes verificados. Un cambio de bytes requiere una nueva versión. Si el incidente afecta a filtros o recuentos, vuelve al contenedor probado anterior con su edición y su origen estático. La [transición](TRANSITION.md) conserva recursos por huella cuando la edición del catálogo no cambia. Conserva también las URL antiguas de Pages mientras puedan seguir usándolas pestañas y enlaces.
 - Para servir la versión básica de forma independiente, elimina ambas variables del atlas y vuelve a compilar, comprobar y empaquetar. El servidor no necesita archivos externos de rutas para el filtrado por distancia.
+
+### Renovar las salidas al cambiar el catálogo
+
+Conserva una copia del atlas validado y los ficheros de nombres usados para `commute-menu.mjs`, incluidos los municipios que ya tienen ofertas. Antes de compilar el nuevo origen, desde la raíz, selecciona la edición cerrada y el origen HTTPS del atlas actual. El directorio de salida debe ser nuevo y su carpeta padre debe existir.
+
+```sh
+(
+  unset MAP_SITE_ORIGIN MAP_PRIVATE_EDITION_ROOT
+  export MAP_EDITION="$NEW_EDITION" MAP_ATLAS_ORIGIN="$EXISTING_ATLAS_ORIGIN"
+  node experiments/terrain/build/renew-menu.mjs "$OLD_RUNTIME" "$NEW_RUNTIME" "$NAMES"
+)
+```
+
+Si tienes varias listas de nombres añade sus rutas como argumentos. Solo funciona con un atlas que ya incluye menú y trayectos suplementarios. La herramienta verifica las redes y las fechas, contrasta los orígenes con las ciudades de la nueva edición y vuelve a abrir el resultado como lo hará el servidor. Un municipio que ahora tiene ofertas puede salir del menú y convertirse en destino de búsqueda. Revisa los totales y distingue las salidas con tiempo en coche de las que solo admiten distancia.
+
+El identificador de los mapas públicos y los archivos de tiempos se conservan. Cambian el menú, su huella y el manifiesto local que lo referencia. Apunta `MAP_ATLAS_DIR` al nuevo directorio para la compilación, comprueba los resultados y conserva el anterior para poder volver atrás. Este proceso se ejecuta una vez por cambio de catálogo cerrado, fuera de las consultas. Para añadir tiempos o corregir centros desplazados usa el proceso de reserva descrito arriba.
 
 ## Descarga y formato reutilizable
 

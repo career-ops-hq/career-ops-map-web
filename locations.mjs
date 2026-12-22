@@ -1,5 +1,6 @@
 // Shared geography for the map, URL resolver and poster renderer. A place id refers
 // to GeoNames. Only job rowids are edition-local.
+import {partsOf,byCard} from './search-parts.mjs'
 import {mapEdition} from './map-edition.mjs'
 import {readFileSync as read} from 'node:fs'
 import links from './public/links.js'
@@ -42,20 +43,29 @@ export function marketSlugs(db,previous=[],reserved=[]){
 
 // Attach the matching read-only city index to the catalog connection. The attached
 // schema supplies both display records and the city-to-card index.
-export function cityIndex(db,meta){
-  const selected=meta.version&&mapEdition()
-  db.prepare('attach ? as cities').run('file:'+(selected?selected.cities:'data/cities.sqlite')+'?mode=ro')
-  if(db.prepare('select built from cities.info').get().built!==meta.built)
-    throw Error('Run python3 cities.py for this catalog')
+export function cityIndex(db,meta,selected=meta.version&&mapEdition()){
+  const parts=partsOf(db)
+  for(const part of parts){
+    const files=part===db?selected:selected.supplement
+    part.prepare('attach ? as cities').run('file:'+(files?files.cities:'data/cities.sqlite')+'?mode=ro')
+    if(part.prepare('select built from cities.info').get().built!==meta.built)
+      throw Error('Run python3 cities.py for this catalog')
+  }
   // Use one stable object shape for place records in both the HTTP thread
   // and the search reader. The catalog order in the URL file is historical,
   // so it must not determine today's autocomplete ranking.
   const places=new Map()
   const names=selected?.manifest?new Map(JSON.parse(read(selected.slugs))):marketSlugs(db)
-  const rows=db.prepare('select id,country,name,region,lat,lon from cities.places')
-  rows.setReturnArrays(true)
-  for(const [id,country,name,region,lat,lon] of rows.iterate()){
-    places.set(id,{id,country,name,region,lat,lon,slug:names.get(id)})
+  if(selected?.supplement)for(const [id,slug] of JSON.parse(read(selected.supplement.slugs))){
+    if(names.has(id))throw Error('Attempted city URL replacement')
+    names.set(id,slug)
+  }
+  for(const part of parts){
+    const rows=part.prepare('select id,country,name,region,lat,lon from cities.places')
+    rows.setReturnArrays(true)
+    for(const [id,country,name,region,lat,lon] of rows.iterate()){
+      if(!places.has(id))places.set(id,{id,country,name,region,lat,lon,slug:names.get(id)})
+    }
   }
   // Compute this once at build time. Prepared origins and worker threads
   // reuse the ordered ids instead of grouping millions of links on startup.
@@ -71,6 +81,12 @@ export function cityIndex(db,meta){
     })
   }
   function rank(){
+    if(!ordered&&parts.length>1){
+      const counts=new Map()
+      for(const part of parts)for(const {city,n} of part.prepare('select city,count(*) n from cities.links group by city').iterate())
+        counts.set(city,(counts.get(city)??0)+n)
+      installOrder([...counts.keys()].sort((a,b)=>counts.get(b)-counts.get(a)||a-b))
+    }
     if(!ordered)installOrder(db.prepare('select city from cities.links group by city order by count(*) desc,city')
       .all().map(row=>row.city))
     return ordered
@@ -100,7 +116,7 @@ export function cityIndex(db,meta){
     }
     return hits
   }
-  const byID=db.prepare('select city from cities.links where card=?')
+  const byID=byCard(db,'select city from cities.links where card=?')
   return {
     installOrder,find,
     dictionary:()=>rank().slice(),

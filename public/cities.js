@@ -1568,6 +1568,9 @@ function cityMap(canvas,pick,still=false,earth,onWorld,neighbor){
         amount*=box.from!=null?box.from+(1-box.from)*fraction:fraction
       }
       box.alpha=opacityBefore*amount
+      // WebKit can keep a city name invisible if the first fillText was
+      // fully transparent. Keep its slot and fade clock, skip only the paint.
+      if(box.alpha<=0)continue
       g.globalAlpha=box.alpha
       drawCity(box,box.m===pointed||box.m.id===active?.id)
     }

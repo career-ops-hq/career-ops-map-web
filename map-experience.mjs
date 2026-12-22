@@ -40,7 +40,7 @@ export function storySources(published,{release=false}={}){
     extra[key]=examples
   }
   // The original remains on each job for its detail and company links.
-  const jobs=orbitDeck(published.logos)
+  const jobs=published.openings||orbitDeck(published.logos)
   // Load the active country's geography on demand. A change of city or
   // search within it can reuse the same immutable resource.
   const areas={}
@@ -88,6 +88,8 @@ export function previewTags(published,classic){
     return '<link rel="stylesheet" href="'+css+'"><script defer src="'+js+'"></script>'
   }
   const boot=published.asset('first-visit.js',read('experiments/story/first-visit.js'))
-  return {first:'<script defer src="'+boot+'"></script>',story:tags('story-trial',storySources(published)),
-    search:classic?'':'<meta name="entity-search" content="1">'+tags('search',searchSources(published))}
+  const story=tags('story-trial',storySources(published))
+  const search=classic?null:searchSources(published)
+  return {first:'<script defer src="'+boot+'"></script>',story,entityIndex:search?.manifest,
+    search:search?'<meta name="entity-search" content="1">'+tags('search',search):''}
 }

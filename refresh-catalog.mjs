@@ -9,28 +9,39 @@ import {createHash,randomUUID} from 'node:crypto'
 import {basename} from 'node:path'
 import {checkLocations} from './location-corrections.mjs'
 import {marketSlugs} from './locations.mjs'
-import {closedPublication,latestSummary,clonePublication,sha} from './catalog-source.mjs'
+import {closedPublication,latestSummary,clonePublication,publication,sha} from './catalog-source.mjs'
 import {editions,edition,indexes,pointer,review,revision} from './map-edition.mjs'
+import {confirmedCatalog} from './intake/mcp-status.mjs'
 
 const app=fileURLToPath(new URL('.',import.meta.url))
+
 // Only the operator's --official refresh contacts MCP. Web searches use
 // the selected local edition. A constant header distinguishes this reader
 // from the CLI without adding identifiers or changing the status URL.
 export async function officialCatalogDigest(request=fetch){
-  const res=await request('https://mcp.career-ops.org/status',{
-    headers:{'User-Agent':'career-ops-map/1.0 (+https://career-ops.org/map)'},
-    redirect:'error',signal:AbortSignal.timeout(12000)
-  }).catch(error=>{throw Error('No se pudo consultar /status. Se conserva la selección local. '+(error.cause?.code||error.message))})
-  assert(res.ok,'No se pudo confirmar la edición del MCP')
-  return (await res.json()).catalog?.digest
+  let res
+  try{
+    res=await request('https://mcp.career-ops.org/status',{
+      headers:{'User-Agent':'career-ops-map/1.0 (+https://career-ops.org/map)'},
+      redirect:'error',signal:AbortSignal.timeout(12000)
+    })
+  }catch{throw Error('No se pudo consultar /status. Se conserva la selección local.')}
+  const unconfirmed='No se pudo confirmar la edición del MCP'
+  if(res?.ok!==true)throw Error(unconfirmed)
+  try{return confirmedCatalog(await res.json()).digest}catch{throw Error(unconfirmed)}
 }
+
 async function sourceForUpdate(){
   if(import.meta.main&&process.argv.includes('--official'))
     return latestSummary(await officialCatalogDigest())
   return process.env.MAP_MCP_DIGEST!==undefined?latestSummary(process.env.MAP_MCP_DIGEST):closedPublication()
 }
 const registry=['approved.json','verified.json','identities.json']
-const fingerprint=()=>sha(JSON.stringify([revision,...registry.map(name=>sha(read(app+'data/logos/'+name)))]))
+// A correction to a place or a brand changes the map even if the upstream
+// postings are identical. Seal all inputs before reading and before promotion.
+const inputsForMap=[...registry.map(name=>'data/logos/'+name),'cities.py','data/places.mjs',
+  'data/countries.csv','data/geo/regions.txt','data/geo/cities1000.zip']
+const fingerprint=()=>sha(JSON.stringify([revision,...inputsForMap.map(name=>[name,sha(read(app+name))])]))
 const json=path=>JSON.parse(read(path))
 const run=(cwd,command,args,env={})=>execFileSync(command,args,{
   cwd,env:{...process.env,MAP_LOGO_LIMIT:'0',...env},stdio:'inherit'
@@ -58,7 +69,7 @@ function build(source){
     clonePublication(source,work+'/input')
     run(work,process.execPath,[app+'build.mjs',work+'/input','--joined'])
     run(work,'python3',['cities.py'])
-    assert.equal(fingerprint(),inputs,'El registro de marcas o la revisión ha cambiado')
+    assert.equal(fingerprint(),inputs,'Han cambiado las marcas, los datos geográficos o la revisión')
     assert.deepEqual(json(data+'logos/identities.json'),json(app+'data/logos/identities.json'),'No se crean identidades durante una actualización')
     renameSync(data+'logos/'+Date.parse(built)+'.sqlite',data+'brands.sqlite')
     write(work+'/build.json',JSON.stringify({built,hash,inputs,parent,source:basename(dir),
@@ -249,6 +260,71 @@ async function prepare(){
   await verify(id)
   console.log('Comprobada sin activar',id,edition(id).manifest.stats)
   console.log('npm run catalog -- activate '+id+(process.argv.includes('--official')?' --official':''))
+}
+
+// Build a local candidate without inventing KV or search publication receipts.
+// The caller supplies an isolated application tree whose pointer is still on
+// the approved parent. The normal activation path still needs real receipts.
+export async function rehearseCatalog(dir,expected){
+  const {index,hash}=publication(dir)
+  const bytes=read(dir+'/join-summary.json'),report=JSON.parse(bytes)
+  const parent=pointer().current
+  const prior=edition(parent).manifest
+  assert(report.kind==='map-local-candidate-v1'&&hash===expected&&report.candidate===hash)
+  assert(prior&&prior.hash===report.base&&index.totals.listed===prior.listed+report.joined.new_cards)
+  assert.equal(index.totals.sources,prior.boards+report.joined.new_sources)
+  return rehearse({dir,index,hash,summary:sha(bytes)},parent)
+}
+
+// Operator-only rehearsal in an isolated copy. A real collection cut has
+// removals as well as additions. Never synthesize an additive receipt or an
+// official publication to feed this rehearsal. The supervisor pins the plan,
+// rechecks the input files and supplies two independent build observations.
+async function validatedCollection(dir,evidence){
+  const {checkJoinedCut}=await import('./intake/join-gate.mjs')
+  const {order,plan,seal,digest,proof,replay}=evidence
+  const parent=pointer().current
+  assert.equal(edition(parent).manifest?.hash,plan.previous)
+  const {index,hash}=publication(dir)
+  const bytes=read(dir+'/join-summary.json')
+  const {sources,listed,not_listed,other_states}=index.totals
+  const header={digest:hash,sources,listed,cards:listed+not_listed+other_states,built:index.built_at}
+  const checked=checkJoinedCut({order,plan,seal,header,summary:JSON.parse(bytes)})
+  assert(checked.ready&&checked.fingerprint===proof&&proof===replay&&digest===hash,
+    'Incomplete or inconsistent collection rehearsal')
+  assert.equal(pointer().current,parent)
+  return {source:{dir,index,hash,summary:sha(bytes)},parent}
+}
+
+export async function rehearseJoinedCut(dir,evidence){
+  const {source,parent}=await validatedCollection(dir,evidence)
+  return rehearse(source,parent)
+}
+
+// Build a sibling, never advance the clock to make an older reading look
+// new. Preserve the normal publication, refresh and activation paths.
+export async function rehearseCarriedCut(dir,baseDir,evidence){
+  const {checkCarriedCut}=await import('./intake/carry-gate.mjs')
+  const {source,parent}=await validatedCollection(baseDir,evidence.collection)
+  const {index,hash}=publication(dir)
+  const bytes=read(dir+'/join-summary.json')
+  assert.equal(evidence.supplement.summary,source.summary)
+  checkCarriedCut(source,{index,hash},JSON.parse(bytes),evidence.supplement)
+  assert.equal(pointer().current,parent)
+  return rehearse({dir,index,hash,summary:sha(bytes)},parent)
+}
+
+async function rehearse(source,parent){
+  const {hash}=source
+  const id=key({hash,parent,inputs:fingerprint()})
+  if(!existsSync(editions+id+'/manifest.json')){
+    const work=build(source)
+    try{assert.equal(await finish(work),id)}
+    finally{rmSync(work,{recursive:true,force:true})}
+  }
+  await verify(id)
+  assert.equal(pointer().current,parent)
+  return id
 }
 
 // Activation and rollback share the verification path. Never flip the pointer solely

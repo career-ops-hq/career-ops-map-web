@@ -257,3 +257,25 @@
   #panel .entityFoot:has(.entityMap:not([hidden])) .keepKeywords{min-height:44px}
   #panel .entityFoot:has(.entityMap:not([hidden])) .entityStatus{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 }
+
+/* A pasted address has no keyword preview. Keep the keyboard and touch
+   controls in their usual positions while the local catalog is checked. */
+.linkChoice,.inviteChoice{border:1px solid var(--line);margin:0 6px 8px;min-height:68px;padding:12px}
+.linkChoice.primaryMatch{background:linear-gradient(112deg,#9ef6d715,#9ef6d704);border-color:#97ebca55}
+.linkChoice.primaryMatch .entityAdd,.linkChoice.primaryMatch .entityMark{color:#a7f1d7}
+.linkChoice .entityAdd,.inviteChoice .entityAdd{color:var(--gold)}
+.linkChoice.linkReview{background:linear-gradient(112deg,#ffbe6615,#ffbe6604);border-color:#ffbe6655}
+.linkChoice.linkReview .entityMark{background:#ffbe6612;width:40px;height:40px}
+.linkSearch .entityInput::-webkit-search-cancel-button{display:none}
+.linkChoice .entityBody bdi,.inviteChoice .entityBody bdi{white-space:normal;overflow-wrap:anywhere;line-height:1.28}
+.linkChoice .entityBody small,.inviteChoice .entityBody small{margin-top:4px;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+.linkChoice:is(.primaryMatch,.linkReview) .entityBody bdi{font-size:18px}
+.linkChoice.primaryMatch .entityMark{background:#9df2d20e;width:40px;height:40px}
+.linkChoice .entityMark img{background:#fff}
+.entityLinkNote{font:14px/1.55 var(--font);color:var(--muted);margin:12px;overflow-wrap:anywhere}
+.linkSearch .entityStatus{line-height:1.3}
+.linkSearch .entitySubmit[aria-busy=true]{cursor:progress}
+.entityInvite{border-top:1px solid var(--line);padding-top:18px;margin-top:12px}
+.entityInvite b,.entityInvite span{display:block;color:var(--ink);font:560 16px/1.4 var(--font)}
+.entityInvite span{font-size:14px;font-weight:400;color:var(--muted);margin:4px 0}
+.entityInvite button.textLink{min-height:44px;margin:0}

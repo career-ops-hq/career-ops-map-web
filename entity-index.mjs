@@ -71,6 +71,21 @@ function roleCounts(published,version,rows,seed){
 // Keep the derived dictionary separate from the immutable, verified edition.
 // It contains no job URLs or descriptions. Never rebuild it during typing.
 function dictionary(ed){
+  // Read the cached vocabulary for the main catalog. Only a small board
+  // index needs to be grouped on admission. An existing city's counts must
+  // increase without duplicating its chip or changing its canonical name.
+  if(ed.supplement){
+    const rows=dictionary(ed.primary)
+    const key=row=>row.type+'|'+(row.value??row.name.toLowerCase())
+    const existing=new Map(rows.map(row=>[key(row),row]))
+    for(const row of dictionary(ed.supplement)){
+      const prior=existing.get(key(row))
+      if(!prior)rows.push(row)
+      else if(row.type==='role')prior.weight+=row.weight
+      else prior.n+=row.n
+    }
+    return rows
+  }
   const revision=createHash('sha256').update(ed.id+ed.built).update(read(new URL(import.meta.url)))
     .update(read('experiments/entities/model.js'))
     .update(read('data/geo/regions.txt')).digest('hex').slice(0,24)
@@ -142,7 +157,7 @@ export function entityAssets(published,meta){
   const first=new Map()
   for(const entry of published.companies.entries.values()){
     const c=entry.profile
-    first.set(c.id,c.domain.split('.')[0])
+    if(c.domain)first.set(c.id,c.domain.split('.')[0])
   }
   const countries=published.initial[''].countries
   const langs=['es','fr','de','pt','it'].map(lang=>new Intl.DisplayNames(lang,{type:'region'}))
@@ -169,6 +184,8 @@ export function entityAssets(published,meta){
         if(c.total===row.n){row.type='org';row.value=c.id}
         row.logo=c.logo
         row.aliases=[...c.aliases,first.get(c.id)].filter(Boolean)
+      }else if(published.logos?.boardIcons?.has(row.name)){
+        row.logo=published.logos.boardIcons.get(row.name)
       }
     }
     // The seed covers frequent entries and a few representatives of each type. Index

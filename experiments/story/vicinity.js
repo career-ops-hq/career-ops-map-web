@@ -147,7 +147,7 @@
     badge.title=company+' · '+jobCount(n)
     badge.setAttribute('role','img')
     badge.setAttribute('aria-label',badge.title)
-    if(/^\/map-(assets|icons)\//.test(logo||'')){
+    if(/^\/(?:map-(?:assets|icons)\/|map\/intake\/[a-f0-9]{24}\.webp$)/.test(logo||'')){
       const img=companyImage(24,brand?.inset)
       img.onerror=()=>img.remove()
       img.src=logo

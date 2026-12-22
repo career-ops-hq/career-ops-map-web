@@ -2,7 +2,7 @@
 // versioned by snapshot, never by employer display name or posting hostname.
 import {companyIndex} from './company-index.mjs'
 import {DatabaseSync} from 'node:sqlite'
-import {createHash} from 'node:crypto'
+import {listedCards} from './catalog-source.mjs'
 import {readFileSync as read,renameSync,mkdirSync,existsSync} from 'node:fs'
 
 const root=process.argv[2]||process.env.MAP_CATALOG_ROOT||'data/publication'
@@ -26,11 +26,7 @@ let id=0
 // Follow the same listing filter and order as build.mjs. Only a matching publication
 // can use row numbers directly.
 for(const sh of index.shards){
-  const block=read(root+'/cards/'+sh.prefix+'.'+sh.sha256+'.ndjson')
-  if(createHash('sha256').update(block).digest('hex')!==sh.sha256)throw Error('Invalid shard')
-  for(const line of block.toString().trimEnd().split('\n')){
-    const c=JSON.parse(line)
-    if(c.listing.state!=='listed')continue
+  for(const c of listedCards(root,sh)){
     id++
     const board=c.source.ats+':'+c.source.board
     const raw=Object.hasOwn(overrides,board)?overrides[board]:c.employer?.website

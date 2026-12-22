@@ -4,7 +4,11 @@
 const deviceKey='career-ops.map.v1'
 const freshDevice=()=>({saved:[],country:'',recent:null})
 let device=freshDevice(),storageOK=true
-const catalogTime=()=>Math.floor(Date.parse(full.meta.built)/1000)
+const catalogTime=(meta=full.meta)=>Math.floor(Date.parse(catalogDate(meta))/1000)
+// A restored edition can be older than a visit. Validate the same unsigned
+// seconds as the catalog's first-seen column, independently of the page clock.
+const validTime=n=>Number.isInteger(n)&&n>0&&n<=0xffffffff
+const newMatches=row=>row.checked===catalogTime()&&row.seen<row.checked?row.newCount:undefined
 const savedLimit=16
 function persist(){
   try{localStorage.setItem(deviceKey,JSON.stringify(device));storageOK=true}
@@ -13,6 +17,7 @@ function persist(){
 const stableFilters=f=>({...parseFilters(f),offset:0,since:''})
 const searchId=f=>mapKey(stableFilters(f))
 const findSaved=f=>device.saved.find(e=>searchId(e.filters)===searchId(f))
+const recentSearch=key=>device.recent&&searchId(device.recent.filters)===key?device.recent:null
 const seenJobs=new Set(),distinctSearches=new Set()
 // Read the device state once. Count visits before any async job request so
 // early exits are included. Blocked storage cannot tell first visits apart.
@@ -29,7 +34,7 @@ function startPersonal(){
   try{
     const old=priorDevice
     priorDevice=null
-    const valid=e=>e&&e.filters&&typeof e.label==='string'&&Number.isInteger(e.seen)&&e.seen>0&&e.seen<=catalogTime()
+    const valid=e=>e&&e.filters&&!mapConfig.companyLinks?.inspect(e.filters.q)&&typeof e.label==='string'&&validTime(e.seen)
     if(old&&Array.isArray(old.saved)){
       device={...freshDevice(),...old,saved:old.saved.filter(valid).slice(0,savedLimit),recent:valid(old.recent)?old.recent:null}
       if(!mapConfig.codes.includes(device.country))device.country=''
@@ -57,14 +62,22 @@ function rememberSearch(f,data){
   if(!distinctSearches.has(key)&&distinctSearches.size===1)metric('second_search')
   distinctSearches.add(key)
   if(mapConfig.codes.includes(f.country))device.country=f.country
-  const row=findSaved(f)
-  const prior=row||(device.recent&&searchId(device.recent.filters)===key?device.recent:null)
-  const recent={filters:stableFilters(f),label:searchLabel(f,data),seen:catalogTime(),count:data.matches}
-  if(!f.since&&prior?.count!=null&&prior.seen<catalogTime())recent.delta=data.matches-prior.count
-  else recent.delta=prior?.delta
-  if(f.since)recent.count=prior?.count
-  if(row)Object.assign(row,recent,{newCount:0})
-  device.recent=recent
+  const row=findSaved(f),previous=recentSearch(key)
+  const seen=catalogTime(data.meta)
+  const search={filters:stableFilters(f),label:searchLabel(f,data),seen}
+  // Saved and recent visits can differ. Neither an older edition nor a
+  // window that skips unread arrivals can replace the respective baseline.
+  function visit(prior){
+    if(prior&&(seen<prior.seen||Number(f.since)>prior.seen))return
+    const count=f.since?prior?.count:data.matches
+    const delta=!f.since&&prior?.count!=null&&prior.seen<seen?data.matches-prior.count:prior?.delta
+    // A later alert remains reusable only if its starting point did not move.
+    const checked=prior?.seen===seen?prior.checked:undefined
+    return {...search,count,delta,checked,newCount:checked?prior.newCount:0}
+  }
+  device.recent=visit(previous||row)??previous??{...row}
+  const saved=row&&visit(row)
+  if(saved)Object.assign(row,saved)
   persist()
   updateWelcome()
 }
@@ -76,9 +89,9 @@ function updateWelcome(){
     const resume=action('Resume · '+recent.label,()=>resumeEntry(recent),'resumeEntry')
     resume.title=recent.label
     el.append(resume)
-    if(recent.seen<catalogTime())el.append(action((recent.newCount??'See')+' new',()=>resumeEntry(recent,true),'idea'))
+    if(recent.seen<catalogTime())el.append(action((newMatches(recent)??'See')+' new',()=>resumeEntry(recent,true),'idea'))
   }
-  const unseen=device.saved.filter(row=>row.alert&&row.newCount>0).length
+  const unseen=device.saved.filter(row=>row.alert&&newMatches(row)>0).length
   const title='Saved'+(unseen?' · '+unseen+' updated':device.saved.length?' ('+device.saved.length+')':'')
   el.append(action(title,openLibrary,'idea'))
   $('#library').textContent=unseen?'Saved •':'Saved'
@@ -99,6 +112,9 @@ function resumeEntry(row,onlyNew=false){
 function addSaved(filters,label,company=false,count){
   if(device.saved.length>=savedLimit){toast('Remove a saved search first. You can keep up to '+savedLimit+'.');return}
   const row={filters:stableFilters(filters),label,company,seen:catalogTime(),count,alert:false}
+  // Saving a resumed search during a rollback must retain its later visit.
+  const prior=recentSearch(mapKey(row.filters))
+  if(prior?.seen>row.seen){row.seen=prior.seen;row.count=prior.count}
   device.saved.unshift(row)
   persist();updateWelcome()
   metric(company?'company_followed':'search_saved')
@@ -151,10 +167,10 @@ function openLibrary(){
   for(const row of device.saved){
     const group=node('section','','savedRow')
     group.append(node('small',row.company?'Company':'Search'),node('h3',row.label))
-    if(row.delta!=null)group.append(node('p',(row.delta>0?'+':'')+fmt(row.delta)+' open postings since the previous check'))
+    if(row.delta!=null&&row.seen<=catalogTime())group.append(node('p',(row.delta>0?'+':'')+fmt(row.delta)+' open postings since the previous check'))
     const bar=node('div','','ideas')
     bar.append(action('Open →',()=>resumeEntry(row),'idea'))
-    if(row.seen<catalogTime())bar.append(action((row.newCount??'See')+' new',()=>resumeEntry(row,true),'idea'))
+    if(row.seen<catalogTime())bar.append(action((newMatches(row)??'See')+' new',()=>resumeEntry(row,true),'idea'))
     bar.append(alertToggle(row),action('Remove',()=>{removeSaved(row);openLibrary()},'idea'))
     group.append(bar);contents.append(group)
   }
@@ -198,15 +214,18 @@ async function checkUpdates(){
   if(checking)return
   checking=true
   try{
+    const now=catalogTime()
     const entries=[device.recent,...device.saved.filter(e=>e.alert)]
     for(const row of entries){
-      if(!row||row.seen>=catalogTime()||row.checked===catalogTime())continue
+      // The preview index can serve counts without the edition's timestamp.
+      if(mapConfig.newIndex)return
+      if(!row||row.seen>=now||validTime(row.checked)&&row.checked>=now)continue
       const since=row.seen
       try{
         const data=await mapData({...row.filters,since,count:1})
-        if(row.seen!==since||row!==device.recent&&!device.saved.includes(row))continue
+        if(mapConfig.newIndex||row.seen!==since||row!==device.recent&&!device.saved.includes(row))continue
         row.newCount=data.matches
-        row.checked=catalogTime()
+        row.checked=now
         persist();updateWelcome()
       }catch{} // A failed check remains retryable.
     }
@@ -218,15 +237,26 @@ document.addEventListener('visibilitychange',async()=>{
   if(document.hidden||!full||!device.recent&&!device.saved.length||Date.now()-versionChecked<300000)return
   versionChecked=Date.now()
   try{
-    const {version}=await readJSON('/map-version.json')
+    const current=mapConfig.reopenCatalog?await mapConfig.checkAdditions(true):await readJSON('/map-version.json')
+    if(!current)return
+    const {version}=current
     if(version!==mapConfig.version)$('#reloadCatalog').hidden=false
     else checkUpdates()
   }catch{}
 })
-$('#reloadCatalog').onclick=()=>location.reload()
+$('#reloadCatalog').onclick=()=>{
+  // A failed search still owns its attempted filters, even while the old
+  // result remains on screen. Otherwise reopen the current public view.
+  if(mapConfig.retryCatalog)return mapConfig.retryCatalog()
+  if(mapConfig.newIndex&&mapConfig.reopenCatalog&&!history.state?.detail&&!landing?.job){
+    if(mapConfig.reopenCatalog(mapConfig.newIndex.version,selected()?{...state,view}:null))return
+  }
+  location.reload()
+}
 
 function openedJob(card){
   metric('job_open')
+  if(card.community===true)mapConfig.companyLinks?.opened()
   if(selected()&&card.org&&card.org===state.org)metric('company_job_open')
   if(!seenJobs.size)metric('first_job_open')
   seenJobs.add(card.id)
@@ -290,17 +320,18 @@ function employerRow(container,button,name){
 async function renderTrends(box,snapshot){
   box.textContent='Loading recent arrivals…'
   try{
-    const {series,periods,employers,built}=await mapData({...state,insights:1})
+    const {series,periods,employers}=await mapData({...state,insights:1})
     if(last!==snapshot||!box.isConnected)return
+    const cutoff=catalogTime(snapshot.meta)
     box.replaceChildren(node('h3','New to the map'),node('p','Still-open matches by week first seen. Weeks end on the dates below.'))
     const range=node('div','','ideas')
     for(const [i,days] of [1,7,30].entries()){
-      const since=String(Math.max(Number(state.since),catalogTime()-86400*days))
+      const since=String(Math.max(Number(state.since),cutoff-86400*days))
       range.append(action((days===1?'24h':days+'d')+' · '+fmt(periods[i]),()=>load({since},true,{tab:'jobs'}),'idea'))
     }
     box.append(range)
     for(const [i,n] of series.entries()){
-      const end=new Date(Date.parse(built)-(3-i)*604800000)
+      const end=new Date(cutoff*1000-(3-i)*604800000)
       const bar=node('div','','trendBar')
       bar.style.setProperty('--width',n/Math.max(1,...series)*100+'%')
       bar.append(node('span',end.toLocaleDateString('en-GB',{month:'short',day:'numeric',timeZone:'UTC'})),node('b',fmt(n)))

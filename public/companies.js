@@ -65,12 +65,19 @@ function orgLink(c,label){
   return a
 }
 const orgLine=c=>fmt(c.total)+(c.total===1?' job':' jobs')+' · '+(c.markets?fmt(c.markets)+(c.markets===1?' market':' countries & territories'):'Countries not identified')+' · '+fmt(c.remote)+' marked remote'
+// Keep the full accessible name on headings and controls, including their action text.
+function companyCaption(el,name,format=n=>n){
+  const label=employerLabel(name)
+  el.textContent=format(label)
+  if(label!==name)el.setAttribute('aria-label',format(name))
+  return el
+}
 // Load the brief lazily. A slow response for a previous posting must not populate a
 // new dialog.
 function employerBrief(card,context){
   const filters=context.filters
   const section=node('details','','orgBrief')
-  const title=node('summary','About '+card.company)
+  const title=companyCaption(node('summary',''),card.company,n=>'About '+n)
   section.append(title)
   section.ontoggle=async()=>{
     if(!section.open||section.childElementCount>1)return
@@ -81,7 +88,7 @@ function employerBrief(card,context){
       const {profile:c}=await orgInfo(card.org)
       box.replaceChildren()
       const intro=node('div','','orgHeading')
-      intro.append(orgIcon(c),node('b',c.name))
+      intro.append(orgIcon(c),postingEmployer(node('b',c.name)))
       box.append(intro,node('p',orgLine(c)))
       if(c.group)box.append(node('p',groupNotice))
       const scoped=filters&&(filters.q||filters.entities||filters.country||filters.remote||filters.week||filters.from||filters.since)
@@ -95,7 +102,8 @@ function employerBrief(card,context){
       }
       if(c.bio)box.append(node('p',c.bio.split(/(?<=\.)\s/)[0],'briefBio'))
       const actions=node('div','','orgActions')
-      actions.append(orgLink(c,c.markets?'Explore '+c.name+' worldwide →':'See all jobs at '+c.name+' →'),external('Website ↗','https://'+c.domain))
+      actions.append(companyCaption(orgLink(c,''),c.name,n=>c.markets?'Explore '+n+' worldwide →':'See all jobs at '+n+' →'))
+      if(c.domain)actions.append(external('Website ↗','https://'+c.domain))
       box.append(actions)
     }catch{box.textContent='Company details unavailable. The original posting is still linked above.'}
   }
@@ -137,7 +145,7 @@ function companyHeader(bundle){
     more.append(compact)
   }
   const h=node('div','','orgHeading')
-  const name=node('h1',c.name)
+  const name=companyCaption(node('h1',''),c.name)
   name.tabIndex=-1
   h.append(orgIcon(c),name,followButton(c.name,c.id))
   const stats=node('div','','orgStats')
@@ -148,15 +156,17 @@ function companyHeader(bundle){
     stats.append(button)
   }
   stat(c.total,'Worldwide',{})
-  stat(c.markets,'Markets',{},'countries')
+  stat(c.markets,c.markets===1?'Market':'Markets',{},'countries')
   stat(c.remote,'Remote',{remote:'1'})
   if(c.group)more.append(node('p',groupNotice))
   if(c.bio){
     more.append(node('p',c.bio))
-    if(c.indexed)more.append(node('small','Company profile · '+date(c.indexed)))
+    if(c.fromWebsite&&c.domain)more.append(node('small','From '+c.domain))
+    else if(c.fromBoard)more.append(node('small','From the company’s careers page'))
+    else if(c.indexed)more.append(node('small','Company profile · '+date(c.indexed)))
   }
   if(c.roles.length){
-    more.append(node('h3','Common job titles'))
+    more.append(node('h3',c.community?'Open roles':'Common job titles'))
     for(const role of c.roles){
       const b=action('',()=>load({...orgFilters(c),q:role.title,scope:'title'},true,{tab:'jobs'}),'orgRole')
       b.append(node('span',role.title),node('b','→'))
@@ -164,9 +174,10 @@ function companyHeader(bundle){
     }
   }
   const links=node('div','','orgActions')
-  links.append(external('Website ↗','https://'+c.domain))
+  if(c.domain)links.append(external('Website ↗','https://'+c.domain))
   if(c.linkedin)links.append(external('LinkedIn ↗',c.linkedin))
-  more.append(links,node('p',fmt(c.total-c.unplaced)+' of '+fmt(c.total)+' postings have a country. Locations may overlap. Remote roles can have geographic restrictions.'))
+  if(links.childElementCount)more.append(links)
+  more.append(node('p',fmt(c.total-c.unplaced)+' of '+fmt(c.total)+' postings have a country. Locations may overlap. Remote roles can have geographic restrictions.'))
   for(const p of c.top){
     const b=action('',()=>load({...orgFilters(c),country:p.code},true,{tab:'jobs'}),'market')
     b.append(flagLabel(node('span',''),p.code,p.name),node('b',fmt(p.n)))
@@ -175,7 +186,7 @@ function companyHeader(bundle){
   if(c.unplaced)more.append(action(fmt(c.unplaced)+' without a country →',()=>load({...orgFilters(c),country:'XX'},true,{tab:'jobs'}),'textLink'))
   more.append(node('p',fmt(c.dated)+' postings have a publication date. '+fmt(c.old)+' are over a year old.'))
   more.append(companyPeers(c))
-  more.append(node('p','Map catalog · '+date(data.meta.built)))
+  more.append(node('p','Map catalog · '+catalogStamp(data.meta)))
   const buttons=node('div','','orgActions')
   buttons.append(more,action('Share company ↗',()=>sharePanel({filters:orgFilters(c),data,company:c,tab:'jobs'}),'textLink'),
     action('All employers →',leaveCompany,'textLink'))
@@ -184,7 +195,7 @@ function companyHeader(bundle){
   if(c.old>c.total/2)pane.append(node('p','Most postings here are over a year old. Check the original listing before applying.','dateAlert'))
   if(!orgHome(state)){
     // These are shortcuts to company-wide searches, not totals for the active filters.
-    more.querySelector('summary').after(node('h3','All jobs at '+c.name),stats)
+    more.querySelector('summary').after(companyCaption(node('h3',''),c.name,n=>'All jobs at '+n),stats)
     document.title=resultHeading(state,last.matches)+' | career-ops Map'
   }
 }
@@ -245,7 +256,12 @@ async function featuredCompanies(box){
       .sort((a,b)=>Math.log(b.total+1)*b.markets-Math.log(a.total+1)*a.markets)
     const all=node('a','Browse company directory →','textLink')
     all.href='/map/companies'
-    box.replaceChildren(node('h3','Explore companies'),...rows.slice(0,5).map(orgRow),all)
+    const links=node('div','','orgActions')
+    const add=node('a','Add a company →','textLink')
+    add.href='/map#add-company'
+    add.setAttribute('data-add-board','')
+    links.append(all,add)
+    box.replaceChildren(node('h3','Explore companies'),...rows.slice(0,5).map(orgRow),links)
   }catch{box.remove()}
 }
 // When a company has few matching jobs, offer explicit ways to broaden the search

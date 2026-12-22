@@ -15,4 +15,5 @@ COPY --from=unpack /out/map-bundle.sqlite /srv/map-bundle.sqlite
 COPY app/ ./
 ENV PORT=80 MAP_PUBLIC_CONTAINER=1 MAP_SITE_ORIGIN=__SITE__ MAP_API_ORIGIN=__SITE__ MAP_BUNDLE_FILE=/srv/map-bundle.sqlite MAP_CACHE_DIR=/tmp/career-ops-map MAP_EDITION=__EDITION__ MAP_LOGO_LIMIT=0 MAP_LIVE_STARS=1
 # __ATLAS__
-CMD ["node","server.mjs","--public-container"]
+# Without MAP_COMMUNITY_CHANNEL this boots the regular pinned Map directly.
+CMD ["node","community-origin.mjs","--public-container"]
