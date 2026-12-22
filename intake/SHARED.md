@@ -91,7 +91,7 @@ npm run intake:publish
 npm run intake:publish -- --apply
 ```
 
-The first command validates the candidate and warms a separate process without saving a release. The second saves an immutable object, reads it back and switches the signed pointer conditionally. Repeating the same bytes returns `current`. An interrupted write may leave an unreferenced object. Inspect the active release before retrying. An older or unrelated lineage must never displace a newer one. A reviewed artwork-only update to the same jobs needs `--refresh-assets` and the normal validation.
+The first command validates the candidate and warms a separate process without saving a release. The second saves an immutable object, reads it back and switches the signed pointer conditionally. Repeating the same bytes returns `current`. An interrupted write may leave an unreferenced object. Inspect the active release before retrying. An older or unrelated lineage must never displace a newer one. For reviewed artwork changes, use `--refresh-assets`. This mode applies the normal checks and requires an active release with the same supplement ID, listing count and source count, even for a dry run.
 
 For remote rehearsal select `MAP_COMMUNITY_CHANNEL=preview` and use an explicit `MAP_COMMUNITY_TOKEN` for the separate private release store instead of `MAP_COMMUNITY_DIR`. A live channel uses `production` and its own key, store and approved inbox. Live writes require both `--apply` and `--production`. A live dry run takes neither flag. The release guard rechecks provenance and admission policy before promotion. Remote activation requires independent authorization.
 

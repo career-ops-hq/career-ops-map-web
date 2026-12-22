@@ -44,12 +44,15 @@ async function active(reader,release,sequence,previous){
   return row
 }
 
-test('a dry run checks the candidate without saving bytes or changing the active release',async t=>{
+test('a dry run checks an append and an artwork refresh rejects it without writing',async t=>{
   const {writer,reader}=fixture(t)
   await publishBytes({...writer,...first})
   const before=await active(reader,first,1)
   const save=t.mock.method(writer.store,'save'),activate=t.mock.method(writer.store,'activate')
   const check=t.mock.fn()
+  for(const apply of [false,true]){
+    await assert.rejects(publishBytes({...writer,...second,refresh:true,apply,check}),stale)
+  }
   const plan=await publishBytes({...writer,...second,apply:false,check})
   assert.deepEqual(plan,{...header(second,2),status:'ready'})
   assert.equal(check.mock.callCount(),1)
@@ -60,10 +63,13 @@ test('a dry run checks the candidate without saving bytes or changing the active
   await assert.rejects(reader.store.load(space,plan.digest),/Object not found/)
 })
 
-test('the first dry run leaves an empty local depot untouched',async t=>{
+test('the first dry run and a rejected artwork refresh leave an empty local depot untouched',async t=>{
   const {writer,directory}=fixture(t)
   const before=readdirSync(directory,{recursive:true})
   const save=t.mock.method(writer.store,'save'),activate=t.mock.method(writer.store,'activate')
+  for(const apply of [false,true]){
+    await assert.rejects(publishBytes({...writer,...first,refresh:true,apply}),stale)
+  }
   const plan=await publishBytes({...writer,...first,apply:undefined})
   assert.deepEqual(plan,{...header(first,1),status:'ready'})
   assert.equal(writer.check.mock.callCount(),1)
@@ -97,7 +103,9 @@ test('only a verified read-back becomes visible and an identical retry keeps its
   assert.equal(activate.mock.callCount(),1)
   assert.equal(load.mock.callCount(),2)
   assert.equal(writer.check.mock.callCount(),1)
-  await assert.rejects(publishBytes({...writer,...first,listed:first.listed+1}),/Inconsistent release/)
+  for(const refresh of [false,true]){
+    await assert.rejects(publishBytes({...writer,...first,listed:first.listed+1,refresh}),/Inconsistent release/)
+  }
 })
 
 for(const operation of ['save','activate']){
@@ -229,6 +237,7 @@ test('replacing artwork requires explicit refresh and keeps the edition and coun
   }
   assert.deepEqual(await active(reader,first,1),before)
   const update={...writer,...artwork,refresh:true}
+  assert.deepEqual(await publishBytes({...update,apply:false}),{...header(artwork,2),status:'ready'})
   assert.deepEqual(await publishBytes(update),{...header(artwork,2),status:'published'})
   const refreshed=await active(reader,artwork,2,before.head)
   assert.notEqual(refreshed.etag,before.etag)

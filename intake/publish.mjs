@@ -111,18 +111,21 @@ export async function publishBytes({store,context,privateKey,bytes,id,listed,sou
   readHead(pointer,context,key)
   if(replace!==undefined&&(!prev||refresh||typeof replace!=='string'||!/^[a-f0-9]{24}$/.test(replace)))
     throw Error('Expected the published supplement to replace')
-  if(prev){
-    if(prev.digest===head.digest){
-      if(prev.id!==id||prev.listed!==listed||prev.sources!==sources)throw Error('Inconsistent release')
-      const saved=await store.load(space,prev.digest,{signal})
-      if(!saved.equals(bytes))throw Error('Invalid active release')
-      await check(saved,prev)
-      // Cold verification may outlive another publisher's activation.
-      const tip=await inspectHead({store,context,key,signal,previous:prev})
-      if(tip.etag!==current.etag)throw Object.assign(Error('Newer release already active'),{code:'PRECONDITION_FAILED'})
-      return {...prev,status:'current'}
-    }
-    const artwork=prev.id===id&&refresh&&prev.listed===listed&&prev.sources===sources
+  const sameEdition=prev&&prev.id===id&&prev.listed===listed&&prev.sources===sources
+  if(prev?.digest===head.digest){
+    if(!sameEdition)throw Error('Inconsistent release')
+    const saved=await store.load(space,prev.digest,{signal})
+    if(!saved.equals(bytes))throw Error('Invalid active release')
+    await check(saved,prev)
+    // Cold verification may outlive another publisher's activation.
+    const tip=await inspectHead({store,context,key,signal,previous:prev})
+    if(tip.etag!==current.etag)throw Object.assign(Error('Newer release already active'),{code:'PRECONDITION_FAILED'})
+    return {...prev,status:'current'}
+  }
+  if(refresh){
+    // Even a valid append would change the jobs in an artwork-only refresh.
+    if(!sameEdition)throw Error('Unrelated or stale community edition')
+  }else if(prev){
     // A decrease, a change in place or a rebuilt prefix requires a separate
     // operator decision tied to the exact public head. The signed link table
     // proves that this edition actually descends from that head.
@@ -130,7 +133,7 @@ export async function publishBytes({store,context,privateKey,bytes,id,listed,sou
     const amended=replace===prev.id&&id!==prev.id&&links?.some(parent)
     const appended=replace===undefined&&listed>prev.listed&&sources>prev.sources&&history.some(parent)&&
       (!links||links.some(parent))
-    if(!artwork&&!amended&&!appended)throw Error('Unrelated or stale community edition')
+    if(!amended&&!appended)throw Error('Unrelated or stale community edition')
   }
   if(!apply){
     await check(bytes,head)
