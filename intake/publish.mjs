@@ -2,6 +2,7 @@
 // edition with its independently verified registry handoff. This command
 // never fetches a board, purchases logos or advances another consumer's cursor.
 import {openBoardPolicy} from './registry-snapshot.mjs'
+import {withRetention} from './retained.mjs'
 import {createPrivateKey,createPublicKey,sign} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
@@ -178,7 +179,7 @@ async function checkOrigin(bytes,head,dir,env,signal){
     {signal,env:clean,timeout:60000,maxBuffer:16384})
 }
 
-export async function publish(env,{apply=false,production=false,refresh=false,replace,signal,beforeActivate}={}){
+export async function publish(env,{apply=false,production=false,refresh=false,replace,signal,beforeActivate,verifyRetained}={}){
   if(env.VERCEL||env.AWS_LAMBDA_FUNCTION_NAME||env.MAP_PUBLIC_CONTAINER||env.MAP_PRIVATE_EDITION_ROOT||
      !env.MAP_SITE_ORIGIN||env.MAP_SITE_ORIGIN!==env.MAP_API_ORIGIN||env.MAP_LOGO_LIMIT!=='0'||
      !env.MAP_COMMUNITY_SIGNING_FILE||!env.MAP_COMMUNITY_PUBLISHER||!env.MAP_REGISTRY_ROOT||
@@ -195,7 +196,7 @@ export async function publish(env,{apply=false,production=false,refresh=false,re
   if(!part)throw Error('No active community supplement')
   // A local rehearsal can have valid boards, artwork and a real registry
   // handoff. Only a production intake receipt may authorize its promotion.
-  const eligibility=await openBoardPolicy(env,{signal})
+  const eligibility=withRetention(await openBoardPolicy(env,{signal}),replace===undefined?verifyRetained:undefined)
   const confirmSources=async()=>{
     if(channel==='production')assertProductionIntake(directory,part.manifest.intake.sources,
       Date.parse(primary.built).toString(36)+'-'+part.version)

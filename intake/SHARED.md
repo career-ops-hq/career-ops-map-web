@@ -179,6 +179,12 @@ npm run --silent intake:corrections -- "$LAST_ACCEPTED_SUPPLEMENT"
 
 This checks both deliveries, intermediate readings and current source policy. It emits net `added`, `updated` and `removed` references and the target edition. Read the cards from the verified handoff for that edition. A missing checkpoint, changed owner, discontinuous reference, concurrent edition switch or mismatched base requires a new comparison or manual reconciliation. Each consumer acknowledges its own checkpoint after it processes the changes. This read-only command neither advances a cursor nor sends data to the registry or MCP.
 
+### When a published board joins the registry
+
+A board can reach the employer registry before its first official posting index is available. The private operator can keep the previously published Map cards visible during that gap. This requires an explicit `verifyRetained` callback passed to [the projection policy](retained.mjs) and the [publisher](publish.mjs). The default command still stops on a registered board.
+
+The operator must verify the pinned registry owner, domain, exact source and cards including their original dates, a sealed prior Map delivery and its independent publication receipt. It must recheck the evidence before signing. An ambiguous identity, altered posting, missing proof, stop request or ownership change stops the handoff. New collection, replacement and proposal processing keep their own admission checks. Only the official MCP reader can confirm that a posting has reached the public MCP.
+
 ## 4. Consolidate against a newer closed edition
 
 Consolidation takes an **already prepared, trusted, newer closed Map catalog**. It does not write into the canonical MCP database or rewrite the public base on each submission. The operator should run it with each new closed catalog and before approaching the pilot cap. Schedule and cadence are deployment decisions. No scheduler is installed here.

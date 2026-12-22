@@ -17,6 +17,7 @@ import {resolveReceiptCompany} from '../receipt-company.mjs'
 import {replicaProofBatch} from '../replica-proof.mjs'
 import {observeDeliveries} from '../observe-delivery.mjs'
 import {recheckPolicy} from '../consumer.mjs'
+import {recheckProjection} from '../retained.mjs'
 
 const fail=()=>{throw Error('Check the approved delivery and serving edition')}
 
@@ -46,6 +47,7 @@ export async function publishNext({cloud,plan,approved,directory,registryRoot,pr
     // renewal. The company worker can only confirm this exact inbox URL.
     const website=pair&&url!==board&&!direct?{board,resolve:signal=>resolveWebsite(url,{signal})}:null
     const policy=pair?{
+      [recheckProjection]:eligibility[recheckProjection],
       assertCurrent(){
         if(eligibility.assertCurrent()===false)fail()
         const row=approved.get(item.key)

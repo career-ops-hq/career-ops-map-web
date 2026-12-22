@@ -2,6 +2,7 @@
 // Consumers keep separate checkpoints. A ready file means the private files
 // work, never that a registry PR, public MCP update or text read succeeded.
 import {openBoardPolicy} from './registry-snapshot.mjs'
+import {recheckProjection} from './retained.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -40,7 +41,14 @@ export function unseenBoards(current,previous){
 }
 
 export async function recheckPolicy(root,readings,part,eligibility,signal){
-  await eligibility?.requireCandidates(readings,signal)
+  const projection=part.manifest.intake.replaces===undefined&&eligibility?.[recheckProjection]
+  return checkSources(root,readings,part,eligibility,signal,projection)
+}
+
+async function checkSources(root,readings,part,eligibility,signal,projection){
+  if(projection)await projection.call(eligibility,readings,part,signal)
+  else if(await eligibility?.requireCandidates(readings,signal)===false)
+    throw Error('A source now requires registry review')
   const load=name=>import(pathToFileURL(join(root,'catalog',name+'.mjs')))
   const [{buildReadList,checkStopList},{leftByOwner}]=await Promise.all([load('read-list'),load('registry-seed/gate')])
   const stopList=JSON.parse(await readFile(join(root,'catalog','stop-list.json')))
@@ -57,7 +65,8 @@ export async function recheckPolicy(root,readings,part,eligibility,signal){
     if(list.length!==1||list[0].key!==key||leftByOwner(row,{board_name:row.name,board_website:boundaries.get(key)},leaving))
       throw Error('A source now requires registry review')
   }
-  eligibility?.assertCurrent()
+  if(signal?.aborted)throw new DOMException('Projection check cancelled','AbortError')
+  if(eligibility?.assertCurrent()===false)throw Error('A source now requires registry review')
 }
 
 // A checkpoint is the last edition a downstream consumer *accepted*. Use
@@ -102,7 +111,8 @@ export async function pendingAdditions({directory,registryRoot,after,signal,elig
   const cursor={base,after:after||base,edition:id}
   // A checkpoint is a receipt, not permanent permission. Check the entire
   // active layer, including the accepted prefix and a no-change replay.
-  await recheckPolicy(registryRoot,current.readings,part,eligibility,signal)
+  // A prior Map publication cannot authorize another proposal or text task.
+  await checkSources(registryRoot,current.readings,part,eligibility,signal)
   if(!readings.length)return checked({...cursor,sources:0,postings:0})
   const result=await prepareHandoff({root:join(directory,'outbox','changes'),registryRoot,readings,signal})
   await verifyHandoff({dir:result.dir,registryRoot,readings,signal})
