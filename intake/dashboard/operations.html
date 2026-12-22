@@ -315,7 +315,7 @@
             <div><dt>En el MCP</dt><dd id="flow-mcp"></dd></div>
             <div><dt>Ofertas visibles</dt><dd id="flow-postings"></dd></div>
           </dl>
-          <p class="note" id="flow-overlap">Una página puede estar en varios estados. Tras la admisión, puede tardar en aparecer en el MCP.</p>
+          <p class="note" id="flow-overlap">Una página, varios estados posibles. El MCP puede tardar tras la admisión.</p>
         </div>
         <div id="flow-history" role="region" aria-labelledby="flow-changes" tabindex="0">
           <h3 id="flow-changes">Cambios recientes</h3>
@@ -344,8 +344,9 @@
             <p class="note">Incremento incluido · <span id="flow-release-added"></span></p>
             <p class="note flow-dates">
               <span>Generada <time id="flow-built"></time></span>
-              <span>Observada <time id="flow-observed"></time></span>
+              <span>Último cotejo conjunto <time id="flow-observed"></time></span>
             </p>
+            <p class="note">El flujo puede incluir altas más recientes.</p>
           </div>
           <div id="flow-handoff" role="group" aria-labelledby="flow-handoff-title" hidden>
             <h3 id="flow-handoff-title">Entrega de fuentes al registro</h3>
@@ -394,7 +395,7 @@
         <span class="flow-reason"></span>
       </span>
       <span class="flow-channel"></span>
-      <span class="flow-seconds"></span>
+      <span class="flow-seconds flow-figure"></span>
       <span class="flow-jobs"></span>
     </li>
   </template>

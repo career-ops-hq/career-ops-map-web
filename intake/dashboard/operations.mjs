@@ -224,14 +224,14 @@ function flowReading(value){
     if(!flowNumber(seconds)||!flowNumber(jobs))return
     // History is a moving window. Only Studio can identify the same
     // submission across polls, and v1 gives us no such evidence.
-    let label='',reason=''
+    let id=null,reason=''
     if(version>=2){
-      const {number:id,reason:code}=entry
+      id=entry.number
+      const code=entry.reason
       if(!flowNumber(id)||id===0||!flowReasons.has(code))return
-      label='Alta '+number(id)
       if(phase==='review'||phase==='excluded')reason=flowReasons.get(code)
     }
-    events.push({time,label,reason,channel:flowChannels.get(channel),phase:flowPhases.get(phase),seconds,jobs})
+    events.push({time,id,reason,channel,phase,seconds,jobs})
     previous=time
   }
   return {at,started,state,counts,events,release,handoff,recovery}
@@ -459,13 +459,35 @@ function coverageGroup(doc,name,{sources,jobs}){
   return group
 }
 
-function duration(seconds){
+function duration(seconds,gap=' '){
   if(seconds===null)return 'Sin dato'
   const parts=[],hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60)
-  if(hours)parts.push(number(hours)+' h')
-  if(minutes)parts.push(minutes+' min')
-  if(seconds%60||!seconds)parts.push(seconds%60+' s')
+  if(hours)parts.push(number(hours)+gap+'h')
+  if(minutes)parts.push(minutes+gap+'min')
+  if(seconds%60||!seconds)parts.push(seconds%60+gap+'s')
   return parts.join(' ')
+}
+
+// Keep each value with its unit when a long duration wraps on a phone.
+const flowAge=seconds=>duration(seconds,seconds<60?' ':'\u00a0')
+
+function flowDuration(events,index){
+  const end=events[index],total=flowAge(end.seconds)+' desde el alta'
+  if(end.id===null||(end.phase!=='mapped'&&end.phase!=='review'))return total
+  // Scan only this validated, newest-first window. Each step in the same
+  // attempt must agree on the submission time, even across a long wait.
+  for(let i=index+1;i<events.length;i++){
+    const step=events[i]
+    if(step.id!==end.id||step.channel!==end.channel)continue
+    const elapsed=end.seconds-step.seconds
+    if(end.time-step.time!==elapsed*1000)break
+    if(step.phase==='checking'){
+      if(elapsed>0&&elapsed<end.seconds)return flowAge(elapsed)+' desde comprobación · '+total
+      break
+    }
+    if(step.phase!=='branding'&&step.phase!=='publishing')break
+  }
+  return total
 }
 
 function trialStep(doc,{name,status,ms}){
@@ -755,11 +777,11 @@ function flowPanel(doc){
       const [at,step,channel,seconds,jobs]=row.children
       const [label,phase,reason]=step.children
       time(at,event.time)
-      change(label,event.label)
-      change(phase,event.phase)
+      change(label,event.id===null?'':'Alta '+number(event.id))
+      change(phase,flowPhases.get(event.phase))
       change(reason,event.reason)
-      change(channel,event.channel)
-      change(seconds,number(event.seconds)+' s desde el alta')
+      change(channel,flowChannels.get(event.channel))
+      change(seconds,flowDuration(events,index))
       change(jobs,quantity(event.jobs,'oferta','ofertas'))
       if(!row.parentNode)list.append(row)
     }

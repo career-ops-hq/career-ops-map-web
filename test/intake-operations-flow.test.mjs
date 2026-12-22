@@ -354,7 +354,8 @@ test('only exact, bounded, ordered operator data can be displayed',async t=>{
     ['Página recibida','Comprobando','Preparando la imagen','Publicando','En el mapa','Consolidada',
       'En revisión','Sin ofertas','Reintento','Excluida'])
   assert.match(rows[0].textContent,/Descubrimiento.*0 s desde el alta.*0 ofertas/s)
-  assert.match(rows[1].textContent,/Web.*1\.000\.000\.000 s desde el alta.*1 oferta\s*$/s)
+  // Keep the full billion seconds, including the remainder after hours and minutes.
+  assert.match(rows[1].textContent,/Web.*277\.777\sh 46\smin 40\ss desde el alta.*1 oferta\s*$/s)
   assert.match(rows[15].textContent,/18:10:25.*1\.000\.000\.000 ofertas/s)
   const invalid=[
     null,[],{}, {...sample,version:2},{...sample,version:'1'},{...sample,name:'private'},
@@ -376,6 +377,73 @@ test('only exact, bounded, ordered operator data can be displayed',async t=>{
     assert.ok(all('#flow-counts dd').every(n=>!n.textContent))
     assert.doesNotMatch(panel.outerHTML,/private/)
     assert.equal($('#status').dataset.state,'ready')
+  }
+})
+
+const timingText=node=>node.textContent.replaceAll('\u00a0',' ')
+
+test('flow v1 keeps short ages and shows exact minutes and hours without inferring an attempt',async t=>{
+  const {reply,all}=frame(t)
+  const recent=[13512,13476,3600,61,60,59,0].map((seconds,i)=>({
+    ...transition,seconds,at:instant(-36*i),phase:i===1?'checking':'mapped'
+  }))
+  await reply({...sample,recent})
+  assert.deepEqual(all('#flow-recent .flow-seconds').map(timingText),
+    ['3 h 45 min 12 s','3 h 44 min 36 s','1 h','1 min 1 s','1 min','59 s','0 s'].map(age=>age+' desde el alta'))
+})
+
+test('numbered flows time only the latest check for each interleaved submission and channel',async t=>{
+  const {$,all,doc,history,reply,advance,reports,requests,visits}=frame(t)
+  await reply(report,reports()[0])
+  const step=(number,phase,ago,seconds,channel='inbox')=>({
+    ...transition,at:instant(-ago),number,phase,seconds,channel,reason:'none'
+  })
+  const recent=[
+    step(32,'mapped',0,13512),step(7,'review',1,136),step(32,'review',2,96,'catalog'),
+    step(32,'publishing',4,13508),step(32,'checking',10,88,'catalog'),step(32,'branding',15,13497),
+    step(32,'checking',36,13476),step(32,'checking',40,13472),step(7,'checking',61,76)
+  ]
+  const times=()=>all('#flow-recent .flow-seconds').map(timingText)
+  for(const data of [{...sample,version:2},current,resumed]){
+    if(data.version!==2)await advance(5000)
+    await reply({...data,recent})
+    assert.deepEqual(times().slice(0,3),[
+      '36 s desde comprobación · 3 h 45 min 12 s desde el alta',
+      '1 min desde comprobación · 2 min 16 s desde el alta',
+      '8 s desde comprobación · 1 min 36 s desde el alta'
+    ])
+    assert.ok(times().slice(3).every(text=>!text.includes('comprobación')))
+  }
+  const first=$('#flow-recent li')
+  history.focus()
+  history.scrollTop=40
+  await advance(5000)
+  // The start has left the 16-row window, even though a previous poll saw it.
+  const cut=[recent[0],...Array.from({length:15},(_,i)=>step(i+1,'received',i+1,0))]
+  await reply({...resumed,at:instant(15),recent:cut})
+  assert.equal(times()[0],'3 h 45 min 12 s desde el alta')
+  assert.equal($('#flow-recent li'),first)
+  assert.equal(doc.activeElement,history)
+  assert.equal(history.scrollTop,40)
+  assert.deepEqual(visits,['studio'])
+  assert.deepEqual(requests.map(r=>r.path),['/status','/flow','/flow','/flow','/flow'])
+})
+
+test('a boundary or conflicting clocks suppress the attempt without hiding the total',async t=>{
+  const {$,reply,advance,panel}=frame(t)
+  const end={...current.recent[0],at:instant(0),seconds:120}
+  const middle={...end,at:instant(-5),seconds:115}
+  const check={...end,phase:'checking',at:instant(-36),seconds:84}
+  const gaps=[[],[{...check,number:33}],[{...check,channel:'catalog'}],
+    [{...check,seconds:121}],[{...check,seconds:85}],[{...check,seconds:0,at:instant(-120)}],
+    [{...check,seconds:120,at:end.at}],[{...check,at:instant(-6)},check],
+    [{...middle,phase:'publishing',seconds:50},check],
+    ...['received','mapped','consolidated','review','empty','retry','excluded'].map(phase=>[{...middle,phase},check])]
+  for(const [index,earlier] of gaps.entries()){
+    if(index)await advance(5000)
+    await reply({...resumed,at:instant(5*index),recent:[end,...earlier]})
+    assert.equal(panel.dataset.state,'listening')
+    assert.equal(timingText($('#flow-recent .flow-seconds')),'2 min desde el alta','case '+index)
   }
 })
 
@@ -467,6 +535,8 @@ test('flow v3 keeps public totals, Studio activity and source delivery on indepe
   assert.equal($('#flow-observed').dateTime,new Date(release.observed).toISOString())
   assert.match($('#flow-built').textContent,/20 dic.*18:10:32/)
   assert.match($('#flow-observed').textContent,/21 dic.*18:09:17/)
+  assert.match($('#flow-observed').parentElement.textContent,/Último cotejo conjunto .*18:09:17/)
+  assert.match($('#flow-release').textContent,/flujo.*puede incluir altas más recientes/)
   assert.equal($('#flow-handoff').closest('[hidden]'),null)
   assert.match($('#flow-handoff h3').textContent,/Entrega de fuentes al registro/)
   assert.equal($('#flow-handoff-state').textContent,'Lote enviado')
@@ -835,6 +905,29 @@ test('a longer Madrid date does not move the start time or history at midnight',
       return ['flow-started','flow-counts','flow-history'].map(id=>nodes.find(n=>n.attrs?.id===id).box)
     }
     assert.deepEqual(boxes(second),boxes(first))
+  }
+})
+
+for(const seconds of [13512,1e9])test('a late check stays in view on a phone after '+seconds+' s',async t=>{
+  const {$,reply}=frame(t)
+  const end={...current.recent[0],at:instant(-54),number:1e9,phase:'review',reason:'operator',seconds,jobs:1e9}
+  const other=Array.from({length:14},(_,i)=>({...current.recent[0],number:i+1,at:instant(-55-i)}))
+  const check={...end,at:instant(-90),phase:'checking',reason:'none',seconds:end.seconds-36}
+  // The start is just inside the window, under a two-line stale heartbeat warning.
+  await reply({...resumed,at:instant(-50),recent:[end,...other,check]})
+  assert.match(timingText($('.flow-seconds')),/^36 s desde comprobación · /)
+  const layout=await flowLayout(),body='<body><main class="wrap">'+$('#studio').outerHTML+'</main></body>'
+  for(const width of [320,375,1024,1025])for(const zoom of [100,200]){
+    const nodes=layout(body,width,zoom)
+    const [x,y,w]=nodes.find(n=>n.attrs?.id==='studio').box
+    const times=nodes.find(n=>n.attrs?.class?.split(' ').includes('flow-seconds')),row=nodes[times.parent]
+    for(const line of times.lines){
+      assert.ok(line.x>=x-1&&line.x+line.width<=x+w+1)
+      assert.doesNotMatch(line.runs.map(run=>run.text).join('').trim(),/^(h|min|s)\b/)
+    }
+    const bottom=row.box[1]+row.box[3]
+    assert.ok(times.box[1]+times.box[3]<=bottom)
+    if(width===320&&zoom===100)assert.ok(bottom-y+16<=568)
   }
 })
 
