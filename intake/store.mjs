@@ -126,8 +126,11 @@ export function openInbox(dir,{now=Date.now}={}){
   // Stop proposing domains once the kit allowance is exhausted.
   const reserveSearch=db.prepare('INSERT OR IGNORE INTO brand_search SELECT ?,? WHERE '+
     '(SELECT count(*) FROM brand_search)<? AND (SELECT count(*) FROM kit_spend)<?')
+  // A failed logo lookup may still have cost credits. Check its reservation
+  // in the insert so another connection cannot claim the domain in between.
   const reserveKit=db.prepare('INSERT OR IGNORE INTO kit_spend SELECT ?,? WHERE '+
-    '(SELECT count(*) FROM kit_spend)<? AND NOT EXISTS(SELECT 1 FROM kit WHERE domain=?)')
+    '(SELECT count(*) FROM kit_spend)<? AND NOT EXISTS(SELECT 1 FROM kit WHERE domain=?) '+
+    'AND NOT EXISTS(SELECT 1 FROM spend WHERE domain=?)')
   // Only an explicit non-billable "indexing" response releases one
   // follow-up. Consume it before making a request. Never assume a process
   // that died in flight failed to reach the provider.
@@ -315,7 +318,7 @@ export function openInbox(dir,{now=Date.now}={}){
         Number.isSafeInteger(kitLimit)&&kitLimit>0&&reserveSearch.run(brandKey,now(),limit,kitLimit).changes===1
     },
     reserveKit(domain,limit){
-      return Number.isSafeInteger(limit)&&limit>0&&reserveKit.run(domain,now(),limit,domain).changes===1
+      return Number.isSafeInteger(limit)&&limit>0&&reserveKit.run(domain,now(),limit,domain,domain).changes===1
     },
     deferKit({brandKey,domain,name,url},delay,round){
       if(!domain||!name||brandKey!=='board:'+sha(url)||!Number.isSafeInteger(delay)||delay<5000||

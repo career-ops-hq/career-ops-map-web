@@ -480,19 +480,26 @@ test('cancellation in flight keeps the reservation, discards the response and re
   assert.equal(events.filter(x=>x==='read').length,1)
 })
 
-test('a concurrent logo writer wins even between the kit check and its SQL insert',async t=>{
-  const {publish,artwork,store,calls}=fixture(t)
-  const {run}=StatementSync.prototype
-  let won
-  t.mock.method(StatementSync.prototype,'run',function(...values){
-    if(this.sourceSQL.includes('INTO kit_spend'))won=store.reserve(domain,1)
-    return run.apply(this,values)
+for(const mode of ['kit','logo']){
+  test('a competing reservation before the '+mode+' insert leaves its allowance intact',async t=>{
+    const {publish,artwork,store,calls,costs}=fixture(t)
+    const {run}=StatementSync.prototype
+    const kit=mode==='kit'
+    let won
+    t.mock.method(StatementSync.prototype,'run',function(...values){
+      // The publisher has already checked the other product on its own connection.
+      if(this.sourceSQL.includes(kit?'INTO kit_spend':'INTO spend ')){
+        won=kit?store.reserve(domain,1):store.reserveKit(domain,1)
+      }
+      return run.apply(this,values)
+    })
+    assert.equal((await publish(row,{artwork:{...artwork,mode}})).state,'publishing')
+    assert.equal(won,true)
+    assert.equal(calls.length,0)
+    assert.deepEqual(costs(),kit?[0,1,0,0]:[1,0,0,0])
+    assert.equal(store.hasKit(asSource(row)),false)
   })
-  assert.equal((await publish(row,{artwork})).state,'publishing')
-  assert.equal(won,true)
-  assert.equal(calls.length,0)
-  assert.equal(store.hasKit(asSource(row)),false)
-})
+}
 
 test('a duplicate posting in a prior supplement blocks the new board after identity but before spending',async t=>{
   const {publish,artwork,store,review,costs,calls}=fixture(t)

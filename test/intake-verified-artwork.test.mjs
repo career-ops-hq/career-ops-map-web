@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {createCanvas} from '@napi-rs/canvas'
 import {digest} from '../artifacts.mjs'
+import {companyArtwork} from '../intake/artwork.mjs'
 import {kitReader} from '../intake/company-kit.mjs'
 import {asSource} from '../intake/snapshot.mjs'
 import {openInbox} from '../intake/store.mjs'
@@ -58,7 +59,7 @@ function fixture(t){
         return request(target,init)
       }})
   }
-  return {run,calls,inbox,inspect,costs,read}
+  return {directory,run,calls,inbox,inspect,costs,read}
 }
 
 test('one reservation buys a durable kit for a verified alias, reusable without credit',async t=>{
@@ -189,6 +190,71 @@ for(const mode of ['kit','logo']){
     assert.deepEqual(costs(),costsAfter)
   })
 }
+
+// The ordinary publisher shares the inbox but does not run the operator's preflight.
+function publisher(store,reading,kit){
+  return companyArtwork({store,artwork:()=>null,
+    core:{aggregatorDomains:new Set(),candidate:()=>({ats:'ashby'})},
+    reviewed:()=>({domain,brandName}),trial:{profile:()=>reading.profile},
+    kit:{allowPaid:true,limit:1,token:'synthetic-only',...kit}})
+}
+
+test('a failed verified logo blocks a paid kit repair but still allows a reviewed local kit',async t=>{
+  const {directory,run,calls,costs,read}=fixture(t)
+  const reading=company(),source=asSource(reading)
+  let requests=0
+  async function repair(lookup){
+    const store=openInbox(directory)
+    try{
+      const {repairIcon}=publisher(store,reading,{lookup,request(){requests++;return profile()}})
+      return await repairIcon(source,new AbortController().signal)
+    }finally{store.close()}
+  }
+  assert.deepEqual(await run({mode:'logo',credits:2,request(){throw Error('Uncertain logo')}}),{state:'unavailable'})
+  assert.equal(await repair(),false)
+  assert.equal(requests,0)
+  assert.deepEqual(await run({mode:'kit',credits:50}),{state:'blocked'})
+  assert.deepEqual(costs(),[0,1,0,0])
+
+  assert.equal(await repair(()=>({bio:'Reviewed locally.'})),true)
+  assert.deepEqual(await run({mode:'kit'}),{state:'reused'})
+  assert.equal(read(reading).fields.bio,'Reviewed locally.')
+  assert.equal(requests,0)
+  assert.equal(calls.length,1)
+  assert.deepEqual(costs(),[0,1,0,0])
+})
+
+test('after reopening, the verified action cannot spend or consume a pending publisher kit',async t=>{
+  const {directory,run,calls,costs}=fixture(t)
+  const reading=company(),source=asSource(reading),signal=new AbortController().signal
+  let time=Date.UTC(2026,0,1),requests=0
+  const connect=()=>openInbox(directory,{now:()=>time})
+  const kit={request(){
+    if(++requests===1)return Response.json({data:{status:'not_indexed'}},{status:202,headers:{'retry-after':'10'}})
+    return profile()
+  }}
+  const first=connect()
+  try{
+    await publisher(first,reading,kit).logoFor(source,signal,{profile:reading.profile})
+  }finally{first.close()}
+  assert.deepEqual(costs(),[1,0,1,0])
+  for(const mode of ['logo','kit'])assert.deepEqual(await run({mode,credits:50}),{state:'blocked'})
+  assert.deepEqual(costs(),[1,0,1,0])
+
+  const reopened=connect()
+  try{
+    const pending=reopened.nextKit([source])
+    assert.equal(pending.wait,10000)
+    const {completeKit}=publisher(reopened,reading,kit)
+    time+=pending.wait
+    assert.equal(await completeKit(pending,signal),true)
+    assert.equal(await completeKit(pending,signal),false)
+  }finally{reopened.close()}
+  assert.deepEqual(await run(),{state:'reused'})
+  assert.equal(calls.length,0)
+  assert.equal(requests,2)
+  assert.deepEqual(costs(),[1,0,0,0])
+})
 
 test('indexing, unavailable, empty and mismatched profiles never schedule a retry or a logo',async t=>{
   for(const request of [
